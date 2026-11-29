@@ -201,8 +201,10 @@ public sealed partial class RefusalBoundaryGateTests
     [Trait("Requirement", "AD-17")]
     public void Only_the_creation_and_the_single_move_set_a_Tasks_Project()
     {
+        // TaskRows.WithoutDescription is the page projection: it copies a stored row's Project into an untracked TaskItem
+        // and writes no stored Task.
         Assert.Equal(
-            ["Yello.Infrastructure.Persistence.TaskStore.CreateAsync", "Yello.Infrastructure.Persistence.TaskStore.MoveToProjectAsync"],
+            ["Yello.Infrastructure.Persistence.TaskRows.WithoutDescription", "Yello.Infrastructure.Persistence.TaskStore.CreateAsync", "Yello.Infrastructure.Persistence.TaskStore.MoveToProjectAsync"],
             ProjectIdSetters(RuntimeAssemblies().Select(assembly => assembly.Location)));
     }
 

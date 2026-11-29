@@ -34,6 +34,8 @@ internal static partial class IsolationCases
                 var foreign = await world.NewActorAsync("Df");
                 var (_, taskId) = await SeedProjectWithTaskAsync(foreign);
 
+                HoldsTheDescription(world.A);
+
                 return new CaseRequest(
                     world.A,
                     HttpMethod.Post,
@@ -72,6 +74,8 @@ internal static partial class IsolationCases
 
                 _ = await SeedProjectWithTaskAsync(own);
 
+                HoldsTheDescription(own);
+
                 return new CaseRequest(
                     own,
                     HttpMethod.Post,
@@ -108,6 +112,8 @@ internal static partial class IsolationCases
                 var (viewer, taskId) = await ViewerWithATaskAsync(world, "Dv");
                 var path = TaskDescriptionWire.ChangesOf(viewer.SpaceId, taskId);
 
+                HoldsTheDescription(viewer);
+
                 return new CaseRequest(viewer, HttpMethod.Post, [new(path, path)], viewer.SpaceId, Body: OneInsert);
             },
             Both(new RoleRefused(TaskDescriptionWire.EditCapabilityCode) { Then = TheNamedTaskHasNoDescriptionAsync })),
@@ -126,10 +132,16 @@ internal static partial class IsolationCases
 
         // One row per Space-scoped route a Token reaches. By Session the Account writes to and reads a Task of its second
         // Space; by the first Space's Token each is a non-member's.
-        TokenOwnOtherSpace("DESCRIPTION-CHANGES", HttpMethod.Post, TaskDescriptionWire.ChangesRoute, HttpStatusCode.OK, sa2 => TaskDescriptionWire.ChangesOf(sa2.SpaceId, sa2.TaskIds[0]), OneInsert),
+        TokenOwnOtherSpace("DESCRIPTION-CHANGES", HttpMethod.Post, TaskDescriptionWire.ChangesRoute, HttpStatusCode.OK, sa2 => TaskDescriptionWire.ChangesOf(sa2.SpaceId, sa2.TaskIds[0]), OneInsert, HoldsTheDescription),
 
         TokenOwnOtherSpace("DESCRIPTION", HttpMethod.Get, TaskDescriptionWire.Route, HttpStatusCode.OK, sa2 => TaskDescriptionWire.Of(sa2.SpaceId, sa2.TaskIds[0])),
     ];
+
+    /// <summary>
+    /// Makes the text every change body inserts one of the actor's secrets, so the log check of each row fails on a log line
+    /// that carries the description.
+    /// </summary>
+    private static void HoldsTheDescription(ProductActor actor) => actor.HoldsSecret(IsolationCaseDescription);
 
     /// <summary>
     /// A change batch of one insert, made by a fresh replica: a valid change and the replica's version, never text.

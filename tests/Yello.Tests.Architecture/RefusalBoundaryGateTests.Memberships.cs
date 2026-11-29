@@ -79,9 +79,9 @@ public sealed partial class RefusalBoundaryGateTests
     ];
 
     /// <summary>
-    /// The production types that may read an Account's display name (AC7, Lee's Q5 (a)): the entity and its configuration,
-    /// the Account-scoped registration slice and store, the Invitation store (the issue captures <c>IssuerName</c>), 4.4's
-    /// Membership store's list projection, for current Members only, and the description store (a change captures
+    /// The production types that may read an Account's display name: the entity and its configuration, the Account-scoped
+    /// registration slice and store, the Invitation store (the issue captures <c>IssuerName</c>), the Membership store's
+    /// list projection, for current Members only, and the description store (a change captures
     /// <c>AuthorName</c>). The method-level gate in <c>RefusalBoundaryGateTests.TaskDescription.cs</c> narrows each to the
     /// methods that read.
     /// </summary>

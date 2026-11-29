@@ -4,9 +4,8 @@ namespace Yello.Merge.Sequence;
 /// The format byte every encoding starts with. A reader refuses a higher one as unsupported and a lower one as malformed.
 /// </summary>
 /// <remarks>
-/// Replica state has a format of its own. It moved to 2 when the withdrawn set became keyed by change identity, so that a
-/// reload under a new identity keeps refusing what the old identity withdrew; state in format 1 is refused as unsupported
-/// rather than read with the hole it had.
+/// Replica state has a format of its own, 2, whose withdrawn set is keyed by change identity so that a reload under a new
+/// identity keeps refusing what the old identity withdrew. State in format 1 lacks that and is refused as unsupported.
 /// </remarks>
 internal static class Format
 {

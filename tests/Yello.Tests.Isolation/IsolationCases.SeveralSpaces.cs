@@ -265,13 +265,15 @@ internal static partial class IsolationCases
             },
             Both(new RoleRefused(capability) { Then = TheActorsSpaceIsUnchangedAsync }));
 
-    private static IsolationCase TokenOwnOtherSpace(string suffix, HttpMethod method, string route, HttpStatusCode sessionStatus, Func<SeededSpace, string> pathOf, Func<HttpContent>? body = null) =>
+    private static IsolationCase TokenOwnOtherSpace(string suffix, HttpMethod method, string route, HttpStatusCode sessionStatus, Func<SeededSpace, string> pathOf, Func<HttpContent>? body = null, Action<ProductActor>? holds = null) =>
         new(
             $"ISO-TOKEN-OWN-OTHER-SPACE-{suffix}", "I-12 (3.4 AC3)", IsolationVector.TokenOwnOtherSpace, method, route,
             async world =>
             {
                 var (first, second) = await world.OwnerOfTwoAsync("To");
                 var path = pathOf(second);
+
+                holds?.Invoke(first.Actor);
 
                 return new CaseRequest(first.Actor, method, [new(path, path)], second.SpaceId, Body: body, Other: second.Actor);
             },

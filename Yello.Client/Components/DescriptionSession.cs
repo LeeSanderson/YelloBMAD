@@ -29,9 +29,14 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
 {
     private const int MostChangesPerBatch = 256;
 
+    // The server refuses a body over 256 KiB. Base64 grows the changes by a third, and the version and JSON need room.
+    private const int MostChangeBytesPerBatch = 160 * 1024;
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly List<TextChange> _pending = [];
+
+    private Task<Sent>? _flight;
 
     /// <summary>
     /// What the outcome of one send was.
@@ -72,7 +77,7 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     /// <summary>
     /// Gets a value indicating whether a batch is with the server.
     /// </summary>
-    internal bool InFlight { get; private set; }
+    internal bool InFlight => _flight is { IsCompleted: false };
 
     /// <summary>
     /// Reads the description and bootstraps the replica from its state under a fresh identity.
@@ -98,7 +103,7 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
                 Replica = replica;
             }
         }
-        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException)
+        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException or NotSupportedException)
         {
             // Unread: the region shows its heading and nothing to edit; the disconnection message is not this panel's.
         }
@@ -113,7 +118,7 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     {
         if (Replica is not null)
         {
-            _pending.AddRange(TextDiff.Record(Replica, before, after));
+            TextDiff.Record(Replica, before, after, _pending);
         }
     }
 
@@ -122,34 +127,84 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     /// </summary>
     /// <param name="cancellationToken">The Space's token.</param>
     /// <returns>What the send came to.</returns>
-    internal async Task<Sent> SendAsync(CancellationToken cancellationToken)
+    internal Task<Sent> SendAsync(CancellationToken cancellationToken)
     {
         if (Replica is null || InFlight || _pending.Count == 0)
         {
-            return Sent.Nothing;
+            return Task.FromResult(Sent.Nothing);
         }
 
-        InFlight = true;
+        _flight = SendBatchAsync(Replica, cancellationToken);
 
-        var batch = _pending.Take(MostChangesPerBatch).ToList();
-        var answer = await PostAsync(batch, Replica.Version, cancellationToken);
+        return _flight;
+    }
 
-        InFlight = false;
+    /// <summary>
+    /// Lets the batch that is out settle, then sends every pending change, batch by batch, until none is left or a send
+    /// fails: what closing the panel owes the person.
+    /// </summary>
+    /// <param name="cancellationToken">The Space's token.</param>
+    /// <returns>A task.</returns>
+    internal async Task DrainAsync(CancellationToken cancellationToken)
+    {
+        if (_flight is { IsCompleted: false } flight)
+        {
+            await flight;
+        }
+
+        var sent = Sent.Settled;
+
+        while (sent == Sent.Settled)
+        {
+            sent = await SendAsync(cancellationToken);
+        }
+    }
+
+    private async Task<Sent> SendBatchAsync(ITextReplica replica, CancellationToken cancellationToken)
+    {
+        var batch = NextBatch();
+        var answer = await PostAsync(batch, replica.Version, cancellationToken);
 
         if (answer is null)
         {
             return Sent.Failed;
         }
 
-        Settle(Replica, batch, answer);
+        Settle(replica, batch, answer);
 
         return Sent.Settled;
     }
 
     /// <summary>
-    /// The server's answer, or <c>null</c> for no answer. A refusal of the whole batch (the Role changed, the Task went) is
-    /// read as every change refused: the server will never take them.
+    /// The oldest pending changes that fit one batch by count and by bytes; at least one, so a single oversized change is
+    /// still sent and refused rather than held for ever.
     /// </summary>
+    private List<TextChange> NextBatch()
+    {
+        var batch = new List<TextChange>();
+        var bytes = 0;
+
+        while (batch.Count < _pending.Count
+            && batch.Count < MostChangesPerBatch
+            && (batch.Count == 0 || bytes + _pending[batch.Count].Encoded.Length <= MostChangeBytesPerBatch))
+        {
+            var change = _pending[batch.Count];
+
+            batch.Add(change);
+            bytes += change.Encoded.Length;
+        }
+
+        return batch;
+    }
+
+    /// <summary>
+    /// The server's answer, or <c>null</c> for no answer.
+    /// </summary>
+    /// <remarks>
+    /// Only <c>400</c>, <c>403</c> and <c>404</c> are the server's final word on the batch (not a batch, the Role lowered,
+    /// the Task gone), read as every change refused. Any other answer, such as an ended session, throttling or a proxy's
+    /// error, may take the batch later, so it is kept.
+    /// </remarks>
     private async Task<TaskDescriptionChangesResponse?> PostAsync(List<TextChange> batch, ReplicaVersion version, CancellationToken cancellationToken)
     {
         var request = new TaskDescriptionChangesRequest([.. batch.Select(change => change.Encoded)], version.Encoded);
@@ -163,11 +218,11 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
                 return await response.Content.ReadFromJsonAsync<TaskDescriptionChangesResponse>(JsonOptions, cancellationToken);
             }
 
-            return response.StatusCode >= HttpStatusCode.InternalServerError
-                ? null
-                : new TaskDescriptionChangesResponse([.. Enumerable.Range(0, batch.Count)], ReadOnlyMemory<byte>.Empty, []);
+            return response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound
+                ? new TaskDescriptionChangesResponse([.. Enumerable.Range(0, batch.Count)], ReadOnlyMemory<byte>.Empty, [])
+                : null;
         }
-        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException)
+        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException or NotSupportedException)
         {
             return null;
         }

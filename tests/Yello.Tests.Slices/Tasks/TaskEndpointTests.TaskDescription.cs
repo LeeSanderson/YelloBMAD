@@ -670,7 +670,7 @@ public sealed partial class TaskEndpointTests
     }
 
     /// <summary>
-    /// Nothing in the request or log path writes a description, a payload or a title to the Host's log (NFR-6, I-17): the
+    /// Nothing in the request or log path writes a description, a payload or a title to the Host's log: the
     /// Host's own log for a write and a read holds neither the text, nor the change's base64, nor the Task's title. Anchor:
     /// the log holds the request-finished line of the change route.
     /// </summary>

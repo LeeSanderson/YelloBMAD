@@ -39,6 +39,7 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
     private CancellationTokenSource? _idle;
     private CancellationTokenSource? _oldest;
     private bool _oldestWaiting;
+    private bool _flushWhenAnswered;
     private (int Start, int End)? _caret;
     private IJSObjectReference? _module;
 
@@ -85,10 +86,10 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
         _disposed = true;
         await StopWaitingAsync();
 
-        // Closing the panel sends what is pending, as blur and Esc do.
+        // Closing the panel sends what is pending, as blur and Esc do, including what was typed while a batch was out.
         if (CanEdit && _session is not null)
         {
-            await _session.SendAsync(ActiveSpace.Token);
+            await _session.DrainAsync(ActiveSpace.Token);
         }
 
         _idle?.Dispose();
@@ -138,10 +139,10 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
         {
             _session.Record(_text, args.Value?.ToString() ?? string.Empty);
         }
-        catch (ArgumentException)
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
         {
-            // An input the replica cannot take (an unpaired surrogate mid-composition) is dropped; the field follows the
-            // replica again on this render.
+            // An input the replica cannot take (an unpaired surrogate mid-composition, or a replica out of identities) is
+            // dropped rather than left to break the page.
         }
 
         _text = replica.Text;
@@ -171,6 +172,8 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
             return;
         }
 
+        // Disposing alone would not cancel the previous pause's delay, and every keystroke would flush.
+        _idle?.Cancel();
         _idle?.Dispose();
         _idle = new CancellationTokenSource();
         _ = FlushAfterAsync(IdlePause, _idle.Token);
@@ -219,11 +222,20 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
     /// </summary>
     private async Task FlushAsync()
     {
-        if (!CanEdit || _disposed || _session is not { HasPending: true, InFlight: false })
+        if (!CanEdit || _disposed || _session is not { HasPending: true })
         {
             return;
         }
 
+        // A flush that falls due while a batch is out is owed as soon as that batch is answered. Dropping it would leave
+        // steady typing unsent until a pause, because the oldest change's timer has already fired.
+        if (_session.InFlight)
+        {
+            _flushWhenAnswered = true;
+            return;
+        }
+
+        _flushWhenAnswered = false;
         await StopWaitingAsync();
 
         var before = _text;
@@ -235,7 +247,15 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
         }
 
         Follow(before, selection);
-        Schedule();
+
+        if (_flushWhenAnswered)
+        {
+            await FlushAsync();
+        }
+        else
+        {
+            Schedule();
+        }
     }
 
     /// <summary>

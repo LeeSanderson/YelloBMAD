@@ -13,12 +13,11 @@ namespace Yello.Tests.Client;
 /// <remarks>
 /// <para>
 /// <b>The API is <see cref="FakeYelloApi"/></b> with the description partial (<c>FakeYelloApi.TaskDescription.cs</c>), which
-/// the develop phase routes and backs with a replica of the real strategy. Every case is red until then.
+/// backs both routes with a replica of the real strategy.
 /// </para>
 /// <para>
-/// <b>The locators and copy are the story's</b>: the region is <c>section.task-detail__description</c> labelled by its
-/// heading "Description"; the editor is <c>textarea.description-editor</c>; an empty description reads "No description.".
-/// A different choice corrects the constant here and is recorded.
+/// <b>The locators and copy</b>: the region is <c>section.task-detail__description</c> labelled by its heading
+/// "Description"; the editor is <c>textarea.description-editor</c>; an empty description reads "No description.".
 /// </para>
 /// </remarks>
 [Trait("Suite", "Client")]

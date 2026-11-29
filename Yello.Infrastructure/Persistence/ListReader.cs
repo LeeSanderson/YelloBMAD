@@ -136,6 +136,7 @@ internal sealed class ListReader(YelloDbContext dbContext) : IListReader
                 .Where(task => task.StatusId == statusId && task.Id.CompareTo(afterId) > 0)
                 .OrderBy(task => task.Id)
                 .Take(take)
+                .WithoutDescription()
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false));
 
@@ -150,6 +151,7 @@ internal sealed class ListReader(YelloDbContext dbContext) : IListReader
                 .Where(task => task.StatusId == statusId)
                 .OrderBy(task => task.Id)
                 .Take(take - rows.Count)
+                .WithoutDescription()
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false));
         }
@@ -171,6 +173,7 @@ internal sealed class ListReader(YelloDbContext dbContext) : IListReader
                 .OrderBy(task => task.DueDate)
                 .ThenBy(task => task.Id)
                 .Take(take)
+                .WithoutDescription()
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false));
 
@@ -189,6 +192,7 @@ internal sealed class ListReader(YelloDbContext dbContext) : IListReader
             rows.AddRange(await Undated(matching, after)
                 .OrderBy(task => task.Id)
                 .Take(take - rows.Count)
+                .WithoutDescription()
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false));
         }
@@ -209,6 +213,7 @@ internal sealed class ListReader(YelloDbContext dbContext) : IListReader
                 .OrderBy(task => task.FirstLabelName)
                 .ThenBy(task => task.Id)
                 .Take(take)
+                .WithoutDescription()
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false));
 
@@ -220,6 +225,7 @@ internal sealed class ListReader(YelloDbContext dbContext) : IListReader
             rows.AddRange(await Unlabelled(matching, after)
                 .OrderBy(task => task.Id)
                 .Take(take - rows.Count)
+                .WithoutDescription()
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false));
         }
@@ -242,6 +248,7 @@ internal sealed class ListReader(YelloDbContext dbContext) : IListReader
                 .OrderBy(task => task.AssigneeMembershipId)
                 .ThenBy(task => task.Id)
                 .Take(take)
+                .WithoutDescription()
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false));
         }
@@ -257,6 +264,7 @@ internal sealed class ListReader(YelloDbContext dbContext) : IListReader
             rows.AddRange(await Unassigned(matching, after)
                 .OrderBy(task => task.Id)
                 .Take(take - rows.Count)
+                .WithoutDescription()
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false));
         }

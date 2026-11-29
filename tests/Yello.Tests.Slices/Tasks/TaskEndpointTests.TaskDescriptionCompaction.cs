@@ -7,13 +7,13 @@ using static Yello.Tests.Slices.Tasks.TaskWire;
 namespace Yello.Tests.Slices.Tasks;
 
 /// <summary>
-/// Compaction preserves SM-5: the write that brings the changes since the last snapshot to the threshold also appends one
+/// Compaction keeps every authored change: the write that brings the changes since the last snapshot to the threshold also appends one
 /// snapshot row in its transaction; no existing row is altered and no change row is removed, so every author, name and time
 /// survives; the superseded snapshot is the only row ever deleted; and the projection equals the text rebuilt from the latest
 /// snapshot plus the changes after it.
 /// </summary>
 /// <remarks>
-/// The threshold is lowered to <see cref="LoweredThreshold"/> through the Host setting the story names
+/// The threshold is lowered to <see cref="LoweredThreshold"/> through the Host setting
 /// (<see cref="TaskDescriptionWire.CompactionThresholdSetting"/>), the class's second pooled settings set.
 /// </remarks>
 public sealed partial class TaskEndpointTests
@@ -26,7 +26,7 @@ public sealed partial class TaskEndpointTests
     };
 
     /// <summary>
-    /// M-11: two authors write across the threshold, then across it again. After each crossing, every change row written
+    /// Two authors write across the threshold, then across it again. After each crossing, every change row written
     /// before it is byte-identical (payload, author, name, time), the per-author counts are unchanged, exactly one snapshot
     /// row exists with no author, and the projection equals the text rebuilt from the snapshot plus the later rows.
     /// </summary>

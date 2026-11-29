@@ -4,8 +4,8 @@ using static Yello.Tests.Slices.Tasks.TaskWire;
 namespace Yello.Tests.Slices.Tasks;
 
 /// <summary>
-/// Story 2.3 Task 3 against the migrated schema: the due date is a nullable <c>datetimeoffset</c>, added
-/// expand-only, and the description is one projection column. Written red by the story 2.3 ATDD run.
+/// The Task's editable columns against the migrated schema: the due date is a nullable <c>datetimeoffset</c>, added
+/// expand-only, and the description is one projection column.
 /// </summary>
 public sealed partial class TaskEndpointTests
 {

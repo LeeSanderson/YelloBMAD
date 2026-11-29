@@ -75,6 +75,7 @@ internal sealed class BoardReader(YelloDbContext dbContext) : IBoardReader
         return await column
             .OrderBy(task => task.PositionKey)
             .Take(take)
+            .WithoutDescription()
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }

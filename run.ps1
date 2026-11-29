@@ -8,7 +8,7 @@
     Wraps `dotnet aspire run`, the invocation tests/TESTING-CONVENTIONS.md documents, with the
     two preflight steps that are easy to forget on a cold machine.
 
-    The Aspire CLI is a LOCAL tool (.config/dotnet-tools.json pins 13.4.6, rollForward false),
+    The Aspire CLI is a LOCAL tool (.config/dotnet-tools.json pins 13.6.5, rollForward false),
     so `dotnet aspire` does not exist until `dotnet tool restore` has run - which is also why
     the invocation is `dotnet aspire run` rather than a bare `aspire run`.
 
@@ -99,7 +99,7 @@ try {
     }
 
     if (-not $SkipToolRestore) {
-        Write-Host '==> dotnet tool restore (pinned Aspire CLI 13.4.6)' -ForegroundColor Cyan
+        Write-Host '==> dotnet tool restore (pinned Aspire CLI 13.6.5)' -ForegroundColor Cyan
         dotnet tool restore
         if ($LASTEXITCODE -ne 0) {
             throw "dotnet tool restore failed with exit code $LASTEXITCODE."

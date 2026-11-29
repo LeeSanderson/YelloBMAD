@@ -21,8 +21,7 @@ namespace Yello.Tests.Architecture;
 /// <remarks>
 /// <para>
 /// <b>The subjects are found by name</b>, so a missing member fails here with the name it lost rather than as a compile
-/// error elsewhere. The names are the story's recommendation (routes, contract types, slices, the store); a different name
-/// chosen in the develop phase corrects the constant here and is recorded.
+/// error elsewhere.
 /// </para>
 /// <para>
 /// <b>Every scan has an oracle</b> over a planted type, so an empty result is never a scan that saw nothing.
@@ -43,8 +42,8 @@ public sealed partial class RefusalBoundaryGateTests
     private const string DescriptionProperty = "Description";
 
     /// <summary>
-    /// Every method that reads <c>Account.DisplayName</c> today, as "outermost type.member", before the description store
-    /// joins them. Tightened from whole types, so a second reader method in an admitted type is caught.
+    /// Every method other than the description store's that reads <c>Account.DisplayName</c>, as "outermost type.member".
+    /// Methods rather than whole types, so a second reader method in an admitted type is caught.
     /// </summary>
     private static readonly string[] DisplayNameReaderMethods =
     [
@@ -191,8 +190,7 @@ public sealed partial class RefusalBoundaryGateTests
 
     /// <summary>
     /// A title edit cannot reach the projection: the Task edit (<c>TaskEdit</c>), its request and the Host's body reader name
-    /// no description, and the Task answer every Board, List and Task view shares carries none. Green today, and it must stay
-    /// so: a standing gate.
+    /// no description, and the Task answer every Board, List and Task view shares carries none.
     /// </summary>
     [Fact]
     [Trait("Requirement", "AD-13")]
@@ -228,7 +226,7 @@ public sealed partial class RefusalBoundaryGateTests
     }
 
     /// <summary>
-    /// A-11: nothing but the projector writes a Task's description, whether through the setter, an initialiser or an
+    /// Nothing but the projector writes a Task's description, whether through the setter, an initialiser or an
     /// <c>ExecuteUpdate</c> naming it: exactly one method writes it, in the description store.
     /// </summary>
     [Fact]
@@ -245,8 +243,7 @@ public sealed partial class RefusalBoundaryGateTests
     }
 
     /// <summary>
-    /// A-11's raw SQL half: no production statement sets a <c>Description</c> column. The projector writes it through EF.
-    /// Green today, and a standing gate.
+    /// The raw SQL half: no production statement sets a <c>Description</c> column. The projector writes it through EF.
     /// </summary>
     [Fact]
     [Trait("Requirement", "AR-19")]
@@ -258,7 +255,7 @@ public sealed partial class RefusalBoundaryGateTests
     }
 
     /// <summary>
-    /// The oracle for both A-11 scans: over <see cref="PlantedDescriptionWriter"/>, the setter scan reports its direct
+    /// The oracle for both description-writer scans: over <see cref="PlantedDescriptionWriter"/>, the setter scan reports its direct
     /// assignment, its initialiser and its <c>ExecuteUpdate</c>-shaped write and not its read, and the SQL scan reports the
     /// statement that sets the column and not the one that filters on it.
     /// </summary>
@@ -323,11 +320,11 @@ public sealed partial class RefusalBoundaryGateTests
         var markup = File.ReadAllText(file.FullName);
 
         Assert.False(DisabledAttribute.IsMatch(markup), "DescriptionEditor.razor carries a disabled attribute; a missing capability is absent (UX-DR27).");
-        Assert.False(ReadOnlyOrInert.IsMatch(markup), "DescriptionEditor.razor carries readonly or inert; the revoked editor is a later story's state.");
+        Assert.False(ReadOnlyOrInert.IsMatch(markup), "DescriptionEditor.razor carries readonly or inert; the revoked editor is not this component's state.");
     }
 
     /// <summary>
-    /// Attribution reads a live Account name only in named methods: today's readers, and exactly one method of the
+    /// Attribution reads a live Account name only in named methods: the readers listed, and exactly one method of the
     /// description store, the one that captures the author's name at write time.
     /// </summary>
     [Fact]
@@ -473,7 +470,7 @@ public sealed partial class RefusalBoundaryGateTests
 }
 
 /// <summary>
-/// An entity shaped like a Task for the A-11 scans' oracle: the scans are run over its <c>Description</c> because a planted
+/// An entity shaped like a Task for the description-writer scans' oracle: the scans are run over its <c>Description</c> because a planted
 /// writer of the real one would be a production violation.
 /// </summary>
 internal sealed class PlantedDescribedTask
@@ -482,7 +479,7 @@ internal sealed class PlantedDescribedTask
 }
 
 /// <summary>
-/// A planted writer of a description, for the A-11 scans' oracle: a direct assignment, an initialiser, an
+/// A planted writer of a description, for the description-writer scans' oracle: a direct assignment, an initialiser, an
 /// <c>ExecuteUpdate</c>-shaped write and a read, and two statements, one that sets the column and one that filters on it.
 /// </summary>
 internal static class PlantedDescriptionWriter

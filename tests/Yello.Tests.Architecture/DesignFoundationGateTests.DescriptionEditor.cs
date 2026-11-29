@@ -7,8 +7,7 @@ namespace Yello.Tests.Architecture;
 /// colour, with a hairline border, the 3px radius, the third spacing step as padding and the body type.
 /// </summary>
 /// <remarks>
-/// The selector is the DESIGN.md component name, <c>.description-editor</c>. If the component names it otherwise, correct
-/// <see cref="DescriptionEditorClass"/> and record it; the gates scan every sheet.
+/// The selector is the DESIGN.md component name, <c>.description-editor</c>; the gates scan every sheet.
 /// </remarks>
 public sealed partial class DesignFoundationGateTests
 {

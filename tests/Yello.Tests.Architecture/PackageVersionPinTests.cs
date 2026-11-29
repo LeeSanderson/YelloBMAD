@@ -65,7 +65,7 @@ public sealed class PackageVersionPinTests
 
         ["Asp.Versioning.Http"] = "10.0.0",
 
-        // AR-1 gives Aspire no patch. 13.6.5 replaced 13.4.6 for GHSA-f7vh-h5g3-7jrh and GHSA-4g86-54fm-h9h8.
+        // AR-1 gives Aspire no patch.
         // Yello.AppHost.csproj repeats it in its Sdk attribute and .config/dotnet-tools.json
         // repeats it a third time; central package management can govern neither, so both
         // copies are asserted separately below.

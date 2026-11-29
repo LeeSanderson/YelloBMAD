@@ -101,8 +101,9 @@ public sealed partial class RefusalBoundaryGateTests
     {
         var writers = RoleReaders(TaskEntityName, "set_SpaceId");
 
-        // Vacuity guard and assertion in one: the create path is found writing it, and nothing else is.
-        Assert.Equal(["Yello.Infrastructure.Persistence.TaskStore"], writers);
+        // Vacuity guard and assertion in one: the create path is found writing it, and nothing else is. TaskRows is the page
+        // projection: it copies a stored row's Space into an untracked TaskItem and writes no stored Task.
+        Assert.Equal(["Yello.Infrastructure.Persistence.TaskRows", "Yello.Infrastructure.Persistence.TaskStore"], writers);
     }
 
     /// <summary>

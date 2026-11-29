@@ -4,7 +4,7 @@ baseline_commit: 5c6892cc5a0f3d3858fd922f7f78025f332d724c
 
 # Story 7.2: A Task has a description, stored as an append-only log
 
-Status: review
+Status: done
 
 Epic: 7 — Write the same Task at the same time, and lose access the moment access ends (the second of eight stories)
 Story key: `7-2-a-task-has-a-description-stored-as-an-append-only-log`
@@ -205,6 +205,44 @@ So that a Task carries more than a title.
   - [x] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
   - [x] Merge and Architecture whole. Slices filtered to `*TaskDescription*`, `*SpaceIsolationSchemaTests`, `*TaskEndpointTests` and `*ActiveSpaceEndpointTests`. Isolation filtered to the list and cross-product classes. Client filtered to `*TaskDetailTests` and the new editor class.
   - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background.
+
+### Review Findings
+
+Code review 2026-11-22 (range `124ef68..HEAD`, review_mode full; Blind Hunter, Edge Case Hunter, Acceptance Auditor). 63 raw findings, 40 after dedup: 1 decision, 11 patch, 20 defer (2 medium out of scope, 18 low), 8 dismissed.
+
+- [x] [Review][Decision] Decided by Lee (2026-11-23): Board/List readers project out Description - option (a). Becomes patch 12 below. Board and List pages now read every Task's `Description` from the database — `BoardReader.PageAsync` and `ListReader.PageAsync` materialise whole `TaskItem` entities, so the `nvarchar(max)` projection is fetched for every Task on every Board column page and List page, although no response carries it (Q3 kept it off the wire for exactly this payload reason). Options: (a) project those two readers to `TaskItem` without `Description`; (b) move the projection to a 1:1 side table (contradicts AC2's column on `Task`); (c) accept and defer a measurement against the NFR-5 Board and List budgets with long descriptions seeded.
+- [x] [Review][Patch] Any 4xx answer to a change batch withdraws the person's typing (401 session expired, 408, 429, a proxy's 413) [Yello.Client/Components/DescriptionSession.cs:166]
+- [x] [Review][Patch] The client caps a batch by count only, so several pastes together exceed the 256 KiB body cap and the whole batch is refused [Yello.Client/Components/DescriptionSession.cs:134]
+- [x] [Review][Patch] The idle timer is disposed, not cancelled, so every keystroke's 250 ms flush still fires [Yello.Client/Components/DescriptionEditor.razor.cs:174]
+- [x] [Review][Patch] The 1 s oldest-change timer is lost when it fires while a batch is out, so steady typing sends nothing until a pause [Yello.Client/Components/DescriptionEditor.razor.cs:178]
+- [x] [Review][Patch] Closing the panel while a batch is out drops what was typed during it, and close sends at most one batch [Yello.Client/Components/DescriptionEditor.razor.cs:89]
+- [x] [Review][Patch] A delete recorded before its insert throws stays in the replica and is never sent [Yello.Client/Components/TextDiff.cs:30]
+- [x] [Review][Patch] `Input` catches only `ArgumentException`; the replica's `InvalidOperationException` (identities exhausted) escapes the event handler [Yello.Client/Components/DescriptionEditor.razor.cs:141]
+- [x] [Review][Patch] A non-JSON answer (`NotSupportedException`) leaves `InFlight` stuck for the session, or escapes `OnInitializedAsync` [Yello.Client/Components/DescriptionSession.cs:101]
+- [x] [Review][Patch] No isolation row puts the description in the world's secrets, so the I-17 log check cannot see it [tests/Yello.Tests.Isolation/IsolationCases.TaskDescription.cs:137]
+- [x] [Review][Patch] `run.ps1` and `TESTING-CONVENTIONS.md` still name Aspire CLI 13.4.6 as the pinned version [run.ps1:11]
+- [x] [Review][Patch] Comments this diff added carry narrative history, requirement or test-design ids, or stale scaffold instructions [Yello.Merge/Sequence/Format.cs:7]
+- [x] [Review][Patch] Board and List pages read every column but `Description` (`TaskRows.WithoutDescription`), guarded by `BoardPagingTests.A_Board_page_never_reads_the_description_column` and `ListPagingTests.A_List_page_under_any_sort_never_reads_the_description_column`; the Task Space and Project setter gates admit the projection by name [Yello.Infrastructure/Persistence/TaskRows.cs:21]
+- [x] [Review][Defer] A Member can post changes under another editor's replica identity, so that editor's own changes are refused as colliding [Yello.Infrastructure/Persistence/DescriptionReplica.cs:51] — deferred, out of scope: admit/refuse policy beyond "decodes and applies" is story 7.4's
+- [x] [Review][Defer] The read's `State` carries every deleted character to every Role, Viewers included [Yello.Infrastructure/Persistence/TaskDescriptionStore.cs:71] — deferred, out of scope: AC4 requires the state, and tombstone collection is story 7.4's
+- [x] [Review][Defer] A refused change that an admitted change in the same batch builds on cannot be withdrawn, and the catch withdraws unrelated pending changes [Yello.Client/Components/DescriptionSession.cs:204] — deferred, low severity
+- [x] [Review][Defer] A failed batch is not retried by a timer, only by the next input, blur, Esc or close [Yello.Client/Components/DescriptionEditor.razor.cs:232] — deferred, low severity
+- [x] [Review][Defer] An input processed before a render of an answer's change can diff against text the field never showed [Yello.Client/Components/DescriptionEditor.razor.cs:139] — deferred, low severity
+- [x] [Review][Defer] The result of applying a missing change is ignored [Yello.Client/Components/DescriptionSession.cs:187] — deferred, low severity
+- [x] [Review][Defer] A 200 answer with a null `refused` or `missing` throws in `Settle` [Yello.Client/Components/DescriptionSession.cs:178] — deferred, low severity
+- [x] [Review][Defer] A failed read shows an editor an empty region and a Viewer "No description." [Yello.Client/Components/DescriptionEditor.razor:41] — deferred, low severity
+- [x] [Review][Defer] When the Role is lowered mid-session, unsent local text stays shown and is dropped on close [Yello.Client/Components/DescriptionEditor.razor.cs:222] — deferred, low severity
+- [x] [Review][Defer] After a rejected input the field keeps the rejected characters, because `_text` does not change [Yello.Client/Components/DescriptionEditor.razor.cs:147] — deferred, low severity
+- [x] [Review][Defer] `AuthorNameAsync` throws, or the insert hits 547, if the author's Account is erased mid-request [Yello.Infrastructure/Persistence/TaskDescriptionStore.cs:206] — deferred, low severity
+- [x] [Review][Defer] One stored row that no longer reads makes every read and write of that description a 500 [Yello.Infrastructure/Persistence/DescriptionReplica.cs:33] — deferred, low severity
+- [x] [Review][Defer] `CompactionThreshold` is not validated; zero or less snapshots on every write [Yello.Infrastructure/Persistence/TaskDescriptionOptions.cs:1] — deferred, low severity
+- [x] [Review][Defer] The captured `AuthorName` outlives Account erasure, as the Invitation `IssuerName` does [Yello.Infrastructure/Persistence/Configurations/TaskDescriptionChangeConfiguration.cs:58] — deferred, low severity
+- [x] [Review][Defer] The caret is not mapped when the person typed while a batch was out [Yello.Client/Components/DescriptionEditor.razor.cs:257] — deferred, low severity
+- [x] [Review][Defer] The type-level attribution gate stays beside the method-level one, which admits any single store method rather than `AuthorNameAsync` by name [tests/Yello.Tests.Architecture/RefusalBoundaryGateTests.TaskDescription.cs:1] — deferred, low severity
+- [x] [Review][Defer] The counter-contradiction and old-format load checks are candidate-specific cases, not `MergeCases` bodies [tests/Yello.Tests.Merge/ReplicaStateLoadTests.cs:35] — deferred, low severity
+- [x] [Review][Defer] Existing comments the Aspire upgrade made false: the AppHost's 13.4.x recursion reason, the SqlClient floor's "13.4.6", the pin summary's "13.4 vs 13.5.x" [Yello.AppHost/Yello.AppHost.csproj:12] — deferred, low severity
+- [x] [Review][Defer] The spine's AR-1 stack table and `epics.md` AR-1 still say Aspire 13.4, with no dated note [_bmad-output/planning-artifacts/architecture/architecture-YelloBMAD-2026-08-17/ARCHITECTURE-SPINE.md:338] — deferred, low severity
+- [x] [Review][Defer] `TaskDetailTests`' class summary still says the panel has no description [tests/Yello.Tests.Client/TaskDetailTests.cs:11] — deferred, low severity
 
 ## Dev Notes
 

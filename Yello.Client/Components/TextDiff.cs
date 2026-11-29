@@ -14,16 +14,20 @@ namespace Yello.Client.Components;
 internal static class TextDiff
 {
     /// <summary>
-    /// Applies the edit from <paramref name="before"/> to <paramref name="after"/> to the replica and answers its changes.
+    /// Applies the edit from <paramref name="before"/> to <paramref name="after"/> to the replica and adds its changes to
+    /// <paramref name="changes"/>: a delete, an insert, both in that order, or none.
     /// </summary>
+    /// <remarks>
+    /// Each change is added as soon as the replica has made it, so a delete the replica holds is never lost to an insert
+    /// that throws after it: the replica's version already counts the delete, and the server must receive it.
+    /// </remarks>
     /// <param name="replica">The local replica, holding <paramref name="before"/>.</param>
     /// <param name="before">The text the field held.</param>
     /// <param name="after">The text it holds now.</param>
-    /// <returns>A delete, an insert, both in that order, or none.</returns>
-    internal static List<TextChange> Record(ITextReplica replica, string before, string after)
+    /// <param name="changes">Where the changes go.</param>
+    internal static void Record(ITextReplica replica, string before, string after, List<TextChange> changes)
     {
         var (prefix, suffix) = Span(before, after);
-        var changes = new List<TextChange>(2);
         var removed = before.Length - prefix - suffix;
         var inserted = after.Length - prefix - suffix;
 
@@ -36,8 +40,6 @@ internal static class TextDiff
         {
             changes.Add(replica.Insert(prefix, after.Substring(prefix, inserted)));
         }
-
-        return changes;
     }
 
     /// <summary>

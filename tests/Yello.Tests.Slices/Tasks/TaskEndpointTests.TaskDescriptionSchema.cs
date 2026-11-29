@@ -8,10 +8,6 @@ namespace Yello.Tests.Slices.Tasks;
 /// directly, cascades from its Task and never from its Space, keeps authorship through Account erasure, and is under the
 /// policy with all three predicates; the projection is a non-nullable column with an empty default, added expand-only.
 /// </summary>
-/// <remarks>
-/// The table and column names are the story's (<c>TaskDescriptionChange</c>, <c>Task.Description</c>). Every case is red
-/// until the migration lands.
-/// </remarks>
 public sealed partial class TaskEndpointTests
 {
     /// <summary>

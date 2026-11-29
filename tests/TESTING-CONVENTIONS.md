@@ -739,7 +739,7 @@ behaviour belongs to MTP mode under `dotnet test`. Verify exit codes the way CI 
 
 ```
 dotnet restore
-dotnet tool restore     # installs the pinned Aspire CLI (Aspire.Cli 13.4.6, local tool)
+dotnet tool restore     # installs the pinned Aspire CLI (Aspire.Cli 13.6.5, local tool)
 dotnet build Yello.slnx
 dotnet test Yello.slnx --no-build --max-parallel-test-modules 1   # the gate: one module at a time
 dotnet test --project <proj> --no-build -- --filter-class "<Namespace.Class>"   # while iterating

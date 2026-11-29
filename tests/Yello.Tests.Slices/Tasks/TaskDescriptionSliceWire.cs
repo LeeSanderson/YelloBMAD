@@ -23,7 +23,6 @@ namespace Yello.Tests.Slices.Tasks;
 /// <c>TaskId</c>, <c>Sequence</c> (<c>bigint</c>, unique per <c>(SpaceId, TaskId)</c>), <c>Kind</c> stored by name
 /// (<c>Change</c> or <c>Snapshot</c>, as every enum here is stored), <c>Payload</c> (<c>varbinary(max)</c>),
 /// <c>AuthorAccountId</c> and <c>AuthorName</c> (both nullable) and <c>RecordedAt</c>; and <c>dbo.[Task].Description</c>.
-/// If the migration names a column otherwise, correct the statements here and record it.
 /// </para>
 /// <para>
 /// <b>Seed constraints for <see cref="InsertChangeAsync"/></b>, the one raw write of the log, made only by the read-race case
@@ -254,6 +253,43 @@ internal static class TaskDescriptionSliceWire
         project.Parameters.Add(new SqlParameter("@text", SqlDbType.NVarChar, -1) { Value = projection });
 
         Assert.Equal(1, await project.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// How many times statements naming the description column ran in this class's database while
+    /// <paramref name="request"/> ran, from the engine's plan cache.
+    /// </summary>
+    /// <remarks>
+    /// A Board or List page composes its index hint as <c>SELECT *</c> inside the statement EF writes, so only the outer
+    /// column list can name <c>[Description]</c>; the engine reads no column the outer list leaves out.
+    /// </remarks>
+    public static async Task<long> DescriptionReadsOfAsync(RegistrationDatabase database, Func<Task> request)
+    {
+        var before = await DescriptionStatementRunsAsync(database);
+
+        await request();
+
+        return await DescriptionStatementRunsAsync(database) - before;
+    }
+
+    private static async Task<long> DescriptionStatementRunsAsync(RegistrationDatabase database)
+    {
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText =
+            """
+            SELECT COALESCE(SUM(qs.execution_count), 0)
+            FROM sys.dm_exec_query_stats qs
+            CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) st
+            CROSS APPLY sys.dm_exec_plan_attributes(qs.plan_handle) pa
+            WHERE pa.attribute = N'dbid' AND CAST(pa.value AS int) = DB_ID()
+              AND st.text LIKE N'%Task]%'
+              AND st.text LIKE N'%[[]Description]%'
+              AND st.text NOT LIKE N'%dm_exec_query_stats%'
+            """;
+
+        return Convert.ToInt64(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
     }
 }
 
