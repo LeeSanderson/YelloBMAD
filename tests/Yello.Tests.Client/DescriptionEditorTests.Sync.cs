@@ -12,7 +12,7 @@ namespace Yello.Tests.Client;
 /// <remarks>
 /// <para>
 /// <b>The channel is <see cref="FakeYelloApi"/>'s</b> (<c>FakeYelloApi.Sync.cs</c>), routed with
-/// <c>page.RouteWebSocketAsync</c> once the develop phase wires it.
+/// <c>page.RouteWebSocketAsync</c>.
 /// </para>
 /// <para>
 /// <b>The bound copy</b> is the client's for <c>concurrent-editors-per-task</c>: "This Task has 10 people editing it, the

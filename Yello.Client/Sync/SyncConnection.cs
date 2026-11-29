@@ -90,6 +90,12 @@ internal sealed class SyncConnection : IDisposable
 
         var link = new SyncEditorLink(arrived);
 
+        // A panel reopened on the same Task before the last one let go: the newer editor owns the Task's lease now.
+        if (_editors.Remove(join.TaskId, out var earlier))
+        {
+            earlier.Abandon();
+        }
+
         _editors[join.TaskId] = link;
 
         await SendAsync(join).ConfigureAwait(false);
@@ -132,12 +138,13 @@ internal sealed class SyncConnection : IDisposable
     }
 
     /// <summary>
-    /// Releases the editing lease on a Task.
+    /// Releases the editing lease on a Task, when the editor asking still holds it.
     /// </summary>
     /// <param name="taskId">The Task.</param>
-    internal void Leave(Guid taskId)
+    /// <param name="arrived">The editor's own callback, which names its hold.</param>
+    internal void Leave(Guid taskId, Func<ArrivedFrame, Task> arrived)
     {
-        if (_editors.Remove(taskId, out var link))
+        if (_editors.TryGetValue(taskId, out var held) && held.Arrived == arrived && _editors.Remove(taskId, out var link))
         {
             link.Abandon();
             _ = SendAsync(new LeaveFrame(taskId));
@@ -234,15 +241,20 @@ internal sealed class SyncConnection : IDisposable
             return (Final: true, Connected: false);
         }
 
-        _socket = socket;
-
-        // A lease is per connection: the editors that held one join again and keep what they hold meanwhile, and they join
-        // before anything waiting for the channel goes, so a kept batch never reaches the server ahead of its join.
+        // A lease is per connection: the editors that held one join again and keep what they hold meanwhile. The joins go
+        // before the socket is published, so no batch can reach the server ahead of its join.
         foreach (var taskId in _editors.Keys.ToList())
         {
-            await SendAsync(new JoinFrame(taskId)).ConfigureAwait(false);
+            await SyncSockets.SendAsync(socket, _sending, new JoinFrame(taskId)).ConfigureAwait(false);
         }
 
+        if (generation != _generation)
+        {
+            _ = SyncSockets.CloseQuietlyAsync(socket);
+            return (Final: true, Connected: false);
+        }
+
+        _socket = socket;
         _opened.TrySetResult(true);
         _ = SyncSockets.HeartbeatAsync(socket, () => SendAsync(new PingFrame()), lifetime);
 

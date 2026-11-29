@@ -3,7 +3,7 @@ baseline_commit: d0e17a6b0369a5b1e1412bbafccfc7d6a8ce7cf5
 ---
 # Story 7.3: The sync channel that carries no authority
 
-Status: review
+Status: done
 
 Epic: 7 — Write the same Task at the same time, and lose access the moment access ends (the third of eight stories)
 Story key: `7-3-the-sync-channel-that-carries-no-authority`
@@ -192,6 +192,48 @@ So that a permission change can take effect on an open session at all.
   - [x] Merge and Architecture whole. Slices filtered to `*Sync*`, `*TaskDescription*`, `*ActiveSpaceEndpointTests`, the Space deletion and sign-out classes. Isolation and Revocation whole (they change shape). Client filtered to `*DescriptionEditorTests` and the new sync class.
   - [x] The 100× local burn-in of the three ordering cases.
   - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background.
+
+### Review Findings
+
+Code review 2026-11-29 (Blind Hunter, Edge Case Hunter, Acceptance Auditor over `8cc24da..HEAD`): 53 raw findings, 38 after merging duplicates, plus one the final run found; 15 patched, 4 deferred at medium, 18 deferred as low, 2 dismissed (the Role-set re-read and `restarting` for a failed frame are recorded decisions).
+
+- [x] [Review][Patch] A join whose read throws after the registry admitted it keeps the editors-per-Task place for the life of the process [Yello.Host/Sync/SyncFrameDispatcher.Joining.cs:30]
+- [x] [Review][Patch] A sign-out or Membership change that commits between the upgrade's resolution and the connection's registration pushes to nobody, and per-frame checks never re-read the Session: the socket kept read and write until the cookie expired. The connection is now confirmed by one read once registered (Session against `SessionsValidAfter`, then the Membership), and the lease captures the Session's issued instant [Yello.Host/Sync/SyncEndpoints.cs:154, Yello.Host/Sync/SyncLeaseRegistry.cs]
+- [x] [Review][Patch] A peer that stops reading blocks the outbox for good, so the connection is never removed and its editing leases never released; a peer that keeps sending after the close resets the idle wait for ever. The drain now aborts after the idle limit, and the close handshake has one idle limit in all [Yello.Host/Sync/SyncConnection.cs:120, Yello.Host/Sync/SyncOutbox.cs]
+- [x] [Review][Patch] A re-issue for one push cleared the pending mark a second, undecided push relied on, letting frames and relays through before the second decision [Yello.Host/Sync/SyncLease.cs:57]
+- [x] [Review][Patch] The upgrade's Origin check compared the raw configured value ordinally, so a `ClientOrigin` CORS accepts (trailing slash, case) refused every upgrade [Yello.Host/Sync/SyncEndpoints.cs:101]
+- [x] [Review][Patch] A failed invalidation decision closed every affected connection `access-ended`, which the client treats as final; it now closes `restarting`, so the client reconnects and is authorised afresh [Yello.Host/Sync/SyncLeaseRegistry.cs:253]
+- [x] [Review][Patch] An `arrived` relayed between the server's read for a join and the `joined` frame was dropped by the client (no replica yet) and is in neither; it is now held until the replica loads [Yello.Client/Components/DescriptionSession.cs:141]
+- [x] [Review][Patch] A join answered `edit-refused` or `refused` left its link registered, so every reconnect joined again for a panel that only reads [Yello.Client/Components/DescriptionSession.cs:99]
+- [x] [Review][Patch] After a reconnect the socket was published before the editors joined again, so a batch could reach the server ahead of its join and be withdrawn as `not-joined` [Yello.Client/Sync/SyncConnection.cs:237]
+- [x] [Review][Patch] A panel reopened on a Task before the last one let go: the old panel's `Leave` removed the new editor's link and released the connection's lease on the Task [Yello.Client/Sync/SyncConnection.cs:138]
+- [x] [Review][Patch] No test covered the Session-expiry close or the Role-unchanged re-issue; added registry cases for both, the pushed-change decision and the confirm [tests/Yello.Tests.Slices/Sync/SyncLeaseRegistryTests.cs]
+- [x] [Review][Patch] No snapshot locked the frames' wire shapes (only their `type` values) [tests/Yello.Tests.Architecture/SyncChannelGateTests.cs]
+- [x] [Review][Patch] New comments carried requirement ids or a decision reference (`NFR-6`, `AD-10`, "Lee's decision 2") [Yello.Host/Sync/SyncLog.cs:8, Yello.Host/Sync/SyncLease.cs:13, tests/Yello.Tests.Revocation/RevocationCases.Sync.cs:78]
+- [x] [Review][Patch] New test comments carried ATDD narrative the code has outgrown ("stand-ins … until", "today each misses its plant", "the develop phase's") [tests/Yello.Tests.Shared/SyncWire.cs:17, ActiveSpaceEndpointTests.Sync.cs:30, ClientStaticStateGateTests.Sync.cs:14, SyncChannelGateTests.cs:17, SyncSurfaceTests.cs:15, DescriptionEditorTests.Sync.cs:15]
+- [x] [Review][Patch] Found by the final full run: `The_panels_one_multi_line_field_is_the_description_editor` installed the fake without the sync channel, so the editor, which now loads over the channel, never rendered; the develop phase's filtered runs never included the class [tests/Yello.Tests.Client/TaskDetailTests.cs:205]
+- [x] [Review][Defer] A re-join after a reconnect has its answer dropped: an `edit-refused` (the bound filled meanwhile) or `refused` is never seen, and the next batch is withdrawn as `not-joined` [Yello.Client/Sync/SyncConnection.cs:241, Yello.Client/Sync/SyncInbound.cs:82] — deferred, medium, story 7.6 (reconnection reconciliation)
+- [x] [Review][Defer] Other editors' relays dropped while a lease is pending are not replayed when it is re-issued; with the ignored re-join state, an editor that does not type stays stale [Yello.Host/Sync/SyncConnection.cs:84] — deferred, medium, story 7.6
+- [x] [Review][Defer] When the channel cannot open, or after a final close, `JoinAsync`, `SendChangesAsync` and `DrainAsync` wait until the Space is left, so an editor's panel shows nothing, not even the read [Yello.Client/Sync/SyncConnection.cs:86, :109] — deferred, medium, story 7.6 (the "Disconnected" state)
+- [x] [Review][Defer] Account deletion ends the Account's connections `session-ended` before its commit (a recorded deviation from AC7's "after their commit"); a deletion that then fails has closed every tab with a final code [Yello.Application/Accounts/DeleteAccount/DeleteAccountHandler.cs:58] — deferred, medium, story 7.7
+- [x] [Review][Defer] The outbox queue is unbounded, so a peer flooding `ping` while not reading grows memory [Yello.Host/Sync/SyncOutbox.cs:19] — deferred, low severity
+- [x] [Review][Defer] A connection accepted after `ApplicationStopping` ran is never sent `restarting` [Yello.Host/Sync/SyncServices.cs:39] — deferred, low severity
+- [x] [Review][Defer] Space deletion reads its Members without the Memberships lock, so a Member accepted concurrently is not pushed; a ping-only connection then stays open [Yello.Infrastructure/Persistence/SpaceStore.cs:94] — deferred, low severity
+- [x] [Review][Defer] `SendChangesAsync` spins on `Task.Yield` while a completed open signal names a closed socket [Yello.Client/Sync/SyncConnection.cs:109] — deferred, low severity
+- [x] [Review][Defer] `Retried_after_invalidation` passes whether the in-memory check or the database re-check discards the frame [tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.SyncOrdering.cs] — deferred, low severity
+- [x] [Review][Defer] The frame byte cap measures the whole JSON frame against the REST body cap, and any batch refusal withdraws the whole batch [Yello.Host/Sync/SyncFrameDispatcher.Writing.cs:42, Yello.Client/Components/DescriptionSession.cs:226] — deferred, low severity
+- [x] [Review][Defer] An old connection's teardown settles the next Space's links (no generation guard) [Yello.Client/Sync/SyncConnection.cs:256] — deferred, low severity
+- [x] [Review][Defer] An exception from an editor callback or a malformed frame ends the client's reconnect loop [Yello.Client/Sync/SyncInbound.cs:46] — deferred, low severity
+- [x] [Review][Defer] The backoff resets after any successful connect, and `role-changed` waits 1 s before reconnecting rather than reconnecting at once [Yello.Client/Sync/SyncConnection.cs:197] — deferred, low severity
+- [x] [Review][Defer] The Session's expiry is checked only when a frame arrives, so relays reach an expired Session until the next inbound frame [Yello.Host/Sync/SyncConnection.cs:179] — deferred, low severity
+- [x] [Review][Defer] A `leave` for a Task never joined is accepted silently although `SyncNotJoined` documents a refusal for it [Yello.Host/Sync/SyncFrameDispatcher.cs:70] — deferred, low severity
+- [x] [Review][Defer] A `changes` naming another Space's Task answers `not-joined` (AC5) where AC10 says `not-available`, and a test summary still claims `not-available` for both [ActiveSpaceEndpointTests.Sync.cs:495] — deferred, low severity
+- [x] [Review][Defer] The request scope (its `DbContext` and `SpaceScope` instances, committed and idle) lives as long as the socket [Yello.Host/Sync/SyncEndpoints.cs:139] — deferred, low severity
+- [x] [Review][Defer] The relay re-broadcasts changes the store admitted as already held, not only newly appended ones [Yello.Host/Sync/SyncFrameDispatcher.Writing.cs:111] — deferred, low severity
+- [x] [Review][Defer] The editor replica's purge registration (AC12 "confirm and note") is not noted [Yello.Client/Components/DescriptionEditor.razor.cs] — deferred, low severity
+- [x] [Review][Defer] A client test summary quotes the bound copy without "it" [tests/Yello.Tests.Client/DescriptionEditorTests.Sync.cs:132] — deferred, low severity
+- [x] [Review][Defer] No case sends a message between 256 KiB and 1 MiB, or a fragmented one [ActiveSpaceEndpointTests.Sync.cs] — deferred, low severity
+- [x] [Review][Defer] The conventions section's heading reads "added by story 7.3" and lacks blank lines around it [tests/TESTING-CONVENTIONS.md:962] — deferred, low severity
 
 ## Dev Notes
 
@@ -565,3 +607,4 @@ Implemented: Merge refuses the empty identity; the append's lock seam and `Autho
 
 - 2026-11-29: Story created (create-story). Dominant finding: the B1 interleaving seam is the existing Memberships application lock taken Shared by the description append, with the acting-Role re-read, so both orderings are forced by `LCK_M_%` waits rather than a test hook. 12 open questions with recommendations, none [LEE]. Ten ledger entries carried in (`:232`, `:428`, `:446`, `:630`, `:702`, `:716`, `:741`, `:1148`, `:1165`, `:1169`). No EF migration expected.
 - 2026-11-29: Developed (bmad-dev-story). The sync channel at `/api/v1/spaces/{spaceId}/sync`: Session-only, Origin-checked upgrade through the pipeline; process-local lease registry with the atomic editors bound; per-frame checks and units of work; `MembershipChanged` subscriber, Space deletion records and Account-wide ends; the Memberships-lock seam in the description append (both orderings forced, 100x burn-in green); the client editor over the channel; third isolation surface; Merge refuses the empty identity. Status: review.
+- 2026-11-29: Code review (bmad-code-review). 15 patches applied: the join slot leak, the upgrade-to-registration gap (closed by one confirming read of the Session and Membership), connections that stop cooperating, the shared pending mark, Origin normalisation, the failed decision's reason, and four client fixes around joins, re-joins and early relays; frame-shape snapshot and lease decision tests added; a browser case routed through the sync fake. Final full run green (DragTests' two load timeouts passed alone). 22 deferred (4 medium to 7.6 and 7.7, 18 low). Status: done.

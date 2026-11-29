@@ -12,9 +12,8 @@ namespace Yello.Tests.Architecture;
 /// tightened before they land.
 /// </summary>
 /// <remarks>
-/// The detectors these plants exercise are the gate's own. Today each misses its plant: the collection detector judges the
-/// declared type, nothing judges a non-collection object, and the singleton scan looks for a method named for singletons.
-/// Extend the detectors (or add new ones beside them) until each plant is reported, then keep the live gates green.
+/// The detectors these plants exercise are the gate's own, so each plant proves the live gate would see that shape: a
+/// detector that judged only the declared type, or looked only for a method named for singletons, would miss it.
 /// </remarks>
 public sealed partial class ClientStaticStateGateTests
 {

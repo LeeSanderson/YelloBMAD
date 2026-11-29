@@ -39,6 +39,26 @@ internal sealed class SyncOutbox(WebSocket socket, SyncLease lease)
     internal void Complete() => _queue.Writer.TryComplete();
 
     /// <summary>
+    /// Waits for the loop to send what it holds; a peer that stopped reading leaves a send blocked for good, so after
+    /// <paramref name="limit"/> the socket is aborted, and the connection is always forgotten and its editing leases released.
+    /// </summary>
+    /// <param name="sending">The running loop.</param>
+    /// <param name="limit">How long the peer has to read what is left.</param>
+    /// <returns>A task that completes when the loop has ended.</returns>
+    internal async Task DrainAsync(Task sending, TimeSpan limit)
+    {
+        try
+        {
+            await sending.WaitAsync(limit).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            socket.Abort();
+            await sending.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Sends what is queued, in order, until <see cref="Complete"/>.
     /// </summary>
     /// <returns>A task that completes when the queue is drained.</returns>
@@ -57,7 +77,8 @@ internal sealed class SyncOutbox(WebSocket socket, SyncLease lease)
             {
                 closed = await SendAsync(item).ConfigureAwait(false);
             }
-            catch (WebSocketException)
+            // An aborted or torn-down socket fails a send in any of these ways; the loop keeps draining, sending nothing.
+            catch (Exception exception) when (exception is WebSocketException or IOException or ObjectDisposedException or OperationCanceledException)
             {
                 closed = true;
             }

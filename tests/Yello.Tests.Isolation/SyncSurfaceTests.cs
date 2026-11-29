@@ -12,8 +12,7 @@ namespace Yello.Tests.Isolation;
 /// a real socket and every other row asserts that no frame reaches its route.
 /// </summary>
 /// <remarks>
-/// These read types and source, and start no database. The rows themselves (<c>IsolationCases.Sync.cs</c>) and the
-/// <c>Http(...)</c>/Sync split of <c>Both(...)</c> are the develop phase's: they change every existing row at once.
+/// These read types and source, and start no database. The rows themselves are in <c>IsolationCases.Sync.cs</c>.
 /// </remarks>
 [Trait("Suite", "Isolation")]
 [Trait("Priority", "P0")]

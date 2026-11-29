@@ -27,8 +27,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// in a test transaction), so they reuse its one database rather than start another.
 /// </para>
 /// <para>
-/// <b>Stand-ins.</b> The route, subprotocol, frame shapes, close codes and problem types are <see cref="SyncWire"/>'s,
-/// until the contract declares them.
+/// <b>The wire.</b> The route, subprotocol, frame shapes, close codes and problem types are <see cref="SyncWire"/>'s, which
+/// reads them from the contract.
 /// </para>
 /// <para>
 /// <b>Seed constraints.</b> <see cref="SeedAssignableSpaceAsync"/> writes the Space, its Owner's Membership (one Owner per

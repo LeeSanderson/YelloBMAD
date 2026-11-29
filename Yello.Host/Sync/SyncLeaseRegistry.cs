@@ -1,5 +1,6 @@
 using Yello.Application.Memberships;
 using Yello.Application.Spaces;
+using Yello.Domain.Accounts;
 using Yello.Domain.Bounds;
 
 namespace Yello.Host.Sync;
@@ -51,9 +52,10 @@ internal sealed class SyncLeaseRegistry(IServiceScopeFactory scopes, ILogger<Syn
     /// </summary>
     /// <param name="context">The resolved context.</param>
     /// <param name="sessionExpires">When the Session expires, if it does.</param>
+    /// <param name="sessionIssued">When the Session was issued.</param>
     /// <returns>The lease.</returns>
-    internal static SyncLease Issue(ActiveSpaceContext context, DateTimeOffset? sessionExpires) =>
-        new(context.AccountId, context.SpaceId, context.Role, sessionExpires);
+    internal static SyncLease Issue(ActiveSpaceContext context, DateTimeOffset? sessionExpires, DateTimeOffset? sessionIssued) =>
+        new(context.AccountId, context.SpaceId, context.Role, sessionExpires, sessionIssued);
 
     /// <summary>
     /// Holds a connection until <see cref="Remove"/>.
@@ -183,7 +185,20 @@ internal sealed class SyncLeaseRegistry(IServiceScopeFactory scopes, ILogger<Syn
             connection.Lease.MarkPending();
         }
 
-        _ = Task.Run(() => DecideAsync(change, affected));
+        _ = Task.Run(() => DecideAsync(change, affected, confirmSession: false));
+    }
+
+    /// <summary>
+    /// Decides a newly registered connection's lease as a push would, and also checks its Session against the Account's
+    /// sign-outs, because either could have committed between the upgrade's resolution and the registration.
+    /// </summary>
+    /// <param name="connection">The connection just added.</param>
+    /// <returns>A task that completes once the lease is decided.</returns>
+    internal Task ConfirmAsync(SyncConnection connection)
+    {
+        connection.Lease.MarkPending();
+
+        return DecideAsync(new MembershipChanged(connection.Lease.AccountId, connection.Lease.SpaceId), [connection], confirmSession: true);
     }
 
     /// <summary>
@@ -210,7 +225,7 @@ internal sealed class SyncLeaseRegistry(IServiceScopeFactory scopes, ILogger<Syn
         }
     }
 
-    private async Task DecideAsync(MembershipChanged change, IReadOnlyList<SyncConnection> affected)
+    private async Task DecideAsync(MembershipChanged change, IReadOnlyList<SyncConnection> affected, bool confirmSession)
     {
         try
         {
@@ -218,6 +233,11 @@ internal sealed class SyncLeaseRegistry(IServiceScopeFactory scopes, ILogger<Syn
 
             await using (scope.ConfigureAwait(false))
             {
+                if (confirmSession && !await SessionStandsAsync(scope.ServiceProvider, affected).ConfigureAwait(false))
+                {
+                    return;
+                }
+
                 var unitOfWork = await scope.ServiceProvider.GetRequiredService<IActiveSpaceResolver>()
                     .BeginAsync(change.AccountId, change.SpaceId, CancellationToken.None)
                     .ConfigureAwait(false);
@@ -248,7 +268,8 @@ internal sealed class SyncLeaseRegistry(IServiceScopeFactory scopes, ILogger<Syn
             }
         }
         // Fire-and-forget off the publishing request: whatever failed, the leases it marked must not stand on authority
-        // nobody confirmed, so each is ended.
+        // nobody confirmed, so each is ended - with the reason a client reconnects after, because the failure says nothing
+        // about whether access stands, and the reconnect is authorised afresh.
 #pragma warning disable S2221 // "Catch a list of specific exception subtype or use exception filters"
         catch (Exception exception) when (exception is not OutOfMemoryException)
 #pragma warning restore S2221
@@ -257,9 +278,29 @@ internal sealed class SyncLeaseRegistry(IServiceScopeFactory scopes, ILogger<Syn
 
             foreach (var connection in affected)
             {
-                EndWithLog(connection, SyncEnds.AccessEnded);
+                EndWithLog(connection, SyncEnds.Restarting);
             }
         }
+    }
+
+    private async Task<bool> SessionStandsAsync(IServiceProvider services, IReadOnlyList<SyncConnection> affected)
+    {
+        var lease = affected[0].Lease;
+        var standing = await services.GetRequiredService<IAccountSessionStore>()
+            .FindAsync(lease.AccountId, CancellationToken.None)
+            .ConfigureAwait(false);
+
+        if (standing is not null && standing.Admits(lease.SessionIssued))
+        {
+            return true;
+        }
+
+        foreach (var connection in affected)
+        {
+            EndWithLog(connection, SyncEnds.SessionEnded);
+        }
+
+        return false;
     }
 
     private void EndWithLog(SyncConnection connection, SyncEnd end)

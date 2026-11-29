@@ -47,9 +47,9 @@ internal static class SyncEndpoints
         ArgumentNullException.ThrowIfNull(httpContext);
 
         var context = httpContext.RequestServices.GetRequiredService<ActiveSpaceContext>();
-        var expires = httpContext.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult?.Properties?.ExpiresUtc;
+        var ticket = httpContext.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult?.Properties;
 
-        return new SyncSessionResult(SyncLeaseRegistry.Issue(context, expires));
+        return new SyncSessionResult(SyncLeaseRegistry.Issue(context, ticket?.ExpiresUtc, ticket is null ? null : SessionRevocation.IssuedAt(ticket)));
     }
 
     /// <summary>
@@ -98,7 +98,9 @@ internal static class SyncEndpoints
             return (StatusCodes.Status400BadRequest, ProblemTypes.SyncUpgradeRequired, "The channel is a WebSocket.");
         }
 
-        if (string.IsNullOrEmpty(configured) || !string.Equals(origin, configured, StringComparison.Ordinal))
+        // Normalised as the CORS policy normalises it, so one configured value admits the same browser on both doors.
+        if (string.IsNullOrWhiteSpace(configured)
+            || !string.Equals(origin, configured.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
         {
             return (StatusCodes.Status403Forbidden, ProblemTypes.SyncOriginRefused, "The channel is opened only from the client.");
         }
@@ -156,6 +158,9 @@ internal sealed class SyncSessionResult(SyncLease lease) : IResult
 
         try
         {
+            // A sign-out or Membership change that committed after the pipeline resolved the upgrade, but before the
+            // registry held this connection, pushed to nobody: one read closes that gap before the welcome is sent.
+            await registry.ConfirmAsync(connection).ConfigureAwait(false);
             await connection.RunAsync(dispatcher, clock).ConfigureAwait(false);
         }
         finally

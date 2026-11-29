@@ -36,36 +36,19 @@ internal sealed partial class SyncFrameDispatcher
                 return;
             }
 
-            var scope = scopes.CreateAsyncScope();
+            var joined = false;
 
-            await using (scope.ConfigureAwait(false))
+            // Admitted to the count before the read, so a read that fails must give the place back, or the dead connection
+            // keeps it for the life of the process.
+            try
             {
-                var unitOfWork = await Judge.BeginAsync(scope.ServiceProvider, connection).ConfigureAwait(false);
-
-                if (unitOfWork is null)
+                joined = await BootstrapAsync(connection, taskId).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (!joined)
                 {
                     Leave(connection, taskId);
-                    return;
-                }
-
-                await using (unitOfWork.ConfigureAwait(false))
-                {
-                    var read = await scope.ServiceProvider.GetRequiredService<ViewTaskDescriptionHandler>()
-                        .HandleAsync(taskId, CancellationToken.None)
-                        .ConfigureAwait(false);
-
-                    if (read is null)
-                    {
-                        Leave(connection, taskId);
-                        Judge.Refuse(connection, logger, SyncFrameTypes.Join, taskId, ProblemTypes.NotAvailable);
-
-                        return;
-                    }
-
-                    var replicaId = scope.ServiceProvider.GetRequiredService<IIdentifierGenerator>().Next();
-
-                    connection.Edits(taskId, replicaId);
-                    connection.Send(new JoinedFrame(taskId, replicaId, read.State, read.Version));
                 }
             }
         }
@@ -77,6 +60,42 @@ internal sealed partial class SyncFrameDispatcher
         {
             registry.Leave(connection, taskId);
             connection.StopsEditing(taskId);
+        }
+
+        private async Task<bool> BootstrapAsync(SyncConnection connection, Guid taskId)
+        {
+            var scope = scopes.CreateAsyncScope();
+
+            await using (scope.ConfigureAwait(false))
+            {
+                var unitOfWork = await Judge.BeginAsync(scope.ServiceProvider, connection).ConfigureAwait(false);
+
+                if (unitOfWork is null)
+                {
+                    return false;
+                }
+
+                await using (unitOfWork.ConfigureAwait(false))
+                {
+                    var read = await scope.ServiceProvider.GetRequiredService<ViewTaskDescriptionHandler>()
+                        .HandleAsync(taskId, CancellationToken.None)
+                        .ConfigureAwait(false);
+
+                    if (read is null)
+                    {
+                        Judge.Refuse(connection, logger, SyncFrameTypes.Join, taskId, ProblemTypes.NotAvailable);
+
+                        return false;
+                    }
+
+                    var replicaId = scope.ServiceProvider.GetRequiredService<IIdentifierGenerator>().Next();
+
+                    connection.Edits(taskId, replicaId);
+                    connection.Send(new JoinedFrame(taskId, replicaId, read.State, read.Version));
+
+                    return true;
+                }
+            }
         }
     }
 }

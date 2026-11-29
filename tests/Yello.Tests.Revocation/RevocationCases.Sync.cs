@@ -75,7 +75,7 @@ internal static partial class RevocationCases
     }
 
     /// <summary>
-    /// Lee's decision 2 on the channel: a Token is no credential for it. The upgrade with the Token alone is the no-credential
+    /// A Token is no credential for the channel. The upgrade with the Token alone is the no-credential
     /// <c>401</c>, the same as with nothing, and nothing is stamped.
     /// </summary>
     private sealed record SyncTokenRefused() : NextAnswer("the upgrade with a Token alone: 401 = no credential, nothing stamped")

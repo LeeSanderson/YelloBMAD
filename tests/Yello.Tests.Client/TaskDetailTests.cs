@@ -200,7 +200,8 @@ public sealed class TaskDetailTests(ClientSurfaceFixture surface)
 
         await using (context)
         {
-            await OpenBoardAsync(api, page, Northwind, Atlas);
+            // The editor loads over the sync channel, so the channel is routed.
+            await OpenBoardAsync(api, page, Northwind, Atlas, withSync: true);
             await OpenPanelAsync(page, tasks[0].Id);
 
             var dialog = page.Locator(Dialog);
@@ -985,9 +986,17 @@ public sealed class TaskDetailTests(ClientSurfaceFixture surface)
 
     private string Address(string path) => new Uri(surface.BaseAddress, path.TrimStart('/')).ToString();
 
-    private async Task OpenBoardAsync(FakeYelloApi api, IPage page, Guid spaceId, Guid projectId)
+    private async Task OpenBoardAsync(FakeYelloApi api, IPage page, Guid spaceId, Guid projectId, bool withSync = false)
     {
-        await api.InstallAsync(page);
+        if (withSync)
+        {
+            await api.InstallWithSyncAsync(page);
+        }
+        else
+        {
+            await api.InstallAsync(page);
+        }
+
         await page.GotoAsync(Address(ClientBoard(spaceId, projectId)));
         await page.Locator(RoleChip).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
         await page.Locator(Card).First.WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });

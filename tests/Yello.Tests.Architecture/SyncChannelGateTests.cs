@@ -14,9 +14,6 @@ namespace Yello.Tests.Architecture;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Types that do not exist yet are found by name, never by <c>typeof</c>, so this file compiles before they do.
-/// </para>
-/// <para>
 /// The existing timer, polling and merge-port gates are not repeated here: they must stay green unchanged.
 /// </para>
 /// </remarks>
@@ -151,6 +148,41 @@ public sealed class SyncChannelGateTests
             .ToList();
 
         Assert.Equal(FrameTypes, declared);
+    }
+
+    /// <summary>
+    /// Every frame's wire shape is locked as it serialises with the web defaults both ends use: a renamed, dropped or added
+    /// member is a visible change to the contract, versioned alongside the API, as a new frame type is.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "AD-19")]
+    public void Every_frame_serialises_to_its_locked_shape()
+    {
+        var task = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        var replica = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        ReadOnlyMemory<byte> bytes = new byte[] { 1 };
+        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+
+        (object Frame, string Shape)[] frames =
+        [
+            (new Yello.Contracts.Sync.WelcomeFrame("yello.sync.v1", "member"), """{"protocol":"yello.sync.v1","role":"member","type":"welcome"}"""),
+            (new Yello.Contracts.Sync.JoinFrame(task), """{"taskId":"11111111-1111-1111-1111-111111111111","type":"join"}"""),
+            (new Yello.Contracts.Sync.LeaveFrame(task), """{"taskId":"11111111-1111-1111-1111-111111111111","type":"leave"}"""),
+            (new Yello.Contracts.Sync.JoinedFrame(task, replica, bytes, bytes), """{"taskId":"11111111-1111-1111-1111-111111111111","replicaId":"22222222-2222-2222-2222-222222222222","state":"AQ==","version":"AQ==","type":"joined"}"""),
+            (new Yello.Contracts.Sync.ChangesFrame(task, [bytes], bytes), """{"taskId":"11111111-1111-1111-1111-111111111111","changes":["AQ=="],"version":"AQ==","type":"changes"}"""),
+            (new Yello.Contracts.Sync.AnswerFrame(task, [0], bytes, [bytes]), """{"taskId":"11111111-1111-1111-1111-111111111111","refused":[0],"version":"AQ==","missing":["AQ=="],"type":"answer"}"""),
+            (new Yello.Contracts.Sync.ArrivedFrame(task, [bytes]), """{"taskId":"11111111-1111-1111-1111-111111111111","changes":["AQ=="],"type":"arrived"}"""),
+            (new Yello.Contracts.Sync.EditRefusedFrame(task, "urn:p", "b", 10), """{"taskId":"11111111-1111-1111-1111-111111111111","problem":"urn:p","bound":"b","limit":10,"type":"edit-refused"}"""),
+            (new Yello.Contracts.Sync.RefusedFrame(task, "urn:p"), """{"taskId":"11111111-1111-1111-1111-111111111111","problem":"urn:p","type":"refused"}"""),
+            (new Yello.Contracts.Sync.RefusedFrame(null, "urn:p"), """{"problem":"urn:p","type":"refused"}"""),
+            (new Yello.Contracts.Sync.PingFrame(), """{"type":"ping"}"""),
+            (new Yello.Contracts.Sync.PongFrame(), """{"type":"pong"}"""),
+        ];
+
+        Assert.Equal(
+            frames.Select(frame => frame.Shape),
+            frames.Select(frame => System.Text.Json.JsonSerializer.Serialize(frame.Frame, frame.Frame.GetType(), options)));
+        Assert.Equal(FrameTypes.Length, frames.Select(frame => frame.Frame.GetType()).Distinct().Count());
     }
 
     /// <summary>

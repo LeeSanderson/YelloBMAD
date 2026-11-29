@@ -42,6 +42,8 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
 
     private int _closing;
 
+    private long _closingSince;
+
     internal SyncLease Lease => lease;
 
     /// <summary>
@@ -97,7 +99,7 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
     {
         var standing = lease.End(reason);
 
-        if (Interlocked.Exchange(ref _closing, 1) == 0)
+        if (BeginClosing())
         {
             SyncLog.ConnectionClosed(logger, lease.SpaceId, standing.Reason);
             _outbox.Close(standing.Status, standing.Reason);
@@ -123,8 +125,21 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
         finally
         {
             _outbox.Complete();
-            await sending.ConfigureAwait(false);
+
+            await _outbox.DrainAsync(sending, options.IdleLimit).ConfigureAwait(false);
         }
+    }
+
+    private bool BeginClosing()
+    {
+        if (Interlocked.Exchange(ref _closing, 1) != 0)
+        {
+            return false;
+        }
+
+        Volatile.Write(ref _closingSince, SyncOptions.Now);
+
+        return true;
     }
 
     private async Task ReceiveLoopAsync(SyncFrameDispatcher dispatcher, TimeProvider clock)
@@ -136,7 +151,7 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
             switch (message.Kind)
             {
                 case MessageKind.Closed:
-                    if (Interlocked.Exchange(ref _closing, 1) == 0)
+                    if (BeginClosing())
                     {
                         _outbox.Close(WebSocketCloseStatus.NormalClosure, string.Empty);
                     }
@@ -201,7 +216,8 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
     {
         using var idle = new CancellationTokenSource();
 
-        idle.CancelAfter(options.IdleLimit);
+        // Once the close is sent the peer has one idle limit in all to answer it, however much else it sends meanwhile.
+        idle.CancelAfter(IsClosing ? options.IdleLimitLeftSince(Volatile.Read(ref _closingSince)) : options.IdleLimit);
 
         using var assembled = new MemoryStream();
         var acceptable = true;

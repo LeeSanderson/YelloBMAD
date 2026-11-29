@@ -5,7 +5,7 @@ namespace Yello.Host.Sync;
 /// </summary>
 /// <remarks>
 /// <b>EventIds 1050-1057. The Space and the frame type, never a payload</b>: no description, change, title, Space name or
-/// address reaches a line (NFR-6). A frame type the client invented is logged as <c>unknown</c>, never echoed. The event's
+/// address reaches a line. A frame type the client invented is logged as <c>unknown</c>, never echoed. The event's
 /// name leads each message the suites read, as <c>MembershipChangedPublished</c>'s does.
 /// </remarks>
 internal static partial class SyncLog

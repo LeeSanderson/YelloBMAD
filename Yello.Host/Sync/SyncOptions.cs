@@ -15,4 +15,17 @@ public sealed class SyncOptions
     /// never meets it; the ingress severs an idle connection at 240 s, so this ends one well before that. Tests lower it.
     /// </summary>
     public TimeSpan IdleLimit { get; set; } = TimeSpan.FromSeconds(75);
+
+    /// <summary>
+    /// A monotonic instant, in milliseconds, for measuring within one process.
+    /// </summary>
+    internal static long Now => Environment.TickCount64;
+
+    /// <summary>
+    /// What is left of the idle limit since <paramref name="since"/>, never less than nothing.
+    /// </summary>
+    /// <param name="since">An instant read from <see cref="Now"/>.</param>
+    /// <returns>The time left.</returns>
+    internal TimeSpan IdleLimitLeftSince(long since) =>
+        TimeSpan.FromMilliseconds(Math.Max(0, IdleLimit.TotalMilliseconds - (Now - since)));
 }

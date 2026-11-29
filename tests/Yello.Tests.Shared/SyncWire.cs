@@ -14,10 +14,8 @@ namespace Yello.Tests.Shared;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Stand-ins.</b> None of the contract exists yet, so every route, code, reason and type here is the recommended one.
-/// When <c>Yello.Contracts/Sync/</c> declares <c>SyncRoutes</c>, <c>SyncProtocol</c>, <c>SyncFrameTypes</c> and
-/// <c>SyncCloseReasons</c>, and <c>ProblemTypes</c> the four new types, swap every use and delete the stand-ins, as
-/// <see cref="TaskDescriptionWire"/> was swapped to the contract once it existed.
+/// <b>Read from the contract.</b> The route, subprotocol, frame types, close codes and problem types forward to
+/// <c>Yello.Contracts.Sync</c> and <c>ProblemTypes</c>, so a suite never restates one.
 /// </para>
 /// <para>
 /// <b>The socket reaches a real Kestrel over loopback https</b> (<see cref="RunningHost"/>), with the same loopback-only

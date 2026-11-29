@@ -138,7 +138,12 @@ internal static class SessionRevocation
         }
     }
 
-    private static DateTimeOffset? IssuedAt(AuthenticationProperties properties) =>
+    /// <summary>
+    /// The instant a ticket was issued, at full precision where the ticket carries it.
+    /// </summary>
+    /// <param name="properties">The ticket's properties.</param>
+    /// <returns>The instant, or <c>null</c> when the ticket names none.</returns>
+    internal static DateTimeOffset? IssuedAt(AuthenticationProperties properties) =>
         properties.Items.TryGetValue(IssuedAtItem, out var stamped)
         && DateTimeOffset.TryParseExact(stamped, "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var issued)
             ? issued

@@ -10,7 +10,7 @@ namespace Yello.Host.Sync;
 /// <remarks>
 /// <para>
 /// <b>No time-to-live and no periodic revalidation.</b> A lease that expired on a timer would need a database read per
-/// connection per interval to renew, which no timer may do (AD-10) and an auto-paused database cannot afford. It is held
+/// connection per interval to renew, which no timer may do and an auto-paused database cannot afford. It is held
 /// until a <c>MembershipChanged</c> push or a Session's end invalidates it, or the connection ends; every frame that writes
 /// re-reads the Membership under the Memberships lock anyway, so correctness never rests on the push arriving.
 /// </para>
@@ -28,6 +28,8 @@ internal sealed class SyncLease
 
     private TaskCompletionSource<SyncEnd?>? _pending;
 
+    private int _undecided;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="SyncLease"/> class.
     /// </summary>
@@ -35,12 +37,14 @@ internal sealed class SyncLease
     /// <param name="spaceId">The Space.</param>
     /// <param name="role">The Role the pipeline resolved at the upgrade.</param>
     /// <param name="sessionExpires">When the Session that opened the connection expires, if it does.</param>
-    internal SyncLease(Guid accountId, Guid spaceId, Role role, DateTimeOffset? sessionExpires)
+    /// <param name="sessionIssued">When that Session was issued, compared once with the Account's sign-outs after connect.</param>
+    internal SyncLease(Guid accountId, Guid spaceId, Role role, DateTimeOffset? sessionExpires, DateTimeOffset? sessionIssued)
     {
         AccountId = accountId;
         SpaceId = spaceId;
         Role = role;
         SessionExpires = sessionExpires;
+        SessionIssued = sessionIssued;
     }
 
     internal Guid AccountId { get; }
@@ -51,8 +55,11 @@ internal sealed class SyncLease
 
     internal DateTimeOffset? SessionExpires { get; }
 
+    internal DateTimeOffset? SessionIssued { get; }
+
     /// <summary>
-    /// Marks the lease pending a decision, unless it has already ended.
+    /// Marks the lease pending a decision, unless it has already ended. Each mark is answered by one
+    /// <see cref="Reissue"/> or by an end, and the lease stands again only once every mark has been answered.
     /// </summary>
     internal void MarkPending()
     {
@@ -60,6 +67,7 @@ internal sealed class SyncLease
         {
             if (_end is null)
             {
+                _undecided++;
                 _pending ??= new TaskCompletionSource<SyncEnd?>(TaskCreationOptions.RunContinuationsAsynchronously);
             }
         }
@@ -80,6 +88,7 @@ internal sealed class SyncLease
             standing = _end ??= reason;
             pending = _pending;
             _pending = null;
+            _undecided = 0;
         }
 
         pending?.TrySetResult(standing);
@@ -88,18 +97,23 @@ internal sealed class SyncLease
     }
 
     /// <summary>
-    /// The decision found nothing changed: the lease stands as it was.
+    /// One decision found nothing changed: the lease stands as it was once no other decision is under way.
     /// </summary>
     internal void Reissue()
     {
-        TaskCompletionSource<SyncEnd?>? pending;
+        TaskCompletionSource<SyncEnd?>? pending = null;
         SyncEnd? standing;
 
         lock (_gate)
         {
             standing = _end;
-            pending = _pending;
-            _pending = null;
+            _undecided = Math.Max(0, _undecided - 1);
+
+            if (_undecided == 0 || _end is not null)
+            {
+                pending = _pending;
+                _pending = null;
+            }
         }
 
         pending?.TrySetResult(standing);

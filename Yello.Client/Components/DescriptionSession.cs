@@ -42,6 +42,12 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
 
     private Task<Sent>? _flight;
 
+    private Func<ArrivedFrame, Task>? _arrived;
+
+    // Another editor's change can be relayed between the server's read for the join and the joined frame itself, so it
+    // is in neither; it is held until the replica loads, and applying it twice is harmless.
+    private List<ArrivedFrame>? _early;
+
     /// <summary>
     /// What the outcome of one send was.
     /// </summary>
@@ -98,16 +104,35 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     /// <returns>A task.</returns>
     internal async Task LoadAsync(bool edit, Func<ArrivedFrame, Task> arrived, CancellationToken cancellationToken)
     {
-        if (edit && await sync.JoinAsync(spaceId, new JoinFrame(taskId), arrived, cancellationToken) is { } answer)
+        if (edit)
         {
-            if (SyncFrames.Joined(answer) is { } joined
+            _arrived = arrived;
+            _early = [];
+
+            var answer = await sync.JoinAsync(spaceId, new JoinFrame(taskId), arrived, cancellationToken);
+
+            if (answer is { } frame
+                && SyncFrames.Joined(frame) is { } joined
                 && merge.LoadReplica(new ReplicaId(joined.ReplicaId), joined.State.Span) is { Admission: ChangeAdmission.Admitted, Value: { } replica })
             {
                 Replica = replica;
+
+                foreach (var early in _early)
+                {
+                    ApplyArrived(early);
+                }
+
+                _early = null;
+
                 return;
             }
 
-            if (SyncFrames.BoundLimit(answer) is { } limit)
+            _early = null;
+
+            // Not editing after all: the link must not rejoin on a reconnect and take a place an editor needs.
+            Leave();
+
+            if (answer is { } refused && SyncFrames.BoundLimit(refused) is { } limit)
             {
                 EditorsLimit = limit;
             }
@@ -119,7 +144,13 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     /// <summary>
     /// Releases the editing lease.
     /// </summary>
-    internal void Leave() => sync.Leave(taskId);
+    internal void Leave()
+    {
+        if (_arrived is { } arrived)
+        {
+            sync.Leave(taskId, arrived);
+        }
+    }
 
     /// <summary>
     /// Records an edit of the field as changes to send.
@@ -141,6 +172,12 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     internal void ApplyArrived(ArrivedFrame arrived)
     {
         ArgumentNullException.ThrowIfNull(arrived);
+
+        if (Replica is null)
+        {
+            _early?.Add(arrived);
+            return;
+        }
 
         foreach (var bytes in arrived.Changes)
         {
