@@ -25,7 +25,7 @@ public sealed class SyncSurfaceTests
     /// <summary>
     /// <see cref="IsolationSurface"/> has three members, the third named <c>Sync</c>.
     /// </summary>
-    [Fact(Skip = "red: AC10 - IsolationSurface has two members")]
+    [Fact]
     public void The_sync_channel_is_the_third_surface()
     {
         var names = Enum.GetNames<IsolationSurface>();
@@ -38,7 +38,7 @@ public sealed class SyncSurfaceTests
     /// <c>ProductActor</c>'s body-carrying <c>SendAsync</c> and <c>GetDetachedAsync</c> refuse the Sync surface instead of
     /// silently sending a Session request: each names it in a throw.
     /// </summary>
-    [Fact(Skip = "red: AC10 - ProductActor treats anything but ApiToken as Session")]
+    [Fact]
     public void The_harness_never_sends_a_Sync_row_as_a_Session_request()
     {
         var source = File.ReadAllText(Path.Combine(RepositoryRoot(), "tests", "Yello.Tests.Shared", "ProductActor.cs"));
@@ -61,7 +61,7 @@ public sealed class SyncSurfaceTests
     /// change route, and maps nothing else: a future frame that reaches a route must be catalogued, and its rows then run a
     /// real socket.
     /// </summary>
-    [Fact(Skip = "red: AC10 - Yello.Contracts.Sync.SyncFrameCatalogue does not exist")]
+    [Fact]
     [Trait("Requirement", "FR-34")]
     public void The_frame_catalogue_maps_join_and_changes_to_their_REST_routes()
     {

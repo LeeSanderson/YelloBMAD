@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Yello.Domain;
+using Yello.Domain.Memberships;
 using Yello.Domain.Tasks;
 using Yello.Merge;
 
@@ -12,6 +13,13 @@ namespace Yello.Infrastructure.Persistence;
 /// projection, all in the transaction that appends.
 /// </summary>
 /// <remarks>
+/// <para>
+/// <b>The Memberships lock, Shared, comes first</b>, then the author's Membership is re-read under it: a removal, a leave
+/// and a Role change take that lock Exclusive, so whichever commits first decides. A write queued behind a removal or a
+/// demotion of its author writes nothing (<see cref="DescriptionAppendOutcome.MembershipLost"/>,
+/// <see cref="DescriptionAppendOutcome.AuthorityLost"/>); a removal queued behind a write sees it committed. The order is
+/// Memberships, then the Task row, as the removal's is, so the two never wait on each other in a cycle.
+/// </para>
 /// <para>
 /// <b>The Task's row lock comes before the log is read.</b> Two appends to one description queue on it, so the second
 /// rebuilds from a log that already holds the first's rows, takes the next sequence after them and projects text that
@@ -42,12 +50,19 @@ internal sealed class TaskDescriptionStore(
     IOptions<TaskDescriptionOptions> options) : ITaskDescriptionLog
 {
     /// <inheritdoc />
-    public Task<DescriptionAppend> AppendAsync(Guid spaceId, Guid taskId, Guid authorAccountId, DescriptionBatch batch, CancellationToken cancellationToken)
+    public Task<DescriptionAppend> AppendAsync(
+        Guid spaceId,
+        Guid taskId,
+        Guid authorAccountId,
+        IReadOnlySet<Role> authorHeldBy,
+        DescriptionBatch batch,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(authorHeldBy);
         ArgumentNullException.ThrowIfNull(batch);
 
         return DescriptionReplica.VersionOf(merge, batch.ClientVersion) is { } client
-            ? AppendAsync(new Append(spaceId, taskId, authorAccountId, batch, client), cancellationToken)
+            ? AppendAsync(new Append(spaceId, taskId, authorAccountId, authorHeldBy, batch, client), cancellationToken)
             : Task.FromResult(DescriptionAppend.InvalidVersion);
     }
 
@@ -73,6 +88,26 @@ internal sealed class TaskDescriptionStore(
 
     private async Task<DescriptionAppend> AppendAsync(Append append, CancellationToken cancellationToken)
     {
+        await ApplicationLocks.TakeMembershipsSharedAsync(dbContext, cancellationToken).ConfigureAwait(false);
+
+        // A plain read after the lock is granted: under READ_COMMITTED_SNAPSHOT it sees whatever the holder committed.
+        var authorRole = await dbContext.Memberships
+            .AsNoTracking()
+            .Where(membership => membership.AccountId == append.AuthorAccountId)
+            .Select(membership => new { membership.Role })
+            .SingleOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (authorRole is null)
+        {
+            return DescriptionAppend.MembershipLost;
+        }
+
+        if (!append.AuthorHeldBy.Contains(authorRole.Role))
+        {
+            return DescriptionAppend.AuthorityLost;
+        }
+
         if (!await LockAsync(append.TaskId, cancellationToken).ConfigureAwait(false))
         {
             return DescriptionAppend.NotFound;
@@ -219,7 +254,7 @@ internal sealed class TaskDescriptionStore(
             .Where(task => task.Id == taskId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(task => task.Description, text), cancellationToken);
 
-    private sealed record Append(Guid SpaceId, Guid TaskId, Guid AuthorAccountId, DescriptionBatch Batch, ReplicaVersion Client);
+    private sealed record Append(Guid SpaceId, Guid TaskId, Guid AuthorAccountId, IReadOnlySet<Role> AuthorHeldBy, DescriptionBatch Batch, ReplicaVersion Client);
 
     private sealed record RebuiltLog(ITextReplica Replica, Guid? SnapshotId, int ChangesSinceSnapshot, long LastSequence);
 }

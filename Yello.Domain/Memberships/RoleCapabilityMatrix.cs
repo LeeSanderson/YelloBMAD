@@ -133,6 +133,15 @@ public static class RoleCapabilityMatrix
     };
 
     /// <summary>
+    /// The Roles the matrix does not deny a capability: what a write re-checked under a lock requires its author to still
+    /// hold, so a promotion keeps the write and a demotion below the capability loses it.
+    /// </summary>
+    /// <param name="capability">The capability the request was judged under.</param>
+    /// <returns>The Roles whose decision is not <see cref="CapabilityDecision.Denied"/>.</returns>
+    public static IReadOnlySet<Role> HoldersOf(Capability capability) =>
+        Enum.GetValues<Role>().Where(role => Decide(role, capability) != CapabilityDecision.Denied).ToHashSet();
+
+    /// <summary>
     /// What the matrix says about a Role and a capability.
     /// </summary>
     /// <param name="role">The Role the acting Account's Membership carries, read on this request.</param>

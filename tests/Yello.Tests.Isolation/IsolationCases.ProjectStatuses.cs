@@ -44,7 +44,7 @@ internal static partial class IsolationCases
                     [new(ProjectStatusRoutes.CollectionOf(foreignOwner.SpaceId, foreign), ProjectStatusRoutes.CollectionOf(Guid.NewGuid(), foreign))],
                     foreignOwner.SpaceId);
             },
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new IsolationCase(
             "ISO-WRITE-PROJECT-STATUS", "I-2", IsolationVector.Write, HttpMethod.Post, ProjectStatusRoutes.Collection,
@@ -58,7 +58,7 @@ internal static partial class IsolationCases
                     [new(ProjectStatusRoutes.CollectionOf(foreignOwner.SpaceId, foreign), ProjectStatusRoutes.CollectionOf(Guid.NewGuid(), foreign))],
                     foreignOwner.SpaceId);
             },
-            Both(new BoundaryNotFound { Then = NoStatusNamedForTheCaseInTheTargetSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NoStatusNamedForTheCaseInTheTargetSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-RENAME-PROJECT-STATUS-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Patch, ProjectStatusRoutes.Item,
@@ -73,7 +73,7 @@ internal static partial class IsolationCases
                     [new(ProjectStatusRoutes.ItemOf(foreignOwner.SpaceId, foreign, theirStatus), ProjectStatusRoutes.ItemOf(Guid.NewGuid(), foreign, theirStatus))],
                     foreignOwner.SpaceId);
             },
-            Both(new BoundaryNotFound { Then = NoStatusNamedForTheCaseInTheTargetSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NoStatusNamedForTheCaseInTheTargetSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-PLACE-PROJECT-STATUS-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Post, ProjectStatusRoutes.Place,
@@ -89,7 +89,7 @@ internal static partial class IsolationCases
                     foreignOwner.SpaceId,
                     Body: () => ProjectStatusWire.PlaceBody(afterStatusId: null));
             },
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new IsolationCase(
             "ISO-PROJECT-STATUSES-FOREIGN-PROJECT-IN-OWN-SPACE", "I-4, I-5", IsolationVector.DeepLink, HttpMethod.Get, ProjectStatusRoutes.Collection,
@@ -103,24 +103,24 @@ internal static partial class IsolationCases
                     [new(ProjectStatusRoutes.CollectionOf(world.A.SpaceId, foreign), ProjectStatusRoutes.CollectionOf(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         // B's real Status and a sibling Project's added Status, each in the caller's own Project path: both are rows the
         // StatusDefinition query filter or the effective set must keep out, and each must answer what a random id answers.
         new IsolationCase(
             "ISO-RENAME-FOREIGN-STATUS-IN-OWN-PROJECT", "I-4, I-5, FR-20", IsolationVector.DeepLink, HttpMethod.Patch, ProjectStatusRoutes.Item,
             world => ForeignStatusesInOwnProjectAsync(world, "Pr", HttpMethod.Patch, ProjectStatusRoutes.ItemOf, body: null),
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = NoStatusNamedForTheCaseInTheActorsSpaceAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = NoStatusNamedForTheCaseInTheActorsSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-PLACE-FOREIGN-STATUS-IN-OWN-PROJECT", "I-4, I-5, FR-20", IsolationVector.DeepLink, HttpMethod.Post, ProjectStatusRoutes.Place,
             world => ForeignStatusesInOwnProjectAsync(world, "Pp", HttpMethod.Post, ProjectStatusRoutes.PlaceOf, () => ProjectStatusWire.PlaceBody(afterStatusId: null)),
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-PROJECT-STATUS-VIEWER", "V-1, C-6, FR-16", IsolationVector.RecordKind, HttpMethod.Post, ProjectStatusRoutes.Collection,
             ViewerAddsAProjectStatusAsync,
-            Both(new RoleRefused(ConfigureCapabilityCode) { Then = NoStatusNamedForTheCaseInTheActorsSpaceAsync })),
+            Http(new RoleRefused(ConfigureCapabilityCode) { Then = NoStatusNamedForTheCaseInTheActorsSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-PROJECT-STATUSES-AGGREGATE", "I-3, FR-25", IsolationVector.Aggregate, HttpMethod.Get, ProjectStatusRoutes.Collection,
@@ -138,7 +138,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(own, HttpMethod.Get, [new(path, path)], TargetSpaceId: null, Other: other);
             },
-            Both(new Served(HttpStatusCode.OK, ListsExactlyTheCallersProjectSetAsync, "200, exactly the caller's three defaults and its own added Status, none of another Space's ids or names"))),
+            Http(new Served(HttpStatusCode.OK, ListsExactlyTheCallersProjectSetAsync, "200, exactly the caller's three defaults and its own added Status, none of another Space's ids or names"), NoFrame)),
 
         TokenOnAProjectsStatusesElsewhere("PROJECT-STATUSES", HttpMethod.Get, ProjectStatusRoutes.Collection, HttpStatusCode.OK, (second, _) => ProjectStatusRoutes.CollectionOf(second.SpaceId, second.ProjectId)),
         TokenOnAProjectsStatusesElsewhere("PROJECT-STATUS-ADD", HttpMethod.Post, ProjectStatusRoutes.Collection, HttpStatusCode.Created, (second, _) => ProjectStatusRoutes.CollectionOf(second.SpaceId, second.ProjectId)),

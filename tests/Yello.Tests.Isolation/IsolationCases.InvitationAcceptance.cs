@@ -60,12 +60,12 @@ internal static partial class IsolationCases
 
                 return ViewRequest(world.A, token) with { Other = issuing.Actor };
             },
-            Both(new Served(HttpStatusCode.OK, TheViewDisclosesOnlyTheOfferAsync, "200, the Space name, Role and issuer of the token's Invitation, and nothing of the Space's content"))),
+            Http(new Served(HttpStatusCode.OK, TheViewDisclosesOnlyTheOfferAsync, "200, the Space name, Role and issuer of the token's Invitation, and nothing of the Space's content"), NoFrame)),
 
         new IsolationCase(
             "ISO-INVITATION-NOT-VALID-SAME-FOR-FIVE-STATES", "I-13 (4.3 AC6, AC10; Lee's Q6 (a))", IsolationVector.DeepLink, HttpMethod.Get, InvitationRoutes.Offer,
             async world => await FiveStatesAsync(world, accept: false),
-            Both(new UniformNotValid())) with
+            Http(new UniformNotValid(), NoFrame)) with
         {
             Assumption = "PRD-12-9",
         },
@@ -77,6 +77,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new UniformNotValid(),
                 [IsolationSurface.ApiToken] = new NoCredential(),
+                [IsolationSurface.Sync] = NoFrame,
             }) with
         {
             Assumption = "PRD-12-9",
@@ -96,6 +97,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.OK, TheActorJoinedTheInvitedSpaceAndNoSessionIsRefusedAsync, "200, the addressee joins the inviter's Space; the same request with no credential is the 401 anchor"),
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheActorJoinedNothingAndTheInvitationIsPendingAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new IsolationCase(
@@ -111,6 +113,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.Forbidden, TheMismatchIsStatedWithoutAnAddressAndNothingIsWrittenAsync, "403 invitation-for-another-account, no address, nothing written"),
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheActorJoinedNothingAndTheInvitationIsPendingAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new IsolationCase(
@@ -130,6 +133,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.OK, TheInviteeJoinedOnlyTheInvitedSpaceAsync, "200, one Account, Memberships B (Owner), C (unchanged) and A (invited), B and C unchanged"),
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheActorJoinedNothingAndTheInvitationIsPendingAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new IsolationCase(
@@ -151,7 +155,7 @@ internal static partial class IsolationCases
                     own.SpaceId,
                     Other: elsewhere.Actor);
             },
-            Both(new BoundaryNotFound { Then = TheInviterReadsNothingOfTheInviteesOtherSpacesAsync })),
+            Http(new BoundaryNotFound { Then = TheInviterReadsNothingOfTheInviteesOtherSpacesAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-ACCEPT-INVITATION-TOKEN-FROM-ANOTHER-SPACE", "I-2, I-4 (4.3 AC7, AC10)", IsolationVector.DeepLink, HttpMethod.Post, InvitationRoutes.Acceptance,
@@ -171,12 +175,13 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.Forbidden, TheMismatchIsStatedWithoutAnAddressAndNothingIsWrittenAsync, "403 invitation-for-another-account; never a Membership in Y"),
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheActorJoinedNothingAndTheInvitationIsPendingAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new IsolationCase(
             "ISO-TIMING-INVITATION-NOT-VALID-SAME-DURATION", "I-7, I-13 (4.3 AC6; Lee's Q6 (a))", IsolationVector.Timing, HttpMethod.Get, InvitationRoutes.Offer,
             async world => await FiveStatesAsync(world, accept: false),
-            Both(new NotValidIndistinguishable()),
+            Http(new NotValidIndistinguishable(), NoFrame),
             Runner: CaseRunner.Timing) with
         {
             Assumption = "PRD-12-9",
@@ -192,6 +197,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new NotValidIndistinguishable(),
                 [IsolationSurface.ApiToken] = new NoCredential(),
+                [IsolationSurface.Sync] = NoFrame,
             },
             Runner: CaseRunner.Timing) with
         {

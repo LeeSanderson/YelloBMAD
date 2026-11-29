@@ -107,7 +107,7 @@ internal sealed class IsolationWorld : IAsyncDisposable
                 forHost.MaxPoolSize = size;
             }
 
-            host = await RunningHost.StartAsync(forHost.ConnectionString, mail.Settings);
+            host = await RunningHost.StartAsync(forHost.ConnectionString, SyncWire.WithClientOrigin(mail.Settings));
         }
         catch
         {

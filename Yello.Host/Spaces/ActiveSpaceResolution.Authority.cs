@@ -80,8 +80,10 @@ internal static partial class ActiveSpaceResolution
         {
             var role = unitOfWork.Context.Role;
 
-            request.Services.GetRequiredService<ActingAuthority>()
-                .Set(RoleCapabilityMatrix.RoleChangeAuthorityOf(role), RoleCapabilityMatrix.RemovalAuthorityOf(role));
+            var authority = request.Services.GetRequiredService<ActingAuthority>();
+
+            authority.Set(RoleCapabilityMatrix.RoleChangeAuthorityOf(role), RoleCapabilityMatrix.RemovalAuthorityOf(role));
+            authority.SetCapabilityHeldBy(RoleCapabilityMatrix.HoldersOf(request.Capability));
 
             var result = await LostSpace.ServeOrRefuseAsync(context, next, unitOfWork, request).ConfigureAwait(false);
 

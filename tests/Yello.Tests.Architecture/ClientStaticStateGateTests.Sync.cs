@@ -22,7 +22,7 @@ public sealed partial class ClientStaticStateGateTests
     /// A <c>static readonly IReadOnlyList&lt;string&gt;</c> initialised with a <c>List&lt;string&gt;</c> is a mutable
     /// collection behind a read-only name, and is reported.
     /// </summary>
-    [Fact(Skip = "red: AC12 - the collection detector judges the declared type, so an interface-typed field holding a List passes")]
+    [Fact]
     [Trait("Priority", "P1")]
     public void The_detector_fires_on_an_interface_typed_field_holding_a_mutable_collection() =>
         Assert.Single(SharedStateOf(typeof(PlantedInterfaceTypedCollection)));
@@ -30,7 +30,7 @@ public sealed partial class ClientStaticStateGateTests
     /// <summary>
     /// A <c>static readonly StringBuilder</c> is mutable shared state though it is no collection, and is reported.
     /// </summary>
-    [Fact(Skip = "red: AC12 - no detector judges a static readonly mutable object that is not a collection")]
+    [Fact]
     [Trait("Priority", "P1")]
     public void The_detector_fires_on_a_static_readonly_mutable_object()
     {
@@ -44,7 +44,7 @@ public sealed partial class ClientStaticStateGateTests
     /// A <see cref="ServiceDescriptor"/> constructed with <see cref="ServiceLifetime.Singleton"/> and added to the collection
     /// is a singleton registration, and is reported.
     /// </summary>
-    [Fact(Skip = "red: AC12 - the singleton scan reads only calls to methods named for singletons")]
+    [Fact]
     [Trait("Priority", "P1")]
     public void The_detector_fires_on_a_singleton_registered_through_a_service_descriptor()
     {

@@ -373,10 +373,26 @@ public sealed class ProductActor
     {
         ArgumentNullException.ThrowIfNull(method);
 
+        if (surface == IsolationSurface.Sync)
+        {
+            // A Sync row sent as a Session request would pass as the Session's answer: the channel sends frames instead.
+            throw new ArgumentOutOfRangeException(nameof(surface), "The sync channel sends frames, not HTTP requests; open it with ConnectSyncAsync.");
+        }
+
         return surface == IsolationSurface.ApiToken
             ? _script.SendWithTokenAndHeadersAsync(method, path, TokenPlaintext, body, headers ?? NoHeaders)
             : Session.SendWithHeadersAsync(method, path, body, headers ?? NoHeaders, withAntiforgeryToken: method != HttpMethod.Get);
     }
+
+    /// <summary>
+    /// Opens the sync channel for <paramref name="spaceId"/> as the browser does: this actor's Session cookie, the client's
+    /// <c>Origin</c> and the subprotocol.
+    /// </summary>
+    /// <param name="client">The started Host's client.</param>
+    /// <param name="spaceId">The Space.</param>
+    /// <returns>The open socket.</returns>
+    public Task<SyncSocket> ConnectSyncAsync(HttpClient client, Guid spaceId) =>
+        SyncWire.ConnectAsync(client, Session, spaceId, SyncWire.ClientOrigin);
 
     /// <summary>
     /// A GET as this actor on <paramref name="surface"/> through a client of its own, so it can run
@@ -388,6 +404,11 @@ public sealed class ProductActor
     /// <returns>The answer.</returns>
     public Task<WireResponse> GetDetachedAsync(HttpClient client, IsolationSurface surface, string path)
     {
+        if (surface == IsolationSurface.Sync)
+        {
+            throw new ArgumentOutOfRangeException(nameof(surface), "The sync channel sends frames, not HTTP requests.");
+        }
+
         var detached = new WireSession(client);
 
         if (surface == IsolationSurface.ApiToken)

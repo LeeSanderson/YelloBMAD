@@ -60,12 +60,12 @@ internal static partial class IsolationCases
         new(
             "ISO-DIRECT-SPACE", "I-1, I-9", IsolationVector.DirectIdentifier, HttpMethod.Get, SpaceRoutes.Active,
             world => ForeignAsync(world, SpaceRoutes.ActiveOf),
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new(
             "ISO-DIRECT-STATUSES", "I-1, I-3", IsolationVector.DirectIdentifier, HttpMethod.Get, SpaceRoutes.Statuses,
             world => ForeignAsync(world, SpaceRoutes.StatusesOf),
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new(
             "ISO-WRITE-TOKEN", "I-2 (epic-1 analogue)", IsolationVector.Write, HttpMethod.Post, ApiTokenRoutes.Issue,
@@ -74,6 +74,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new BoundaryNotFound { Then = NoTokenWrittenInTheForeignSpaceAsync },
                 [IsolationSurface.ApiToken] = new NoCredential { Then = NoTokenWrittenInTheForeignSpaceAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
@@ -83,6 +84,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.OK, ListsExactlyTheCallersSpaceAsync, "200, exactly [SA], rows exactly {id, name}"),
                 [IsolationSurface.ApiToken] = new NoCredential(),
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
@@ -92,6 +94,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.OK, ListsOnlyTheCallersTokensAsync, "200, only A's Tokens, rows exactly {createdAt, id, name, space}"),
                 [IsolationSurface.ApiToken] = new NoCredential(),
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
@@ -101,6 +104,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new SameAsAnchor(HttpStatusCode.NoContent) { Then = TheForeignTokenStillWorksAsync },
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheForeignTokenStillWorksAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
@@ -108,14 +112,14 @@ internal static partial class IsolationCases
             async world =>
             {
                 // B is active in B's Space first, on both surfaces, so anything B touched is in play.
-                foreach (var surface in Enum.GetValues<IsolationSurface>())
+                foreach (var surface in IsolationSurfaces.Http)
                 {
                     Assert.Equal(HttpStatusCode.OK, (await world.B.SendAsync(surface, HttpMethod.Get, SpaceRoutes.StatusesOf(world.B.SpaceId))).StatusCode);
                 }
 
                 return await OwnAsync(world, SpaceRoutes.StatusesOf(world.A.SpaceId));
             },
-            Both(new Served(HttpStatusCode.OK, HoldsExactlyTheCallersThreeStatusesAsync, "exactly SA's three status ids, none of SB's"))),
+            Http(new Served(HttpStatusCode.OK, HoldsExactlyTheCallersThreeStatusesAsync, "exactly SA's three status ids, none of SB's"), NoFrame)),
 
         new(
             "ISO-IDENTIFIER-CONFERS-NOTHING", "I-4", IsolationVector.DeepLink, HttpMethod.Get, SpaceRoutes.Active,
@@ -127,7 +131,7 @@ internal static partial class IsolationCases
                     new(SpaceRoutes.StatusesOf(world.B.SpaceId), SpaceRoutes.StatusesOf(Guid.NewGuid())),
                 ],
                 world.B.SpaceId)),
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new(
             "ISO-TOKEN-BOUND-ELSEWHERE", "I-12", IsolationVector.Api, HttpMethod.Get, SpaceRoutes.Active,
@@ -136,6 +140,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.OK, (_, _, _) => Task.CompletedTask, "200 - a Session carries no Space (FR-2)"),
                 [IsolationSurface.ApiToken] = new SameAsNonMember(),
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
@@ -145,7 +150,7 @@ internal static partial class IsolationCases
                 HttpMethod.Get,
                 [new(SpaceRoutes.ActiveOf(world.B.SpaceId) + "/nothing", SpaceRoutes.ActiveOf(world.A.SpaceId) + "/nothing")],
                 world.B.SpaceId)),
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         new(
             "ISO-RECORD-KIND", "AC6, NFR-7", IsolationVector.RecordKind, HttpMethod.Get, SpaceRoutes.Statuses,
@@ -157,14 +162,14 @@ internal static partial class IsolationCases
                     new(SpaceRoutes.StatusesOf(world.B.SpaceId), SpaceRoutes.StatusesOf(Guid.NewGuid())),
                 ],
                 world.B.SpaceId)),
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         // Story 2.1 - the Project routes (AC8, Task 9), each on both surfaces. ISO-RECORD-KIND-INSUFFICIENT-ROLE
         // is the first wire 403: a Viewer's Session and a Viewer's Token creating a Project.
         new(
             "ISO-RECORD-KIND-INSUFFICIENT-ROLE", "AC6 (1.9), NFR-7, V-1", IsolationVector.RecordKind, HttpMethod.Post, ProjectRoutes.Create,
             ViewerCreatesAProjectAsync,
-            Both(new RoleRefused("manage-projects") { Then = NoProjectWrittenAsync })),
+            Http(new RoleRefused("manage-projects") { Then = NoProjectWrittenAsync }, NoFrame)),
 
         new(
             "ISO-DIRECT-PROJECTS", "I-1, I-3", IsolationVector.DirectIdentifier, HttpMethod.Get, ProjectRoutes.List,
@@ -174,7 +179,7 @@ internal static partial class IsolationCases
 
                 return await ForeignAsync(world, ProjectRoutes.ListIn);
             },
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new(
             "ISO-LIST-PROJECTS-AGGREGATE", "I-3, FR-18", IsolationVector.Aggregate, HttpMethod.Get, ProjectRoutes.List,
@@ -185,7 +190,7 @@ internal static partial class IsolationCases
 
                 return await OwnAsync(world, ProjectRoutes.ListIn(world.A.SpaceId));
             },
-            Both(new Served(HttpStatusCode.OK, ListsExactlyTheCallersProjectsAsync, "200, exactly SA's Project ids, none of SB's"))),
+            Http(new Served(HttpStatusCode.OK, ListsExactlyTheCallersProjectsAsync, "200, exactly SA's Project ids, none of SB's"), NoFrame)),
 
         new(
             "ISO-WRITE-PROJECT", "I-2", IsolationVector.Write, HttpMethod.Post, ProjectRoutes.Create,
@@ -195,7 +200,7 @@ internal static partial class IsolationCases
 
                 return await ForeignAsync(world, ProjectRoutes.ListIn, HttpMethod.Post);
             },
-            Both(new BoundaryNotFound { Then = NothingWrittenInTheForeignSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NothingWrittenInTheForeignSpaceAsync }, NoFrame)),
 
         new(
             "ISO-RENAME-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Patch, ProjectRoutes.Rename,
@@ -209,7 +214,7 @@ internal static partial class IsolationCases
                     [new(ProjectRoutes.ProjectOf(world.B.SpaceId, foreign), ProjectRoutes.ProjectOf(Guid.NewGuid(), foreign))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound { Then = NothingWrittenInTheForeignSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NothingWrittenInTheForeignSpaceAsync }, NoFrame)),
 
         new(
             "ISO-RENAME-FOREIGN-ID-IN-OWN-SPACE", "I-4, I-5", IsolationVector.DeepLink, HttpMethod.Patch, ProjectRoutes.Rename,
@@ -223,7 +228,7 @@ internal static partial class IsolationCases
                     [new(ProjectRoutes.ProjectOf(world.A.SpaceId, foreign), ProjectRoutes.ProjectOf(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = NothingWrittenInTheForeignSpaceAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = NothingWrittenInTheForeignSpaceAsync }, NoFrame)),
 
         // Story 2.2 - the Board and Task routes (AC9, AC10, Task 9), each on both surfaces. Seeded through the
         // product: A and B each create a Project and a Task in their own Personal Space.
@@ -239,7 +244,7 @@ internal static partial class IsolationCases
                     [new(BoardRoutes.BoardOf(world.B.SpaceId, foreign), BoardRoutes.BoardOf(Guid.NewGuid(), foreign))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new(
             "ISO-BOARD-AGGREGATE", "I-3 (includes Board column counts), FR-28", IsolationVector.Aggregate, HttpMethod.Get, BoardRoutes.Board,
@@ -250,7 +255,7 @@ internal static partial class IsolationCases
 
                 return await OwnAsync(world, BoardRoutes.BoardOf(world.A.SpaceId, own));
             },
-            Both(new Served(HttpStatusCode.OK, BoardHoldsExactlyTheCallersTasksAsync, "200, every column's total and Tasks are A's only, none of B's ids or titles"))),
+            Http(new Served(HttpStatusCode.OK, BoardHoldsExactlyTheCallersTasksAsync, "200, every column's total and Tasks are A's only, none of B's ids or titles"), NoFrame)),
 
         new(
             "ISO-WRITE-TASK", "I-2", IsolationVector.Write, HttpMethod.Post, TaskRoutes.Create,
@@ -264,7 +269,7 @@ internal static partial class IsolationCases
                     [new(TaskRoutes.CreateIn(world.B.SpaceId, foreign), TaskRoutes.CreateIn(Guid.NewGuid(), foreign))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound { Then = NoTaskWrittenInEitherSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NoTaskWrittenInEitherSpaceAsync }, NoFrame)),
 
         new(
             "ISO-BOARD-FOREIGN-ID-IN-OWN-SPACE", "I-4, I-5", IsolationVector.DeepLink, HttpMethod.Get, BoardRoutes.Board,
@@ -278,7 +283,7 @@ internal static partial class IsolationCases
                     [new(BoardRoutes.BoardOf(world.A.SpaceId, foreign), BoardRoutes.BoardOf(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         // Story 2.9 - the column-page route (Q1 (a), AC9, Task 3; 1.9-GATE-002 on both surfaces). The route is a read every
         // Role holds (ReadProjectsAndTasks), so both surfaces get the same expectation. Seeded through the product.
@@ -297,7 +302,7 @@ internal static partial class IsolationCases
                     [new(BoardRoutes.ColumnOf(world.B.SpaceId, foreign, theirStatus), BoardRoutes.ColumnOf(Guid.NewGuid(), foreign, theirStatus))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new(
             "ISO-BOARD-COLUMN-FOREIGN-ID-IN-OWN-SPACE", "I-4, I-5", IsolationVector.DeepLink, HttpMethod.Get, BoardRoutes.Column,
@@ -322,7 +327,7 @@ internal static partial class IsolationCases
                     ],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         // Plant (story 3.4, AC11): the Task query filter and the Task FILTER predicate dropped together - green, masked 0/1.
         // The page's count and seek are keyed by A's own Project and Status ids, which no Task of B's carries, so the Task's
@@ -336,7 +341,7 @@ internal static partial class IsolationCases
 
                 return await OwnAsync(world, BoardRoutes.ColumnOf(world.A.SpaceId, own, (await StatusIdsAsync(world.A))[0]));
             },
-            Both(new Served(HttpStatusCode.OK, ColumnPageHoldsExactlyTheCallersTasksAsync, "200, the page's total and Tasks are A's only, none of B's ids or titles"))),
+            Http(new Served(HttpStatusCode.OK, ColumnPageHoldsExactlyTheCallersTasksAsync, "200, the page's total and Tasks are A's only, none of B's ids or titles"), NoFrame)),
 
         // Plant (story 3.4, AC11): as ISO-BOARD-COLUMN-AGGREGATE - the Task's two layers dropped, green, masked 0/1, for the
         // same reason: every column read is keyed by A's own Project and Status ids.
@@ -354,7 +359,7 @@ internal static partial class IsolationCases
 
                 return await OwnAsync(world, BoardRoutes.BoardOf(world.A.SpaceId, own));
             },
-            Both(new Served(HttpStatusCode.OK, BoardPagesHoldExactlyTheCallersTasksAsync, "200, each column at most 50 with a cursor iff more follow; walking the pages yields exactly A's Tasks"))),
+            Http(new Served(HttpStatusCode.OK, BoardPagesHoldExactlyTheCallersTasksAsync, "200, each column at most 50 with a cursor iff more follow; walking the pages yields exactly A's Tasks"), NoFrame)),
 
         // Story 2.10 - the List View route (Q1 (a), AC21, Task 7; 1.9-GATE-002 on both surfaces). A read every Role holds
         // (ReadProjectsAndTasks), so both surfaces get the same expectation. Seeded through the product. Live since the route
@@ -371,7 +376,7 @@ internal static partial class IsolationCases
                     [new(ListOf(world.B.SpaceId, foreign), ListOf(Guid.NewGuid(), foreign))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new(
             "ISO-LIST-FOREIGN-ID-IN-OWN-SPACE", "I-4, I-5", IsolationVector.DeepLink, HttpMethod.Get, ListRoute,
@@ -388,7 +393,7 @@ internal static partial class IsolationCases
                     [new(ListOf(world.A.SpaceId, foreign), ListOf(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         // More than one page of A's Tasks, every one carrying A's Label, and B's Project with a Task carrying B's Label: walking
         // every page under every sort with A's own Label as the filter yields exactly A's Tasks, the total is exactly A's, and
@@ -413,7 +418,7 @@ internal static partial class IsolationCases
 
                 return await OwnAsync(world, ListOf(world.A.SpaceId, own, ListSortStatus, labelId: ownLabel));
             },
-            Both(new Served(HttpStatusCode.OK, ListPagesHoldExactlyTheCallersTasksAsync, "200, under every sort each page at most 50, the total A's own, the walk exactly A's Tasks, none of B's ids, titles or Label names"))),
+            Http(new Served(HttpStatusCode.OK, ListPagesHoldExactlyTheCallersTasksAsync, "200, under every sort each page at most 50, the total A's own, the walk exactly A's Tasks, none of B's ids, titles or Label names"), NoFrame)),
 
         // A filter naming B's real Label id, or B's real Status id, in A's own Project matches nothing and answers bytes
         // identical to a random id's (AC15, the I-13 shape of 2.3 and 2.4) - it reveals neither that the id exists nor whose
@@ -440,7 +445,7 @@ internal static partial class IsolationCases
                     ],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.OK))),
+            Http(new SameAsAnchor(HttpStatusCode.OK), NoFrame)),
 
         new(
             "ISO-WRITE-TASK-FOREIGN-PROJECT-IN-OWN-SPACE", "I-4, I-5", IsolationVector.DeepLink, HttpMethod.Post, TaskRoutes.Create,
@@ -454,12 +459,12 @@ internal static partial class IsolationCases
                     [new(TaskRoutes.CreateIn(world.A.SpaceId, foreign), TaskRoutes.CreateIn(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = NoTaskWrittenInEitherSpaceAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = NoTaskWrittenInEitherSpaceAsync }, NoFrame)),
 
         new(
             "ISO-RECORD-KIND-TASK-VIEWER", "V-1, NFR-7", IsolationVector.RecordKind, HttpMethod.Post, TaskRoutes.Create,
             ViewerCreatesATaskAsync,
-            Both(new RoleRefused("manage-tasks") { Then = NoTaskWrittenByTheViewerAsync })),
+            Http(new RoleRefused("manage-tasks") { Then = NoTaskWrittenByTheViewerAsync }, NoFrame)),
 
         // Story 2.3 - the by-id Task routes (AC8, Task 8), each on both surfaces. A PATCH
         // sends ProductActor's valid body, whose title is ProductActor.CaseBodyText, so a write that landed
@@ -476,7 +481,7 @@ internal static partial class IsolationCases
                     [new(TaskRoutes.TaskOf(world.B.SpaceId, foreign), TaskRoutes.TaskOf(Guid.NewGuid(), foreign))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new(
             "ISO-EDIT-TASK-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Patch, TaskRoutes.Task,
@@ -490,7 +495,7 @@ internal static partial class IsolationCases
                     [new(TaskRoutes.TaskOf(world.B.SpaceId, foreign), TaskRoutes.TaskOf(Guid.NewGuid(), foreign))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound { Then = NoTaskWrittenInEitherSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NoTaskWrittenInEitherSpaceAsync }, NoFrame)),
 
         new(
             "ISO-TASK-FOREIGN-ID-IN-OWN-SPACE", "I-4, I-5; deferred-work.md:485", IsolationVector.DeepLink, HttpMethod.Get, TaskRoutes.Task,
@@ -506,7 +511,7 @@ internal static partial class IsolationCases
                     [new(TaskRoutes.TaskOf(world.A.SpaceId, foreign), TaskRoutes.TaskOf(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         new(
             "ISO-EDIT-TASK-FOREIGN-ID-IN-OWN-SPACE", "I-4, I-5", IsolationVector.DeepLink, HttpMethod.Patch, TaskRoutes.Task,
@@ -520,12 +525,12 @@ internal static partial class IsolationCases
                     [new(TaskRoutes.TaskOf(world.A.SpaceId, foreign), TaskRoutes.TaskOf(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = NoTaskWrittenInEitherSpaceAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = NoTaskWrittenInEitherSpaceAsync }, NoFrame)),
 
         new(
             "ISO-RECORD-KIND-TASK-EDIT-VIEWER", "V-1, C-6, NFR-7", IsolationVector.RecordKind, HttpMethod.Patch, TaskRoutes.Task,
             ViewerEditsATaskAsync,
-            Both(new RoleRefused("manage-tasks") { Then = TheViewersTaskIsUnchangedAsync })),
+            Http(new RoleRefused("manage-tasks") { Then = TheViewersTaskIsUnchangedAsync }, NoFrame)),
 
         // Story 2.4 - the Label routes and the Task PATCH carrying labelIds (AC8, AC9, Task 8), each on both surfaces,
         // live since the dev phase mapped them. Seeded through the product; every Label name a case writes is added to
@@ -538,7 +543,7 @@ internal static partial class IsolationCases
 
                 return await ForeignAsync(world, LabelRoutes.LabelsOf);
             },
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new(
             "ISO-LIST-LABELS-OWN-SPACE", "I-3", IsolationVector.Listing, HttpMethod.Get, LabelRoutes.List,
@@ -549,7 +554,7 @@ internal static partial class IsolationCases
 
                 return await OwnAsync(world, LabelRoutes.LabelsOf(world.A.SpaceId));
             },
-            Both(new Served(HttpStatusCode.OK, ListsExactlyTheCallersLabelsAsync, "200, exactly SA's Label ids, none of SB's ids or names"))),
+            Http(new Served(HttpStatusCode.OK, ListsExactlyTheCallersLabelsAsync, "200, exactly SA's Label ids, none of SB's ids or names"), NoFrame)),
 
         new(
             "ISO-CREATE-LABEL-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Post, LabelRoutes.Create,
@@ -564,7 +569,7 @@ internal static partial class IsolationCases
                     world.B.SpaceId,
                     Body: CaseLabelDefinition);
             },
-            Both(new BoundaryNotFound { Then = NoLabelWrittenInEitherSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NoLabelWrittenInEitherSpaceAsync }, NoFrame)),
 
         new(
             "ISO-DELETE-LABEL-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Delete, LabelRoutes.Label,
@@ -578,7 +583,7 @@ internal static partial class IsolationCases
                     [new(LabelRoutes.LabelOf(world.B.SpaceId, foreign), LabelRoutes.LabelOf(Guid.NewGuid(), foreign))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound { Then = TheForeignLabelIsStillPresentAsync })),
+            Http(new BoundaryNotFound { Then = TheForeignLabelIsStillPresentAsync }, NoFrame)),
 
         new(
             "ISO-LABEL-FOREIGN-ID-IN-OWN-SPACE", "I-1, I-13", IsolationVector.DeepLink, HttpMethod.Delete, LabelRoutes.Label,
@@ -594,7 +599,7 @@ internal static partial class IsolationCases
                     [new(LabelRoutes.LabelOf(world.A.SpaceId, foreign), LabelRoutes.LabelOf(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheForeignLabelIsStillPresentAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheForeignLabelIsStillPresentAsync }, NoFrame)),
 
         new(
             "ISO-APPLY-FOREIGN-LABEL", "I-2, I-13", IsolationVector.Write, HttpMethod.Patch, TaskRoutes.Task,
@@ -613,17 +618,17 @@ internal static partial class IsolationCases
                     Body: () => LabelIdsBody(foreign),
                     AnchorBody: () => LabelIdsBody(Guid.NewGuid()));
             },
-            Both(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidTaskLabels) { Then = NoLabelAppliedInEitherSpaceAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidTaskLabels) { Then = NoLabelAppliedInEitherSpaceAsync }, NoFrame)),
 
         new(
             "ISO-RECORD-KIND-LABEL-DEFINE-MEMBER", "V-1, C-6, NFR-7", IsolationVector.RecordKind, HttpMethod.Post, LabelRoutes.Create,
             MemberDefinesALabelAsync,
-            Both(new RoleRefused("manage-labels") { Then = NoLabelInTheActorsSpaceAsync })),
+            Http(new RoleRefused("manage-labels") { Then = NoLabelInTheActorsSpaceAsync }, NoFrame)),
 
         new(
             "ISO-RECORD-KIND-LABEL-APPLY-VIEWER", "V-1, C-6, NFR-7", IsolationVector.RecordKind, HttpMethod.Patch, TaskRoutes.Task,
             ViewerClearsALabelAsync,
-            Both(new RoleRefused("manage-tasks") { Then = TheViewersLabelIsStillAppliedAsync })),
+            Http(new RoleRefused("manage-tasks") { Then = TheViewersLabelIsStillAppliedAsync }, NoFrame)),
 
         // Story 2.5 - DELETE on the Task's item route and on the Project's item route (AC7, AC8, Task 8), each on both
         // surfaces. Seeded through the product; every Project name and Task title a case writes is
@@ -640,7 +645,7 @@ internal static partial class IsolationCases
                     [new(TaskRoutes.TaskOf(world.B.SpaceId, foreign), TaskRoutes.TaskOf(Guid.NewGuid(), foreign))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound { Then = TheForeignTaskIsStillPresentAsync })),
+            Http(new BoundaryNotFound { Then = TheForeignTaskIsStillPresentAsync }, NoFrame)),
 
         new(
             "ISO-DELETE-TASK-FOREIGN-ID-IN-OWN-SPACE", "I-1, I-13", IsolationVector.DeepLink, HttpMethod.Delete, TaskRoutes.Task,
@@ -657,7 +662,7 @@ internal static partial class IsolationCases
                     [new(TaskRoutes.TaskOf(world.A.SpaceId, foreign), TaskRoutes.TaskOf(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheForeignTaskIsStillPresentAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheForeignTaskIsStillPresentAsync }, NoFrame)),
 
         new(
             "ISO-DELETE-PROJECT-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Delete, ProjectRoutes.Project,
@@ -671,7 +676,7 @@ internal static partial class IsolationCases
                     [new(ProjectRoutes.ProjectOf(world.B.SpaceId, foreign), ProjectRoutes.ProjectOf(Guid.NewGuid(), foreign))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound { Then = TheForeignProjectAndItsTasksAreStillPresentAsync })),
+            Http(new BoundaryNotFound { Then = TheForeignProjectAndItsTasksAreStillPresentAsync }, NoFrame)),
 
         new(
             "ISO-DELETE-PROJECT-FOREIGN-ID-IN-OWN-SPACE", "I-1, I-13", IsolationVector.DeepLink, HttpMethod.Delete, ProjectRoutes.Project,
@@ -687,17 +692,17 @@ internal static partial class IsolationCases
                     [new(ProjectRoutes.ProjectOf(world.A.SpaceId, foreign), ProjectRoutes.ProjectOf(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheForeignProjectAndItsTasksAreStillPresentAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheForeignProjectAndItsTasksAreStillPresentAsync }, NoFrame)),
 
         new(
             "ISO-RECORD-KIND-TASK-DELETE-VIEWER", "V-1, C-6, NFR-7", IsolationVector.RecordKind, HttpMethod.Delete, TaskRoutes.Task,
             ViewerDeletesATaskAsync,
-            Both(new RoleRefused("manage-tasks") { Then = TheViewersRowIsStillPresentAsync })),
+            Http(new RoleRefused("manage-tasks") { Then = TheViewersRowIsStillPresentAsync }, NoFrame)),
 
         new(
             "ISO-RECORD-KIND-PROJECT-DELETE-VIEWER", "V-1, C-6, NFR-7", IsolationVector.RecordKind, HttpMethod.Delete, ProjectRoutes.Project,
             ViewerDeletesAProjectAsync,
-            Both(new RoleRefused("manage-projects") { Then = TheViewersRowIsStillPresentAsync })),
+            Http(new RoleRefused("manage-projects") { Then = TheViewersRowIsStillPresentAsync }, NoFrame)),
 
         // Story 2.6 - the move route (AC9, AC12, Task 8). The route is Session-only (Q1 (a), FR-35: position is not
         // writable over the API), so every ApiToken expectation is the no-credential 401 - a refusal, never a success - on
@@ -721,6 +726,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new BoundaryNotFound { Then = TheNamedTaskWasNotMovedAsync },
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheNamedTaskWasNotMovedAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
@@ -743,6 +749,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheNamedTaskWasNotMovedAsync },
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheNamedTaskWasNotMovedAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
@@ -767,6 +774,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new SameAsAnchor(HttpStatusCode.Conflict, ExpectedType: ProblemTypes.TaskPositionUnavailable) { Then = TheNamedTaskWasNotMovedAsync },
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheNamedTaskWasNotMovedAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
@@ -789,6 +797,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidTaskStatus) { Then = TheNamedTaskWasNotMovedAsync },
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheNamedTaskWasNotMovedAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
@@ -798,12 +807,13 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new RoleRefused("manage-tasks") { Then = TheNamedTaskWasNotMovedAsync },
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheNamedTaskWasNotMovedAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
             "ISO-TIMING-BOUNDARY", "I-6", IsolationVector.Timing, HttpMethod.Get, SpaceRoutes.Active,
             world => ForeignAsync(world, SpaceRoutes.ActiveOf),
-            Both(new IndistinguishableFromAbsent()),
+            Http(new IndistinguishableFromAbsent(), NoFrame),
             Runner: CaseRunner.Timing),
 
         new(
@@ -813,6 +823,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.OK, (_, _, _) => Task.CompletedTask, "200 - a Session carries no Space (FR-2), so there is no refusal to time"),
                 [IsolationSurface.ApiToken] = new IndistinguishableFromNonMember(),
+                [IsolationSurface.Sync] = NoFrame,
             },
             Runner: CaseRunner.Timing),
 
@@ -830,13 +841,13 @@ internal static partial class IsolationCases
                     [new(BoardRoutes.BoardOf(world.B.SpaceId, foreign), BoardRoutes.BoardOf(world.A.SpaceId, Guid.NewGuid()))],
                     world.B.SpaceId);
             },
-            Both(new IndistinguishableFromInSpaceNotFound()),
+            Http(new IndistinguishableFromInSpaceNotFound(), NoFrame),
             Runner: CaseRunner.Timing),
 
         new(
             "ISO-POOLED", "I-8", IsolationVector.PooledConnection, HttpMethod.Get, SpaceRoutes.Statuses,
             world => OwnAsync(world, SpaceRoutes.StatusesOf(world.A.SpaceId)),
-            Both(new EachSeesOnlyItsOwnOnOneConnection()),
+            Http(new EachSeesOnlyItsOwnOnOneConnection(), NoFrame),
             Runner: CaseRunner.Pooled),
 
         // Story 3.1 (written by its ATDD run, 2026-10-29; live since its dev phase): the two routes 3.1 maps, each on
@@ -850,17 +861,18 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.Created, TheCreatedSpaceIsTheCallersAloneAsync, "201, {id, name}; listed by the caller alone; A's and B's Spaces unchanged"),
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheTokenCreatedNoSpaceAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
             "ISO-RENAME-SPACE-CROSS", "I-2, I-4 (3.1 AC10)", IsolationVector.Write, HttpMethod.Patch, SpaceRoutes.Active,
             world => ForeignAsync(world, SpaceRoutes.ActiveOf, HttpMethod.Patch),
-            Both(new BoundaryNotFound { Then = TheForeignSpaceKeepsItsNameAsync })),
+            Http(new BoundaryNotFound { Then = TheForeignSpaceKeepsItsNameAsync }, NoFrame)),
 
         new(
             "ISO-RENAME-SPACE-OWN", "I-12 (3.1 AC10 in-Space anchor)", IsolationVector.Api, HttpMethod.Patch, SpaceRoutes.Active,
             FreshActorRenamesItsOwnSpaceAsync,
-            Both(new Served(HttpStatusCode.OK, RenamedOnlyTheCallersOwnSpaceAsync, "200, {id, name, role: owner}; B's Space keeps its name"))),
+            Http(new Served(HttpStatusCode.OK, RenamedOnlyTheCallersOwnSpaceAsync, "200, {id, name, role: owner}; B's Space keeps its name"), NoFrame)),
 
         // Story 3.3: the deletion route and Q2 (a)'s counts read (SpaceRoutes.DeletionSummary), each on both surfaces
         // (1.9-GATE-002). Written pending by the ATDD run and converted by the dev phase. Write rows act as FRESH actors
@@ -869,17 +881,17 @@ internal static partial class IsolationCases
         new(
             "ISO-DELETE-SPACE-CROSS", "I-2, I-4 (3.3 AC9)", IsolationVector.Write, HttpMethod.Delete, SpaceRoutes.Active,
             world => ForeignAsync(world, SpaceRoutes.ActiveOf, HttpMethod.Delete),
-            Both(new BoundaryNotFound { Then = TheForeignSpaceKeepsItsNameAsync })),
+            Http(new BoundaryNotFound { Then = TheForeignSpaceKeepsItsNameAsync }, NoFrame)),
 
         new(
             "ISO-RECORD-KIND-SPACE-DELETE-ADMIN", "V-1, C-6, NFR-7 (3.3 AC1, AC9)", IsolationVector.RecordKind, HttpMethod.Delete, SpaceRoutes.Active,
             AdminDeletesTheSpaceAsync,
-            Both(new RoleRefused("delete-space") { Then = TheActorsSpaceStillStandsAsync })),
+            Http(new RoleRefused("delete-space") { Then = TheActorsSpaceStillStandsAsync }, NoFrame)),
 
         new(
             "ISO-DELETE-SPACE-OWN", "I-12 (3.3 AC4, AC6, AC11 in-Space anchor)", IsolationVector.Api, HttpMethod.Delete, SpaceRoutes.Active,
             FreshActorDeletesItsOwnSpaceAsync,
-            Both(new Served(HttpStatusCode.NoContent, DeletedOnlyTheCallersOwnSpaceAsync, "204, no body; the caller belongs to no Space; B's Space keeps its name")))
+            Http(new Served(HttpStatusCode.NoContent, DeletedOnlyTheCallersOwnSpaceAsync, "204, no body; the caller belongs to no Space; B's Space keeps its name"), NoFrame))
         {
             // PRD section 12 #2: what a deletion leaves of the Space (story 3.3). The trait selects this row on both
             // surfaces when that question is decided (story 3.4, AC14).
@@ -889,12 +901,12 @@ internal static partial class IsolationCases
         new(
             "ISO-DELETION-SUMMARY-CROSS", "I-1, I-2 (3.3 AC9, Q2 (a))", IsolationVector.DirectIdentifier, HttpMethod.Get, DeletionSummaryRoute,
             world => ForeignAsync(world, DeletionSummaryOf),
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new(
             "ISO-RECORD-KIND-DELETION-SUMMARY-ADMIN", "V-1, C-6 (3.3 AC9, Q2 (a))", IsolationVector.RecordKind, HttpMethod.Get, DeletionSummaryRoute,
             AdminReadsTheDeletionSummaryAsync,
-            Both(new RoleRefused("delete-space"))),
+            Http(new RoleRefused("delete-space"), NoFrame)),
 
         // Story 3.4 - one Account, several Spaces (IsolationCases.SeveralSpaces.cs).
         .. SeveralSpacesCases(),
@@ -922,6 +934,9 @@ internal static partial class IsolationCases
 
         // A Task's description: the change log and its projection (IsolationCases.TaskDescription.cs).
         .. TaskDescriptionCases(),
+
+        // The sync channel's own route (IsolationCases.Sync.cs).
+        .. SyncChannelCases(),
     ];
 
     /// <summary>
@@ -985,8 +1000,22 @@ internal static partial class IsolationCases
             return @case.Assumption is { } assumption ? row.WithTrait("Assumption", assumption) : row;
         });
 
-    private static Dictionary<IsolationSurface, Expectation> Both(Expectation expectation) =>
-        Enum.GetValues<IsolationSurface>().ToDictionary(surface => surface, _ => expectation);
+    /// <summary>
+    /// What a row gives the two HTTP surfaces alike, and what it gives the sync channel, stated separately: a third surface
+    /// is never implied by the other two.
+    /// </summary>
+    private static Dictionary<IsolationSurface, Expectation> Http(Expectation onBoth, Expectation sync) =>
+        new()
+        {
+            [IsolationSurface.Session] = onBoth,
+            [IsolationSurface.ApiToken] = onBoth,
+            [IsolationSurface.Sync] = sync,
+        };
+
+    /// <summary>
+    /// The channel's expectation on a route no frame reaches: the contract's frame catalogue maps no frame to it.
+    /// </summary>
+    private static NoFrameReaches NoFrame => new();
 
     private static Task<CaseRequest> ForeignAsync(IsolationWorld world, Func<Guid, string> route, HttpMethod? method = null) =>
         Task.FromResult(new CaseRequest(
@@ -2035,6 +2064,15 @@ internal sealed record IsolationCase(
     /// each surface's generated row (story 3.4, AC14), or <c>null</c>.
     /// </summary>
     public string? Assumption { get; init; }
+
+    /// <summary>
+    /// The same case with <paramref name="sync"/> as the channel's expectation, for a row built by a shared helper whose
+    /// route a frame reaches.
+    /// </summary>
+    /// <param name="sync">What the channel gets.</param>
+    /// <returns>The case.</returns>
+    public IsolationCase WithSync(Expectation sync) =>
+        this with { Expectations = new Dictionary<IsolationSurface, Expectation>(Expectations) { [IsolationSurface.Sync] = sync } };
 }
 
 /// <summary>

@@ -13,11 +13,11 @@ namespace Yello.Tests.Merge.Conformance;
 [Trait("Requirement", "AD-12")]
 public sealed class IdentityConformanceTests
 {
-    [Fact(Skip = "red: AC8 - DecodeChange admits a change whose origin is Guid.Empty today")]
+    [Fact]
     public void A_change_whose_origin_is_the_empty_identity_is_refused_as_malformed() =>
         MergeCases.A_change_whose_origin_is_the_empty_identity_is_refused_as_malformed(Candidate.Strategy);
 
-    [Fact(Skip = "red: AC8 - CreateReplica and LoadReplica accept ReplicaId(Guid.Empty) today")]
+    [Fact]
     public void A_replica_is_never_created_or_loaded_under_the_empty_identity() =>
         MergeCases.A_replica_is_never_created_or_loaded_under_the_empty_identity(Candidate.Strategy);
 }

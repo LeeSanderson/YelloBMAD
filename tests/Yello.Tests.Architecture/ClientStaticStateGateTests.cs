@@ -135,9 +135,68 @@ public sealed partial class ClientStaticStateGateTests
         [.. types.SelectMany(type =>
             type.GetFields(DeclaredStatics)
                 .Where(field => field.IsInitOnly
-                    && (IsAutoPropertyBackingField(field) || !field.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
-                    && IsMutableCollection(field.FieldType))
-                .Select(field => $"{type.FullName}.{field.Name}: static readonly {field.FieldType.Name}, a mutable collection"))];
+                    && (IsAutoPropertyBackingField(field) || !field.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false)))
+                .Select(field => (Field: field, Held: HeldTypeOf(field)))
+                .Where(judged => IsMutableCollection(judged.Held) || IsMutableObject(judged.Held))
+                .Select(judged => $"{type.FullName}.{judged.Field.Name}: static readonly {judged.Field.FieldType.Name} holding {judged.Held.Name}, mutable shared state"))];
+
+    /// <summary>
+    /// The type of what the field holds, not only what it is declared as: a read-only interface can hold a
+    /// <c>List</c>. Falls back to the declared type when the value cannot be read outside the browser.
+    /// </summary>
+    private static Type HeldTypeOf(FieldInfo field)
+    {
+        try
+        {
+            return field.GetValue(null)?.GetType() ?? field.FieldType;
+        }
+        catch (TargetInvocationException)
+        {
+            return field.FieldType;
+        }
+        catch (TypeInitializationException)
+        {
+            return field.FieldType;
+        }
+    }
+
+    /// <summary>
+    /// A class that is no collection but can still be changed through what it exposes - a public setter or a writable
+    /// public field, as <c>StringBuilder.Length</c> is. Strings, delegates, reflection handles and the allowed immutable
+    /// types are not.
+    /// </summary>
+    private static bool IsMutableObject(Type type)
+    {
+        Func<Type, bool>[] exempt =
+        [
+            candidate => candidate.IsValueType || candidate == typeof(string),
+            candidate => ImmutableTypeNames.Contains(candidate.FullName ?? string.Empty) || IsImmutableCollection(candidate),
+            candidate => typeof(Delegate).IsAssignableFrom(candidate) || typeof(MemberInfo).IsAssignableFrom(candidate),
+        ];
+
+        if (Array.Exists(exempt, rule => rule(type)))
+        {
+            return false;
+        }
+
+        const BindingFlags instanceMembers = BindingFlags.Instance | BindingFlags.Public;
+
+        return Array.Exists(type.GetProperties(instanceMembers), property => property.SetMethod is { IsPublic: true } setter && !IsInitOnly(setter))
+            || Array.Exists(type.GetFields(instanceMembers), field => !field.IsInitOnly && !field.IsLiteral);
+    }
+
+    /// <summary>
+    /// An <c>init</c> accessor sets a value only while the object is built, as a record's positional members do.
+    /// </summary>
+    private static bool IsInitOnly(MethodInfo setter) =>
+        Array.Exists(setter.ReturnParameter.GetRequiredCustomModifiers(), modifier => modifier == typeof(IsExternalInit));
+
+    /// <summary>
+    /// The read-only wrapper the compiler synthesises for a collection expression typed as <c>IReadOnlyList&lt;T&gt;</c>
+    /// or <c>IEnumerable&lt;T&gt;</c>: it implements <c>ICollection&lt;T&gt;</c> but refuses every change.
+    /// </summary>
+    private static bool IsSynthesisedReadOnly(Type type) =>
+        type.Name.StartsWith("<>z__ReadOnly", StringComparison.Ordinal);
 
     /// <summary>
     /// A getter-only static auto-property (<c>static List&lt;string&gt; Seen { get; } = [];</c>) is a person's state behind a
@@ -158,8 +217,7 @@ public sealed partial class ClientStaticStateGateTests
             return false;
         }
 
-        // A field typed as a read-only interface can still hold a Dictionary; the declared type is what this judges, and
-        // the dev phase's plant (a static List) is caught either way.
+        // Called with the held type where the value can be read, so a read-only interface holding a List is caught.
         return typeof(ICollection).IsAssignableFrom(type)
             || Array.Exists(type.GetInterfaces(), contract => contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(ICollection<>));
     }
@@ -169,7 +227,7 @@ public sealed partial class ClientStaticStateGateTests
         var space = type.Namespace ?? string.Empty;
         string[] immutableSpaces = ["System.Collections.Immutable", "System.Collections.Frozen", "System.Buffers"];
 
-        if (Array.Exists(immutableSpaces, prefix => space.StartsWith(prefix, StringComparison.Ordinal)))
+        if (Array.Exists(immutableSpaces, prefix => space.StartsWith(prefix, StringComparison.Ordinal)) || IsSynthesisedReadOnly(type))
         {
             return true;
         }
@@ -190,10 +248,39 @@ public sealed partial class ClientStaticStateGateTests
             where method.HasBody
             from instruction in method.Body.Instructions
             let called = instruction.Operand as MethodReference
-            where called is not null && IsCall(instruction.OpCode) && RegistersASingleton(called)
+            where called is not null
+                && ((IsCall(instruction.OpCode) && RegistersASingleton(called)) || DescribesASingleton(instruction, called))
             select $"{type.FullName}.{method.Name} calls {called.DeclaringType.Name}.{called.Name}")
             .Distinct(StringComparer.Ordinal)];
     }
+
+    /// <summary>
+    /// A <c>ServiceDescriptor</c> built as a singleton: its instance constructor (an instance is always a singleton), or any
+    /// constructor or <c>Describe</c> whose lifetime argument is the constant <c>Singleton</c> (zero).
+    /// </summary>
+    private static bool DescribesASingleton(Instruction instruction, MethodReference called)
+    {
+        if (called.DeclaringType.FullName != "Microsoft.Extensions.DependencyInjection.ServiceDescriptor"
+            || (instruction.OpCode != OpCodes.Newobj && !IsCall(instruction.OpCode)))
+        {
+            return false;
+        }
+
+        var parameters = called.Parameters;
+
+        if (instruction.OpCode == OpCodes.Newobj && parameters.Count == 2 && parameters[1].ParameterType.FullName == "System.Object")
+        {
+            return true;
+        }
+
+        var takesALifetime = parameters.Count > 0
+            && parameters[^1].ParameterType.FullName == "Microsoft.Extensions.DependencyInjection.ServiceLifetime";
+
+        return takesALifetime && instruction.Previous is { } lifetime && LoadsZero(lifetime);
+    }
+
+    private static bool LoadsZero(Instruction load) =>
+        load.OpCode == OpCodes.Ldc_I4_0 || (load.Operand is int or sbyte && Convert.ToInt64(load.Operand, System.Globalization.CultureInfo.InvariantCulture) == 0);
 
     private static bool IsCall(OpCode code) => code == OpCodes.Call || code == OpCodes.Callvirt;
 

@@ -49,12 +49,12 @@ internal static partial class IsolationCases
                     world.B.SpaceId,
                     Body: () => OwnershipOfferWire.Body(theirs.Id));
             },
-            Both(new BoundaryNotFound { Then = NoOfferInEitherSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NoOfferInEitherSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-READ-OWNERSHIP-OFFER-FOREIGN-SPACE", "I-1", IsolationVector.DirectIdentifier, HttpMethod.Get, OwnershipOfferRoutes.Pending,
             world => ForeignAsync(world, OwnershipOfferRoutes.PendingOf),
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         // A fresh host's pending offer, revoked by world.A through the host's Space: the offer must stay Pending.
         new IsolationCase(
@@ -70,22 +70,22 @@ internal static partial class IsolationCases
                     host.SpaceId,
                     Other: host);
             },
-            Both(new BoundaryNotFound { Then = TheOthersOfferIsStillPendingAsync })),
+            Http(new BoundaryNotFound { Then = TheOthersOfferIsStillPendingAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-OFFER-OWNERSHIP-ADMIN", "V-1, C-6, NFR-7", IsolationVector.RecordKind, HttpMethod.Post, OwnershipOfferRoutes.Offers,
             world => LesserRoleOffersOwnershipAsync(world, "admin"),
-            Both(new RoleRefused(OwnershipOfferWire.CapabilityCode) { Then = NoOfferInTheTargetSpaceAsync })),
+            Http(new RoleRefused(OwnershipOfferWire.CapabilityCode) { Then = NoOfferInTheTargetSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-OFFER-OWNERSHIP-MEMBER", "V-1, C-6, NFR-7", IsolationVector.RecordKind, HttpMethod.Post, OwnershipOfferRoutes.Offers,
             world => LesserRoleOffersOwnershipAsync(world, "member"),
-            Both(new RoleRefused(OwnershipOfferWire.CapabilityCode) { Then = NoOfferInTheTargetSpaceAsync })),
+            Http(new RoleRefused(OwnershipOfferWire.CapabilityCode) { Then = NoOfferInTheTargetSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-OFFER-OWNERSHIP-VIEWER", "V-1, C-6, NFR-7", IsolationVector.RecordKind, HttpMethod.Post, OwnershipOfferRoutes.Offers,
             world => LesserRoleOffersOwnershipAsync(world, "viewer"),
-            Both(new RoleRefused(OwnershipOfferWire.CapabilityCode) { Then = NoOfferInTheTargetSpaceAsync })),
+            Http(new RoleRefused(OwnershipOfferWire.CapabilityCode) { Then = NoOfferInTheTargetSpaceAsync }, NoFrame)),
 
         // The revoke's twin: an Admin of the host's Space revokes the host's pending offer. The Ownership routes are the
         // Owner's alone, so the pipeline refuses before the guarded statement runs and the offer stays Pending.
@@ -99,7 +99,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(admin, HttpMethod.Delete, [new(path, path)], host.SpaceId, Other: host);
             },
-            Both(new RoleRefused(OwnershipOfferWire.CapabilityCode) { Then = TheOthersOfferIsStillPendingAsync })),
+            Http(new RoleRefused(OwnershipOfferWire.CapabilityCode) { Then = TheOthersOfferIsStillPendingAsync }, NoFrame)),
 
         // The ISO-ASSIGN-FOREIGN-MEMBERSHIP template: B's real Membership id in the body of A's own offer answers byte for
         // byte what a random id does, nothing is recorded, and no offer exists in either Space.
@@ -118,7 +118,7 @@ internal static partial class IsolationCases
                     Body: () => OwnershipOfferWire.Body(foreign.Id),
                     AnchorBody: () => OwnershipOfferWire.Body(Guid.NewGuid()));
             },
-            Both(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidOfferRecipient) { Then = NoOfferInEitherSpaceAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidOfferRecipient) { Then = NoOfferInEitherSpaceAsync }, NoFrame)),
 
         // A fresh host's offer id under world.A's own Space answers as an offer that never existed there: the unrecorded
         // in-Space not-found, byte-identical to the boundary, and the host's offer stays Pending.
@@ -135,7 +135,7 @@ internal static partial class IsolationCases
                     TargetSpaceId: null,
                     Other: host);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheOthersOfferIsStillPendingAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheOthersOfferIsStillPendingAsync }, NoFrame)),
 
         // The Token-bound-to-another-Space gate, one row per route a Token reaches. The Account owns both Spaces and its Token is bound to the first. By
         // Session it offers a Member of the second ownership; by the first Space's Token the same request is a non-member's.
@@ -154,6 +154,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.Created, (_, _, _) => Task.CompletedTask, "201 - a Session carries no Space (FR-2); the Account owns SA2") { Then = TheOthersSpaceHoldsOnePendingOfferAsync },
                 [IsolationSurface.ApiToken] = new SameAsNonMember { Then = TheOthersSpaceHoldsNoOfferAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         TokenOwnOtherSpace("READ-OWNERSHIP-OFFER", HttpMethod.Get, OwnershipOfferRoutes.Pending, HttpStatusCode.NoContent, second => OwnershipOfferRoutes.PendingOf(second.SpaceId))
@@ -178,6 +179,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.NoContent, (_, _, _) => Task.CompletedTask, "204 - a Session carries no Space (FR-2); the Account owns SA2") { Then = TheOthersSpaceHoldsNoPendingOfferAsync },
                 [IsolationSurface.ApiToken] = new SameAsNonMember { Then = TheOthersSpaceHoldsOnePendingOfferAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         .. OwnershipOfferAnswerCases(),

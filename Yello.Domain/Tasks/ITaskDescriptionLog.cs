@@ -1,3 +1,5 @@
+using Yello.Domain.Memberships;
+
 namespace Yello.Domain.Tasks;
 
 /// <summary>
@@ -16,12 +18,15 @@ namespace Yello.Domain.Tasks;
 public interface ITaskDescriptionLog
 {
     /// <summary>
-    /// Locks the Task's row, rebuilds its description from the log, decodes and applies each change on its own, appends one
-    /// row per change not held before, and writes the projection, all in the unit of work's transaction.
+    /// Takes the Space's Memberships lock Shared and re-reads that the author still holds one of
+    /// <paramref name="authorHeldBy"/>, then locks the Task's row, rebuilds its description from the log, decodes and
+    /// applies each change on its own, appends one row per change not held before, and writes the projection, all in the
+    /// unit of work's transaction.
     /// </summary>
     /// <param name="spaceId">The resolved Space, stamped on each row.</param>
     /// <param name="taskId">The Task, from the route.</param>
     /// <param name="authorAccountId">The Account writing, recorded on each appended row with its name as it stands now.</param>
+    /// <param name="authorHeldBy">The Roles that hold the capability the write was judged under.</param>
     /// <param name="batch">The encoded changes and the client replica's encoded version.</param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
     /// <returns>What the batch came to.</returns>
@@ -29,6 +34,7 @@ public interface ITaskDescriptionLog
         Guid spaceId,
         Guid taskId,
         Guid authorAccountId,
+        IReadOnlySet<Role> authorHeldBy,
         DescriptionBatch batch,
         CancellationToken cancellationToken);
 
@@ -70,6 +76,16 @@ public sealed record DescriptionAppend(
     /// The client's version is not one the merge can read, so nothing was applied.
     /// </summary>
     public static DescriptionAppend InvalidVersion { get; } = new(DescriptionAppendOutcome.InvalidVersion, [], ReadOnlyMemory<byte>.Empty, []);
+
+    /// <summary>
+    /// The author's Membership holds a Role that no longer has the capability, so nothing was written.
+    /// </summary>
+    public static DescriptionAppend AuthorityLost { get; } = new(DescriptionAppendOutcome.AuthorityLost, [], ReadOnlyMemory<byte>.Empty, []);
+
+    /// <summary>
+    /// The author's Membership is gone, so nothing was written.
+    /// </summary>
+    public static DescriptionAppend MembershipLost { get; } = new(DescriptionAppendOutcome.MembershipLost, [], ReadOnlyMemory<byte>.Empty, []);
 }
 
 /// <summary>
@@ -91,6 +107,16 @@ public enum DescriptionAppendOutcome
     /// The client's version could not be read.
     /// </summary>
     InvalidVersion,
+
+    /// <summary>
+    /// The author was demoted below the capability before the write took the Memberships lock; nothing was written.
+    /// </summary>
+    AuthorityLost,
+
+    /// <summary>
+    /// The author's Membership was removed before the write took the Memberships lock; nothing was written.
+    /// </summary>
+    MembershipLost,
 }
 
 /// <summary>

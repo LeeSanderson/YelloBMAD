@@ -31,6 +31,8 @@ public sealed class ActingAuthority
 
     private RemovalAuthority? _removals;
 
+    private IReadOnlySet<Role>? _capabilityHeldBy;
+
     /// <summary>
     /// The Roles the acting Account may change a Membership from and to, and must still hold. Throws on a request the
     /// pipeline did not resolve a Space for.
@@ -57,6 +59,26 @@ public sealed class ActingAuthority
 
         _roleChanges = roleChanges;
         _removals = removals;
+    }
+
+    /// <summary>
+    /// The Roles that hold the capability this request was judged under. A write that re-reads its author's Membership
+    /// under the Memberships lock requires one of them, so a demotion committed while the write queued wins. Throws when
+    /// it was not set.
+    /// </summary>
+    public IReadOnlySet<Role> CapabilityHeldBy =>
+        _capabilityHeldBy ?? throw NotSet();
+
+    /// <summary>
+    /// Records the Roles that hold the judged capability. The pipeline, and the sync channel's frame dispatcher for each
+    /// frame it judges, are the only callers.
+    /// </summary>
+    /// <param name="heldBy">The matrix's holders of the capability the request or frame was judged under.</param>
+    public void SetCapabilityHeldBy(IReadOnlySet<Role> heldBy)
+    {
+        ArgumentNullException.ThrowIfNull(heldBy);
+
+        _capabilityHeldBy = heldBy;
     }
 
     private static InvalidOperationException NotSet() =>

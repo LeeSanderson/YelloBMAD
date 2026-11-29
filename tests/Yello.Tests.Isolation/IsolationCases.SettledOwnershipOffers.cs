@@ -47,7 +47,7 @@ internal static partial class IsolationCases
 
                 return SettledRequest(world.A, HttpMethod.Post, settled, OwnershipOfferRoutes.AcceptanceOf);
             },
-            Both(new BoundaryNotFound { Then = TheOthersSettledOffersAreUnchangedAsync })),
+            Http(new BoundaryNotFound { Then = TheOthersSettledOffersAreUnchangedAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-DECLINE-SETTLED-OWNERSHIP-OFFER-FOREIGN-SPACE", "I-1, I-2", IsolationVector.Write, HttpMethod.Post, OwnershipOfferRoutes.Decline,
@@ -57,7 +57,7 @@ internal static partial class IsolationCases
 
                 return SettledRequest(world.A, HttpMethod.Post, settled, OwnershipOfferRoutes.DeclineOf);
             },
-            Both(new BoundaryNotFound { Then = TheOthersSettledOffersAreUnchangedAsync })),
+            Http(new BoundaryNotFound { Then = TheOthersSettledOffersAreUnchangedAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-REVOKE-SETTLED-OWNERSHIP-OFFER-FOREIGN-SPACE", "I-1, I-2", IsolationVector.Write, HttpMethod.Delete, OwnershipOfferRoutes.Offer,
@@ -67,7 +67,7 @@ internal static partial class IsolationCases
 
                 return SettledRequest(world.A, HttpMethod.Delete, settled, OwnershipOfferRoutes.OfferOf);
             },
-            Both(new BoundaryNotFound { Then = TheOthersSettledOffersAreUnchangedAsync })),
+            Http(new BoundaryNotFound { Then = TheOthersSettledOffersAreUnchangedAsync }, NoFrame)),
 
         // The former recipient, removed by the host: its offer is Lapsed, and its own old offer id is the boundary 404 to it.
         new IsolationCase(
@@ -83,7 +83,7 @@ internal static partial class IsolationCases
                     host.SpaceId,
                     Other: host);
             },
-            Both(new BoundaryNotFound { Then = TheOthersOfferIsLapsedAndItStillOwnsAsync })),
+            Http(new BoundaryNotFound { Then = TheOthersOfferIsLapsedAndItStillOwnsAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-DECLINE-OWNERSHIP-OFFER-AFTER-REMOVAL", "I-1, I-2", IsolationVector.Write, HttpMethod.Post, OwnershipOfferRoutes.Decline,
@@ -98,7 +98,7 @@ internal static partial class IsolationCases
                     host.SpaceId,
                     Other: host);
             },
-            Both(new BoundaryNotFound { Then = TheOthersOfferIsLapsedAndItStillOwnsAsync })),
+            Http(new BoundaryNotFound { Then = TheOthersOfferIsLapsedAndItStillOwnsAsync }, NoFrame)),
 
         // The former Owner: it offered its second Space to a Member, the Member accepted, and it left. Its Token is bound to its
         // first Space, which it still owns.
@@ -115,12 +115,12 @@ internal static partial class IsolationCases
                     spaceId,
                     Other: newOwner);
             },
-            Both(new BoundaryNotFound { Then = TheOtherHoldsOwnerAsync })),
+            Http(new BoundaryNotFound { Then = TheOtherHoldsOwnerAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-READ-DECLINED-OWNERSHIP-OFFER-FOREIGN-SPACE", "I-1", IsolationVector.DirectIdentifier, HttpMethod.Get, OwnershipOfferRoutes.Declined,
             world => ForeignAsync(world, OwnershipOfferRoutes.DeclinedOf),
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         // The declined read is the Owner's alone: an Admin of the host's Space, after the host's offer was declined there.
         new IsolationCase(
@@ -136,7 +136,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(admin, HttpMethod.Get, [new(path, path)], host.SpaceId, Other: host);
             },
-            Both(new RoleRefused(OwnershipOfferWire.CapabilityCode))),
+            Http(new RoleRefused(OwnershipOfferWire.CapabilityCode), NoFrame)),
 
         TokenOwnOtherSpace("READ-DECLINED-OWNERSHIP-OFFER", HttpMethod.Get, OwnershipOfferRoutes.Declined, HttpStatusCode.NoContent, second => OwnershipOfferRoutes.DeclinedOf(second.SpaceId))
             with

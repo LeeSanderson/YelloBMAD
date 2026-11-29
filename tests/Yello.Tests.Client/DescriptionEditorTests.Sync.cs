@@ -15,13 +15,13 @@ namespace Yello.Tests.Client;
 /// <c>page.RouteWebSocketAsync</c> once the develop phase wires it.
 /// </para>
 /// <para>
-/// <b>The bound copy</b> is the client's for <c>concurrent-editors-per-task</c>: "This Task has 10 people editing, the
+/// <b>The bound copy</b> is the client's for <c>concurrent-editors-per-task</c>: "This Task has 10 people editing it, the
 /// maximum."
 /// </para>
 /// </remarks>
 public sealed partial class DescriptionEditorTests
 {
-    private const string BoundCopy = "This Task has 10 people editing, the maximum.";
+    private const string BoundCopy = "This Task has 10 people editing it, the maximum.";
 
     private static readonly Guid Harbour = Guid.NewGuid();
 
@@ -30,7 +30,7 @@ public sealed partial class DescriptionEditorTests
     /// editor holding the seeded text from the <c>joined</c> state, and no REST description request at all.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5, AC12 - the client has no sync connection and the fake routes no socket")]
+    [Fact]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "AR-15")]
     public async Task The_editor_bootstraps_from_the_channel_and_makes_no_REST_description_request()
@@ -65,7 +65,7 @@ public sealed partial class DescriptionEditorTests
     /// no second is sent; once released, far fewer frames than keystrokes carry every change exactly once.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - batches are not yet sent as changes frames")]
+    [Fact]
     [Trait("Requirement", "AR-19")]
     public async Task Quick_keystrokes_go_in_one_changes_frame_and_one_is_in_flight_at_a_time()
     {
@@ -99,7 +99,7 @@ public sealed partial class DescriptionEditorTests
     /// caret stays on the same character it was before.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5, AC6 - the editor does not apply arrived frames")]
+    [Fact]
     [Trait("Requirement", "AR-17")]
     [Trait("Requirement", "AD-14")]
     public async Task Another_editors_change_is_applied_in_place_and_the_caret_keeps_its_character()
@@ -133,7 +133,7 @@ public sealed partial class DescriptionEditorTests
     /// stays open.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - the edit-refused frame is not handled and the bound copy does not exist")]
+    [Fact]
     [Trait("Requirement", "UX-DR35")]
     [Trait("Requirement", "NFR-8")]
     [Trait("Requirement", "AR-30")]
@@ -166,7 +166,7 @@ public sealed partial class DescriptionEditorTests
     /// A Viewer's panel opens no editing lease: it reads the description over REST as before, and sends no <c>join</c>.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - the client has no sync connection to keep the Viewer off")]
+    [Fact]
     [Trait("Requirement", "X-9")]
     [Trait("Priority", "P1")]
     public async Task A_Viewer_keeps_the_REST_read_and_sends_no_join()
@@ -193,7 +193,7 @@ public sealed partial class DescriptionEditorTests
     /// Task never renders, and the new Space's socket is a new one at its own URL.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC12 - the sync connection is not registered with ActiveSpaceState.RegisterPurge")]
+    [Fact]
     [Trait("Requirement", "UX-DR31")]
     public async Task Switching_Space_closes_the_socket_and_drops_its_queued_frames()
     {
@@ -226,7 +226,7 @@ public sealed partial class DescriptionEditorTests
     /// page shows nothing new while it does.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC11 - the client does not reconnect or re-join")]
+    [Fact]
     [Trait("Requirement", "AD-14")]
     [Trait("Priority", "P1")]
     public async Task A_restarting_close_reconnects_rejoins_and_shows_nothing_new()

@@ -39,7 +39,7 @@ public sealed class IsolationCaseListTests
 
         // Vacuity guard: a gate over an empty list, or over a one-member enum, passes by construction.
         Assert.NotEmpty(IsolationCases.All);
-        Assert.True(surfaces.Length >= 2, $"IsolationSurface has {surfaces.Length} member(s); AD-4 names two surfaces.");
+        Assert.True(surfaces.Length >= 3, $"IsolationSurface has {surfaces.Length} member(s); AD-4 names two HTTP surfaces, and the sync channel is the third.");
 
         Assert.Equal([], Gaps(IsolationCases.All));
     }
@@ -84,6 +84,28 @@ public sealed class IsolationCaseListTests
         Assert.Equal([], NotIsolationRoutes.Keys.Where(route => !all.Contains(route)).Select(route => $"{route.Method} {route.Pattern}"));
 
         Assert.Equal([], Uncovered(mapped, IsolationCases.All));
+    }
+
+    /// <summary>
+    /// Every route the frame catalogue maps a frame to is a route the Host maps, and every active row on it runs a real
+    /// socket: none says that no frame reaches it. A frame added to the catalogue turns its routes' rows red until each
+    /// states what the channel gets.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    [Trait("Requirement", "FR-34")]
+    public async Task Every_route_a_frame_reaches_is_mapped_and_its_rows_run_a_socket()
+    {
+        var mapped = (await HostRouteTable.ReadAsync()).Select(route => route.Pattern).ToHashSet(StringComparer.Ordinal);
+        var catalogued = Yello.Contracts.Sync.SyncFrameCatalogue.Equivalents.Values.ToList();
+
+        Assert.NotEmpty(catalogued);
+        Assert.Equal([], catalogued.Where(route => !mapped.Contains(route)));
+
+        var rows = IsolationCases.All.Where(@case => @case.PendingUntil is null && catalogued.Contains(@case.Route)).ToList();
+
+        Assert.NotEmpty(rows);
+        Assert.Equal([], rows.Where(@case => @case.Expectations[IsolationSurface.Sync] is NoFrameReaches).Select(@case => @case.Id));
     }
 
     /// <summary>

@@ -200,6 +200,25 @@ public sealed class WireDatabase(string connectionString)
     }
 
     /// <summary>
+    /// How many description change rows one Task's log holds, read under its Space's own key. A deleted Space's Task holds
+    /// none: its log cascaded with it.
+    /// </summary>
+    /// <param name="spaceId">The Task's Space.</param>
+    /// <param name="taskId">The Task.</param>
+    /// <returns>The count.</returns>
+    public async Task<int> DescriptionChangeCountAsync(Guid spaceId, Guid taskId)
+    {
+        await using var connection = await OpenForSpaceAsync(spaceId).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT COUNT(*) FROM dbo.[TaskDescriptionChange] WHERE SpaceId = @space AND TaskId = @task AND Kind = N'Change'";
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+        command.Parameters.Add(new SqlParameter("@task", taskId));
+
+        return Convert.ToInt32(await command.ExecuteScalarAsync().ConfigureAwait(false), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
     /// Every Task in <paramref name="spaceId"/>, as (id, Project, title), read under that Space's own key -
     /// the database's view, independent of the Host's query filter. Added by the story 2.2 ATDD run; the
     /// columns are the ones story 2.2 Task 2 names (<c>dbo.[Task].Id</c>, <c>SpaceId</c>, <c>ProjectId</c>,

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Yello.Application.Memberships;
 using Yello.Application.Spaces;
 using Yello.Domain.Spaces;
 
@@ -38,9 +39,14 @@ namespace Yello.Infrastructure.Persistence;
 /// rather than meeting the foreign key afterwards; a creation queued behind the deletion meets the foreign key and is
 /// answered the boundary's <c>404</c> by the pipeline.
 /// </para>
+/// <para>
+/// <b>Every Member's <c>MembershipChanged</c> is recorded before the cascade</b>, while the rows still name them, and published
+/// only once the deletion commits: each Member's open sync connection is closed rather than left open on a Space that is gone.
+/// </para>
 /// </remarks>
 /// <param name="dbContext">The request's unit of work.</param>
-internal sealed class SpaceStore(YelloDbContext dbContext) : ISpaceStore
+/// <param name="membershipChanges">Collects each Member's <c>MembershipChanged</c> for the publish after commit.</param>
+internal sealed class SpaceStore(YelloDbContext dbContext, IMembershipChanges membershipChanges) : ISpaceStore
 {
     /// <inheritdoc />
     public Task AddAsync(ProvisionedSpace provisioned, CancellationToken cancellationToken)
@@ -85,11 +91,27 @@ internal sealed class SpaceStore(YelloDbContext dbContext) : ISpaceStore
     {
         await ApplicationLocks.TakeProjectsPerSpaceAsync(dbContext, cancellationToken).ConfigureAwait(false);
 
+        var members = await dbContext.Memberships
+            .AsNoTracking()
+            .Select(membership => membership.AccountId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
         var deleted = await dbContext.Spaces
             .Where(space => space.Id == spaceId)
             .ExecuteDeleteAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return deleted == 0 ? SpaceDeletion.NotFound : SpaceDeletion.Deleted;
+        if (deleted == 0)
+        {
+            return SpaceDeletion.NotFound;
+        }
+
+        foreach (var accountId in members)
+        {
+            membershipChanges.Record(accountId, spaceId);
+        }
+
+        return SpaceDeletion.Deleted;
     }
 }

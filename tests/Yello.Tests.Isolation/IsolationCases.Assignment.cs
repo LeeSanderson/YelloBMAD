@@ -41,7 +41,7 @@ internal static partial class IsolationCases
         new IsolationCase(
             "ISO-ASSIGNEES-FOREIGN-SPACE", "I-1", IsolationVector.DirectIdentifier, HttpMethod.Get, AssigneeRoutes.List,
             world => ForeignAsync(world, AssigneeRoutes.ListOf),
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         // B's Task, assigned to B's own Owner Membership in the body: a write that leaked would land in B's Space.
         new IsolationCase(
@@ -59,7 +59,7 @@ internal static partial class IsolationCases
                     world.B.SpaceId,
                     Body: () => AssignmentWire.Body(theirOwner.Id));
             },
-            Both(new BoundaryNotFound { Then = NoTaskIsAssignedInEitherSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NoTaskIsAssignedInEitherSpaceAsync }, NoFrame)),
 
         // The ISO-APPLY-FOREIGN-LABEL template: B's real Membership id in the body of A's own Task's assignment answers
         // byte for byte what a random id does, and nothing is assigned anywhere.
@@ -80,7 +80,7 @@ internal static partial class IsolationCases
                     Body: () => AssignmentWire.Body(foreign.Id),
                     AnchorBody: () => AssignmentWire.Body(Guid.NewGuid()));
             },
-            Both(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidAssignee) { Then = NoTaskIsAssignedInEitherSpaceAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidAssignee) { Then = NoTaskIsAssignedInEitherSpaceAsync }, NoFrame)),
 
         // B's Task id under A's own Space answers as a Task that never existed there: the unrecorded in-Space not-found,
         // byte-identical to the boundary. The body names A's own Owner Membership, so a leak would assign B's Task.
@@ -99,7 +99,7 @@ internal static partial class IsolationCases
                     TargetSpaceId: null,
                     Body: () => AssignmentWire.Body(own.Id));
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = NoTaskIsAssignedInEitherSpaceAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = NoTaskIsAssignedInEitherSpaceAsync }, NoFrame)),
 
         // Aggregate: the host's Space holds a Member who also belongs to a second Space, whose Owner and other Member the
         // host shares nothing with. The host's candidates are exactly its own Space's Memberships, by name only.
@@ -122,7 +122,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(host, HttpMethod.Get, [new(path, path)], TargetSpaceId: null, Other: stranger);
             },
-            Both(new Served(HttpStatusCode.OK, OffersExactlyTheHostsMembershipsAsync, "200, exactly the Space's Memberships by name; nothing of the shared Member's other Space, no address"))),
+            Http(new Served(HttpStatusCode.OK, OffersExactlyTheHostsMembershipsAsync, "200, exactly the Space's Memberships by name; nothing of the shared Member's other Space, no address"), NoFrame)),
 
         // On the List, the ISO-LIST-FOREIGN-FILTER-IN-OWN-SPACE template: B's real Membership id in A's own List's
         // assignee filter matches nothing, with bytes identical to a random id's - never a refusal.
@@ -140,12 +140,12 @@ internal static partial class IsolationCases
                     [new($"{path}&{ListRoutes.AssigneeParameter}={foreign.Id:D}", $"{path}&{ListRoutes.AssigneeParameter}={Guid.NewGuid():D}")],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.OK))),
+            Http(new SameAsAnchor(HttpStatusCode.OK), NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-ASSIGN-VIEWER", "V-1, C-6, NFR-7", IsolationVector.RecordKind, HttpMethod.Put, TaskRoutes.Assignee,
             ViewerAssignsATaskAsync,
-            Both(new RoleRefused(AssignmentWire.AssignCapabilityCode) { Then = NoTaskIsAssignedInTheActorsSpaceAsync })),
+            Http(new RoleRefused(AssignmentWire.AssignCapabilityCode) { Then = NoTaskIsAssignedInTheActorsSpaceAsync }, NoFrame)),
 
         // The 3.4 gate: one row per Space-scoped route a Token reaches. By Session the Account unassigns an unassigned Task of
         // its second Space (a no-op 200) and reads that Space's candidates; by the first Space's Token each is a non-member's.

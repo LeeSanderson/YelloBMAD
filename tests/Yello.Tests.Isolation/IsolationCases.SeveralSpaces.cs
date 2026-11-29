@@ -66,6 +66,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new SameAsAnchorAndStranger(HttpStatusCode.NotFound, ProblemTypes.NotAvailable) { Then = NeitherSpaceChangedAsync },
                 [IsolationSurface.ApiToken] = new NoCredential { Then = NeitherSpaceChangedAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
@@ -88,7 +89,7 @@ internal static partial class IsolationCases
                     Other: second.Actor,
                     StrangerPaths: [TaskRoutes.TaskOf(world.B.SpaceId, strangersTask)]);
             },
-            Both(new SameAsAnchorAndStranger(HttpStatusCode.BadRequest, ProblemTypes.InvalidTaskLabels) { Then = NeitherSpaceChangedAsync })),
+            Http(new SameAsAnchorAndStranger(HttpStatusCode.BadRequest, ProblemTypes.InvalidTaskLabels) { Then = NeitherSpaceChangedAsync }, NoFrame)),
 
         // AC2 - the Owner of SA is a Viewer, then an Admin, in SB (another Account's Space): 403, InsufficientRole, nothing
         // written (C1). The actor is the Account's view of SB, so its Token is one it issued in SB.
@@ -116,6 +117,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new RoleRefused("manage-tasks") { Then = TheActorsSpaceIsUnchangedAsync },
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheActorsSpaceIsUnchangedAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
@@ -127,7 +129,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(elsewhere.Actor, HttpMethod.Post, [new(path, path)], elsewhere.SpaceId, Other: own.Actor);
             },
-            Both(new RoleNotCarriedAcrossSpaces("manage-projects") { Then = TheActorsSpaceIsUnchangedAsync })),
+            Http(new RoleNotCarriedAcrossSpaces("manage-projects") { Then = TheActorsSpaceIsUnchangedAsync }, NoFrame)),
 
         // AC3 - a Token bound to SA1, used on SA2 which the same Account owns: refused exactly as a non-member, CrossSpace
         // recorded, SA2 unchanged. The Session carries no Space (FR-2), so the same request on it is served. The move and
@@ -163,7 +165,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(first.Actor, HttpMethod.Get, [new(path, path)], second.SpaceId, Other: second.Actor);
             },
-            TokenOwnOtherSpaceExpectations(HttpStatusCode.OK)),
+            TokenOwnOtherSpaceExpectations(HttpStatusCode.OK, NoFrame)),
 
         // AC9 - read from SA1, every aggregate and listing holds exactly SA1's rows and totals and nothing of SA2's; the
         // same reads from SA2 hold SA2's (the anchor).
@@ -186,6 +188,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.OK, ListsExactlyBothOfTheAccountsSpacesAsync, "200, exactly [SA1, SA2], rows exactly {id, name}"),
                 [IsolationSurface.ApiToken] = new NoCredential(),
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new(
@@ -200,6 +203,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.OK, EachTokenRowNamesItsOwnSpaceAsync, "200, exactly the Account's two Tokens, each naming its own Space"),
                 [IsolationSurface.ApiToken] = new NoCredential(),
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         // AC4 - one Account, two Spaces, one pooled physical connection.
@@ -212,7 +216,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(first.Actor, HttpMethod.Get, [new(path, path)], TargetSpaceId: null, Other: second.Actor);
             },
-            Both(new EachOwnSpaceOnOneConnection()),
+            Http(new EachOwnSpaceOnOneConnection(), NoFrame),
             Runner: CaseRunner.Pooled),
     ];
 
@@ -231,7 +235,7 @@ internal static partial class IsolationCases
 
                 return OwnOtherSpaceRequest(world, first, second, method, pathOf, foreignId(second));
             },
-            Both(new SameAsAnchorAndStranger(HttpStatusCode.NotFound, ProblemTypes.NotAvailable) { Then = NeitherSpaceChangedAsync }));
+            Http(new SameAsAnchorAndStranger(HttpStatusCode.NotFound, ProblemTypes.NotAvailable) { Then = NeitherSpaceChangedAsync }, NoFrame));
 
     /// <summary>
     /// Q1 (a): SA2's id under SA1 (the path), a random id under SA1 (the anchor), and SA2's id under B's own Space (the
@@ -263,7 +267,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(elsewhere.Actor, method, [new(path, path)], elsewhere.SpaceId, Body: body, Other: own.Actor);
             },
-            Both(new RoleRefused(capability) { Then = TheActorsSpaceIsUnchangedAsync }));
+            Http(new RoleRefused(capability) { Then = TheActorsSpaceIsUnchangedAsync }, NoFrame));
 
     private static IsolationCase TokenOwnOtherSpace(string suffix, HttpMethod method, string route, HttpStatusCode sessionStatus, Func<SeededSpace, string> pathOf, Func<HttpContent>? body = null, Action<ProductActor>? holds = null) =>
         new(
@@ -279,11 +283,12 @@ internal static partial class IsolationCases
             },
             TokenOwnOtherSpaceExpectations(sessionStatus));
 
-    private static Dictionary<IsolationSurface, Expectation> TokenOwnOtherSpaceExpectations(HttpStatusCode sessionStatus) =>
+    private static Dictionary<IsolationSurface, Expectation> TokenOwnOtherSpaceExpectations(HttpStatusCode sessionStatus, Expectation? sync = null) =>
         new()
         {
             [IsolationSurface.Session] = new Served(sessionStatus, (_, _, _) => Task.CompletedTask, $"{sessionStatus} - a Session carries no Space (FR-2); the Account owns SA2"),
             [IsolationSurface.ApiToken] = new SameAsNonMember { Then = TheOtherSpaceIsUnchangedAsync },
+            [IsolationSurface.Sync] = sync ?? NoFrame,
         };
 
     private static IsolationCase TwoSpaces(
@@ -303,7 +308,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(first.Actor, HttpMethod.Get, [new(path, path)], TargetSpaceId: null, Other: second.Actor);
             },
-            Both(new Served(HttpStatusCode.OK, check, "200, exactly SA1's rows and totals; SA2's own read holds SA2's")));
+            Http(new Served(HttpStatusCode.OK, check, "200, exactly SA1's rows and totals; SA2's own read holds SA2's"), NoFrame));
 
     private static Task NeitherSpaceChangedAsync(IsolationWorld world, CaseRequest request) =>
         Task.WhenAll(

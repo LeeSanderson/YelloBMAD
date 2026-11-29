@@ -15,8 +15,8 @@ namespace Yello.Client.Components;
 /// it is answered. Local edits render at once and never wait for the network.
 /// </para>
 /// <para>
-/// <b>The caret keeps its place.</b> When an answer changes the text under the person, the caret is read before and mapped
-/// through the change, or it would jump to the end.
+/// <b>The caret keeps its place.</b> When an answer, or another editor's arrived change, changes the text under the person,
+/// the caret is read before and mapped through the change, or it would jump to the end.
 /// </para>
 /// </remarks>
 public sealed partial class DescriptionEditor : IAsyncDisposable
@@ -92,6 +92,8 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
             await _session.DrainAsync(ActiveSpace.Token);
         }
 
+        _session?.Leave();
+
         _idle?.Dispose();
         _oldest?.Dispose();
 
@@ -104,9 +106,9 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
-        _session = new DescriptionSession(Http, Merge, SpaceId, TaskId);
+        _session = new DescriptionSession(Http, Merge, Sync, SpaceId, TaskId);
 
-        await _session.LoadAsync(ActiveSpace.Token);
+        await _session.LoadAsync(CanEdit, ArrivedAsync, ActiveSpace.Token);
 
         _text = Shown;
         _loaded = true;
@@ -127,6 +129,24 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
             await CallAsync(() => module.InvokeVoidAsync("select", _editor, caret.Start, caret.End).AsTask());
         }
     }
+
+    /// <summary>
+    /// Another editor's committed changes: applied to the replica, and the field follows with the caret mapped through them.
+    /// </summary>
+    private Task ArrivedAsync(Yello.Contracts.Sync.ArrivedFrame arrived) =>
+        InvokeAsync(async () =>
+        {
+            if (_disposed || _session is null)
+            {
+                return;
+            }
+
+            var before = _text;
+            var selection = await SelectionAsync();
+
+            _session.ApplyArrived(arrived);
+            Follow(before, selection);
+        });
 
     private void Input(ChangeEventArgs args)
     {

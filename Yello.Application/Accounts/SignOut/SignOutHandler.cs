@@ -1,3 +1,4 @@
+using Yello.Application.Memberships;
 using Yello.Domain.Accounts;
 
 namespace Yello.Application.Accounts.SignOut;
@@ -19,7 +20,8 @@ namespace Yello.Application.Accounts.SignOut;
 /// </remarks>
 /// <param name="store">Where the instant is stored.</param>
 /// <param name="clock">The clock, injected so a test controls it.</param>
-public sealed class SignOutHandler(IAccountSessionStore store, TimeProvider clock)
+/// <param name="syncSessions">Closes the Account's open sync connections once its Sessions have ended.</param>
+public sealed class SignOutHandler(IAccountSessionStore store, TimeProvider clock, ISyncSessions syncSessions)
 {
     /// <summary>
     /// Ends every Session the Account holds now.
@@ -27,6 +29,11 @@ public sealed class SignOutHandler(IAccountSessionStore store, TimeProvider cloc
     /// <param name="accountId">The Account the presented Session names.</param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
     /// <returns>A task that completes once the Sessions are ended.</returns>
-    public Task HandleAsync(Guid accountId, CancellationToken cancellationToken) =>
-        store.EndSessionsAsync(accountId, clock.GetUtcNow(), cancellationToken);
+    public async Task HandleAsync(Guid accountId, CancellationToken cancellationToken)
+    {
+        await store.EndSessionsAsync(accountId, clock.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+
+        // A socket is checked against its Session only at the upgrade, so the Session's end is pushed to it.
+        syncSessions.EndAccount(accountId);
+    }
 }

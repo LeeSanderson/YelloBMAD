@@ -1,10 +1,12 @@
 @using Yello.Client.Spaces
+@using Yello.Client.Sync
 @using Yello.Merge
 
 @inject IStringLocalizer<ClientCopy> Localizer
 @inject HttpClient Http
 @inject ITextMergeStrategy Merge
 @inject ActiveSpaceState ActiveSpace
+@inject SyncConnection Sync
 @inject IJSRuntime JS
 
 @*
@@ -19,6 +21,8 @@
     once from the local replica, and the changes go to the server in batches the person never sees.
 
     ESC: the first Esc in the editor leaves it for the region's heading, sending what is pending; the next closes the panel.
+
+    AT THE EDITORS BOUND the region is the one a Role that reads gets, with the bound stated: the Task can still be read.
 *@
 
 <section class="task-detail__description" aria-labelledby="@HeadingId">
@@ -37,12 +41,17 @@
                   @ref="_editor"></textarea>
     }
 
-    @if (!CanEdit && Shown.Length > 0)
+    @if (!Editing && _session?.EditorsLimit is { } limit)
+    {
+        <p class="task-detail__description-bound">@Localizer["concurrent-editors-per-task", limit]</p>
+    }
+
+    @if (!Editing && Shown.Length > 0)
     {
         <p class="task-detail__description-text">@Shown</p>
     }
 
-    @if (!CanEdit && Shown.Length == 0 && _loaded)
+    @if (!Editing && Shown.Length == 0 && _loaded)
     {
         <p class="task-detail__description-empty">@Localizer["TaskDescriptionEmpty"]</p>
     }

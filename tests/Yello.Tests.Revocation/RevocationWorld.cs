@@ -76,7 +76,7 @@ internal sealed class RevocationWorld : IAsyncDisposable
                 await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
             }
 
-            return new RevocationWorld(engine, await RunningHost.StartAsync(connectionString, mail.Settings), new WireDatabase(connectionString), mail);
+            return new RevocationWorld(engine, await RunningHost.StartAsync(connectionString, SyncWire.WithClientOrigin(mail.Settings)), new WireDatabase(connectionString), mail);
         }
         catch
         {

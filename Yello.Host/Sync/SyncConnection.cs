@@ -1,0 +1,269 @@
+using System.Net.WebSockets;
+using Yello.Contracts.Sync;
+using Yello.Domain;
+
+namespace Yello.Host.Sync;
+
+/// <summary>
+/// One open sync channel: its lease, the Tasks it holds editing leases on, and the receive loop that takes one frame at a
+/// time.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>One frame at a time, in order.</b> The receive loop reads a whole message, checks the lease in memory, and hands it
+/// to the dispatcher before it reads the next. A frame read while the lease is ended, or pending a decision that ends it,
+/// is dropped there and then: it is never queued, persisted or answered.
+/// </para>
+/// <para>
+/// <b>Idle by cancellation, not by timer.</b> Each message's wait is cancelled after the idle limit; the receive itself is
+/// left pending, because cancelling a WebSocket receive aborts the socket, and the close must still be sent on it.
+/// </para>
+/// </remarks>
+/// <param name="socket">The accepted socket.</param>
+/// <param name="lease">The lease the upgrade issued.</param>
+/// <param name="options">The idle limit.</param>
+/// <param name="logger">The channel's log.</param>
+internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOptions options, ILogger logger)
+{
+    /// <summary>
+    /// A message larger than this closes the connection before its content is judged.
+    /// </summary>
+    internal const int MostMessageBytes = 1024 * 1024;
+
+    private const int ReceiveBufferBytes = 16 * 1024;
+
+    private readonly SyncOutbox _outbox = new(socket, lease);
+
+    private readonly Dictionary<Guid, Guid> _editing = [];
+
+    private readonly byte[] _buffer = new byte[ReceiveBufferBytes];
+
+    private Task<ValueWebSocketReceiveResult>? _pendingReceive;
+
+    private int _closing;
+
+    internal SyncLease Lease => lease;
+
+    /// <summary>
+    /// The Tasks this connection holds editing leases on.
+    /// </summary>
+    internal IReadOnlyCollection<Guid> EditedTasks => _editing.Keys;
+
+    private bool IsClosing => Volatile.Read(ref _closing) == 1;
+
+    /// <summary>
+    /// Whether this connection holds an editing lease on the Task.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    /// <returns>Whether it does.</returns>
+    internal bool IsEditing(Guid taskId) => _editing.ContainsKey(taskId);
+
+    /// <summary>
+    /// Records the editing lease the registry admitted, with the identity the server allocated for it.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    /// <param name="replicaId">The editor's identity.</param>
+    internal void Edits(Guid taskId, Guid replicaId) => _editing[taskId] = replicaId;
+
+    /// <summary>
+    /// Forgets the editing lease on the Task.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    internal void StopsEditing(Guid taskId) => _editing.Remove(taskId);
+
+    /// <summary>
+    /// Queues a frame to send.
+    /// </summary>
+    /// <param name="frame">The frame.</param>
+    internal void Send(object frame) => _outbox.Send(frame, relayed: false);
+
+    /// <summary>
+    /// Queues another editor's frame, which is sent only while this connection's lease stands.
+    /// </summary>
+    /// <param name="frame">The frame.</param>
+    internal void Relay(object frame)
+    {
+        if (lease.IsUsable)
+        {
+            _outbox.Send(frame, relayed: true);
+        }
+    }
+
+    /// <summary>
+    /// Ends the lease and queues the close, once; a later end keeps the first reason.
+    /// </summary>
+    /// <param name="reason">Why the connection ends.</param>
+    internal void End(SyncEnd reason)
+    {
+        var standing = lease.End(reason);
+
+        if (Interlocked.Exchange(ref _closing, 1) == 0)
+        {
+            SyncLog.ConnectionClosed(logger, lease.SpaceId, standing.Reason);
+            _outbox.Close(standing.Status, standing.Reason);
+        }
+    }
+
+    /// <summary>
+    /// Runs the connection until it closes: the welcome, then one frame at a time through <paramref name="dispatcher"/>.
+    /// </summary>
+    /// <param name="dispatcher">Judges and serves one text frame.</param>
+    /// <param name="clock">Reads the time each frame is checked against the Session's expiry.</param>
+    /// <returns>A task that completes when the connection has closed.</returns>
+    internal async Task RunAsync(SyncFrameDispatcher dispatcher, TimeProvider clock)
+    {
+        var sending = Task.Run(_outbox.RunAsync);
+
+        Send(new WelcomeFrame(SyncProtocol.Current, StableCode.Of(lease.Role)));
+
+        try
+        {
+            await ReceiveLoopAsync(dispatcher, clock).ConfigureAwait(false);
+        }
+        finally
+        {
+            _outbox.Complete();
+            await sending.ConfigureAwait(false);
+        }
+    }
+
+    private async Task ReceiveLoopAsync(SyncFrameDispatcher dispatcher, TimeProvider clock)
+    {
+        while (true)
+        {
+            var message = await ReceiveMessageAsync().ConfigureAwait(false);
+
+            switch (message.Kind)
+            {
+                case MessageKind.Closed:
+                    if (Interlocked.Exchange(ref _closing, 1) == 0)
+                    {
+                        _outbox.Close(WebSocketCloseStatus.NormalClosure, string.Empty);
+                    }
+
+                    return;
+
+                case MessageKind.Idle when IsClosing:
+                    // A close was sent and never answered: nothing more will come.
+                    return;
+
+                case MessageKind.Idle:
+                    End(SyncEnds.Idle);
+                    break;
+
+                case MessageKind.Unacceptable:
+                    End(SyncEnds.ProtocolError);
+                    break;
+
+                default:
+                    await ServeAsync(message.Text, dispatcher, clock).ConfigureAwait(false);
+                    break;
+            }
+        }
+    }
+
+    private async Task ServeAsync(ReadOnlyMemory<byte> text, SyncFrameDispatcher dispatcher, TimeProvider clock)
+    {
+        if (IsClosing)
+        {
+            return;
+        }
+
+        // A decision under way is waited for here, holding only this one frame; an end drops it unanswered.
+        if (await lease.EndedAsync().ConfigureAwait(false) is { } ended)
+        {
+            End(ended);
+            return;
+        }
+
+        if (lease.SessionExpires is { } expires && clock.GetUtcNow() >= expires)
+        {
+            End(SyncEnds.SessionEnded);
+            return;
+        }
+
+        try
+        {
+            await dispatcher.DispatchAsync(this, text).ConfigureAwait(false);
+        }
+        // A frame the server could not serve - the database unavailable, a defect - ends the connection rather than the
+        // process, with the reason a client reconnects after; nothing of the frame was answered.
+#pragma warning disable S2221 // "Catch a list of specific exception subtype or use exception filters"
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+#pragma warning restore S2221
+        {
+            SyncLog.FrameFailed(logger, lease.SpaceId, exception);
+            End(SyncEnds.Restarting);
+        }
+    }
+
+    private async Task<Message> ReceiveMessageAsync()
+    {
+        using var idle = new CancellationTokenSource();
+
+        idle.CancelAfter(options.IdleLimit);
+
+        using var assembled = new MemoryStream();
+        var acceptable = true;
+
+        while (true)
+        {
+            var (received, interrupted) = await ReceiveFragmentAsync(idle.Token).ConfigureAwait(false);
+
+            if (interrupted is { } kind)
+            {
+                return new Message(kind, ReadOnlyMemory<byte>.Empty);
+            }
+
+            acceptable &= received.MessageType == WebSocketMessageType.Text && assembled.Length + received.Count <= MostMessageBytes;
+
+            // An unacceptable message is still read to its end, so the client's send completes and it can read the close.
+            if (acceptable)
+            {
+                await assembled.WriteAsync(_buffer.AsMemory(0, received.Count), CancellationToken.None).ConfigureAwait(false);
+            }
+
+            if (received.EndOfMessage)
+            {
+                return acceptable
+                    ? new Message(MessageKind.Text, assembled.ToArray())
+                    : new Message(MessageKind.Unacceptable, ReadOnlyMemory<byte>.Empty);
+            }
+        }
+    }
+
+    private async Task<(ValueWebSocketReceiveResult Received, MessageKind? Interrupted)> ReceiveFragmentAsync(CancellationToken idle)
+    {
+        _pendingReceive ??= socket.ReceiveAsync(_buffer.AsMemory(), CancellationToken.None).AsTask();
+
+        try
+        {
+            var received = await _pendingReceive.WaitAsync(idle).ConfigureAwait(false);
+
+            _pendingReceive = null;
+
+            return (received, received.MessageType == WebSocketMessageType.Close ? MessageKind.Closed : null);
+        }
+        catch (OperationCanceledException)
+        {
+            // The receive stays pending for the next wait; only the wait was cancelled.
+            return (default, MessageKind.Idle);
+        }
+        catch (WebSocketException)
+        {
+            _pendingReceive = null;
+
+            return (default, MessageKind.Closed);
+        }
+    }
+
+    private enum MessageKind
+    {
+        Text,
+        Closed,
+        Idle,
+        Unacceptable,
+    }
+
+    private readonly record struct Message(MessageKind Kind, ReadOnlyMemory<byte> Text);
+}

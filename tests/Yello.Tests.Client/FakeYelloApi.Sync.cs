@@ -1,4 +1,10 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+using Yello.Contracts;
+using Yello.Contracts.Sync;
+using Yello.Merge;
 
 namespace Yello.Tests.Client;
 
@@ -9,10 +15,10 @@ namespace Yello.Tests.Client;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Inert until routed.</b> These are the case-facing controls only. Routing them through
-/// <c>page.RouteWebSocketAsync</c> on the channel's <c>wss</c> URL, and backing <c>join</c>, <c>changes</c> and
-/// <c>arrived</c> with the same per-Task replica of the real strategy the REST description routes use, is the develop
-/// phase's; until then nothing populates <see cref="SyncFramesSent"/> and the cases that read it fail.
+/// <b>Routed with <c>page.RouteWebSocketAsync</c></b> on every Space's channel address, and served here without a server:
+/// <c>join</c>, <c>changes</c> and <c>arrived</c> are backed by the same per-Task replica of the real strategy the REST
+/// description routes use, so an editor merges against a true replica and every frame carries real changes. Each socket's
+/// frames are served one at a time, in order, as the Host serves them.
 /// </para>
 /// <para>
 /// <b>Frames are recorded as the page sent them</b>, as JSON text, so a case reads their <c>type</c> and payload exactly as
@@ -21,13 +27,25 @@ namespace Yello.Tests.Client;
 /// </remarks>
 internal sealed partial class FakeYelloApi
 {
+    private const int EditorsLimit = 10;
+
+    private static readonly Regex SyncAddress = new("/api/v1/spaces/[0-9a-fA-F-]{36}/sync$", RegexOptions.None, TimeSpan.FromSeconds(1));
+
     private readonly ConcurrentQueue<string> _syncFrames = new();
 
     private readonly ConcurrentQueue<string> _syncUrls = new();
 
     private readonly ConcurrentQueue<(Guid TaskId, string Text)> _pendingArrivals = new();
 
+    private readonly ConcurrentDictionary<Guid, IWebSocketRoute> _editingLeases = new();
+
     private TaskEditHold? _changesFrameHold;
+
+    private TaskEditHold? _lastChangesFrameHold;
+
+    private IWebSocketRoute? _openSocket;
+
+    private int _syncSocketsClosed;
 
     /// <summary>
     /// Every frame the page sent on any socket, in order, as JSON text.
@@ -47,7 +65,7 @@ internal sealed partial class FakeYelloApi
     /// <summary>
     /// How many sockets the page opened and then closed, or the fake closed.
     /// </summary>
-    public int SyncSocketsClosed { get; set; }
+    public int SyncSocketsClosed => Volatile.Read(ref _syncSocketsClosed);
 
     /// <summary>
     /// When set, the next <c>join</c> is answered <c>edit-refused</c> at the editors-per-Task bound of 10.
@@ -55,19 +73,34 @@ internal sealed partial class FakeYelloApi
     public bool RefuseTheNextJoinAtTheBound { get; set; }
 
     /// <summary>
-    /// Another editor's text waiting to be delivered as <c>arrived</c> on the Task's open editing lease.
+    /// When set, the next <c>changes</c> frame is never answered and its socket is closed <c>restarting</c>, so the page keeps
+    /// the batch for its reconnect.
     /// </summary>
-    public IReadOnlyList<(Guid TaskId, string Text)> PendingArrivals => [.. _pendingArrivals];
+    public bool DropTheNextChangesFrame { get; set; }
 
     /// <summary>
-    /// The close the next socket event delivers, if one is armed: a code and its stable reason.
+    /// Another editor's text waiting to be delivered as <c>arrived</c> once the Task has an open editing lease.
     /// </summary>
-    public (int Code, string Reason)? ArmedClose { get; private set; }
+    public IReadOnlyList<(Guid TaskId, string Text)> PendingArrivals => [.. _pendingArrivals];
 
     /// <summary>
     /// The armed hold on the next <c>changes</c> frame, if any.
     /// </summary>
     public TaskEditHold? ChangesFrameHold => _changesFrameHold;
+
+    /// <summary>
+    /// The encoded changes a <c>changes</c> frame carried, as the base64 strings the page sent.
+    /// </summary>
+    /// <param name="frame">The frame, as JSON text.</param>
+    /// <returns>The changes.</returns>
+    public static IReadOnlyList<string> ChangesInFrame(string frame)
+    {
+        using var document = JsonDocument.Parse(frame);
+
+        return document.RootElement.TryGetProperty("changes", out var changes) && changes.ValueKind == JsonValueKind.Array
+            ? [.. changes.EnumerateArray().Select(change => change.GetString() ?? string.Empty)]
+            : [];
+    }
 
     /// <summary>
     /// The frames of one <c>type</c> the page sent, in order.
@@ -86,6 +119,7 @@ internal sealed partial class FakeYelloApi
         var hold = new TaskEditHold();
 
         _changesFrameHold = hold;
+        _lastChangesFrameHold = hold;
 
         return hold.Arrived.Task;
     }
@@ -93,20 +127,197 @@ internal sealed partial class FakeYelloApi
     /// <summary>
     /// Lets the held <c>changes</c> frame be answered.
     /// </summary>
-    public void ReleaseChangesFrame() => _changesFrameHold?.Released.TrySetResult(TaskEditOutcome.Admitted);
+    public void ReleaseChangesFrame() => _lastChangesFrameHold?.Released.TrySetResult(TaskEditOutcome.Admitted);
 
     /// <summary>
-    /// Queues another editor's insertion of <paramref name="text"/> at the start of the Task's description, delivered as an
-    /// <c>arrived</c> frame to the page's editing lease on that Task.
+    /// Another editor inserts <paramref name="text"/> at the start of the Task's description: the change is admitted to the
+    /// Task's replica and delivered as an <c>arrived</c> frame to the page's editing lease on it, now or once it joins.
     /// </summary>
     /// <param name="taskId">The Task.</param>
     /// <param name="text">The other editor's text.</param>
-    public void ArriveFromAnotherEditor(Guid taskId, string text) => _pendingArrivals.Enqueue((taskId, text));
+    public void ArriveFromAnotherEditor(Guid taskId, string text)
+    {
+        _pendingArrivals.Enqueue((taskId, text));
+        DeliverArrivals(taskId);
+    }
 
     /// <summary>
-    /// Arms a close of the page's open socket with a code and its stable reason.
+    /// Closes the page's open socket with a code and its stable reason.
     /// </summary>
     /// <param name="code">The WebSocket close status.</param>
     /// <param name="reason">The reason.</param>
-    public void CloseSync(int code, string reason) => ArmedClose = (code, reason);
+    public void CloseSync(int code, string reason)
+    {
+        if (Interlocked.Exchange(ref _openSocket, null) is { } socket)
+        {
+            _ = socket.CloseAsync(new WebSocketRouteCloseOptions { Code = code, Reason = reason });
+        }
+    }
+
+    /// <summary>
+    /// Routes every Space's sync channel to this fake.
+    /// </summary>
+    private Task RouteSyncAsync(IPage page) => page.RouteWebSocketAsync(SyncAddress, ServeSync);
+
+    private void ServeSync(IWebSocketRoute socket)
+    {
+        var spaceId = Guid.Parse(socket.Url.Split('/')[^2]);
+        var serving = new SemaphoreSlim(1, 1);
+
+        _syncUrls.Enqueue(socket.Url);
+        _openSocket = socket;
+
+        socket.OnClose((_, _) =>
+        {
+            Interlocked.Increment(ref _syncSocketsClosed);
+            Interlocked.CompareExchange(ref _openSocket, null, socket);
+
+            foreach (var lease in _editingLeases.Where(lease => ReferenceEquals(lease.Value, socket)).ToList())
+            {
+                _editingLeases.TryRemove(lease.Key, out _);
+            }
+        });
+
+        socket.OnMessage(frame =>
+        {
+            var text = frame.Text ?? string.Empty;
+
+            _syncFrames.Enqueue(text);
+
+            // One frame at a time, in order: a held frame holds the ones behind it, as the Host's receive loop does.
+            _ = ServeInOrderAsync(serving, () => ServeFrameAsync(socket, spaceId, text));
+        });
+
+        Send(socket, new WelcomeFrame(SyncProtocol.Current, Roles.TryGetValue(spaceId, out var role) ? role : "owner"));
+    }
+
+    private static async Task ServeInOrderAsync(SemaphoreSlim serving, Func<Task> serve)
+    {
+        await serving.WaitAsync().ConfigureAwait(false);
+
+        try
+        {
+            await serve().ConfigureAwait(false);
+        }
+        finally
+        {
+            serving.Release();
+        }
+    }
+
+    private async Task ServeFrameAsync(IWebSocketRoute socket, Guid spaceId, string text)
+    {
+        using var document = JsonDocument.Parse(text);
+        var root = document.RootElement;
+        var type = root.GetProperty("type").GetString();
+        var taskId = root.TryGetProperty("taskId", out var named) ? named.GetGuid() : Guid.Empty;
+
+        if (type == SyncFrameTypes.Ping)
+        {
+            Send(socket, new PongFrame());
+        }
+        else if (type == SyncFrameTypes.Join)
+        {
+            Join(socket, spaceId, taskId);
+        }
+        else if (type == SyncFrameTypes.Leave)
+        {
+            _editingLeases.TryRemove(taskId, out _);
+        }
+        else if (type == SyncFrameTypes.Changes)
+        {
+            await ChangesAsync(socket, taskId, text).ConfigureAwait(false);
+        }
+        else
+        {
+            Send(socket, new RefusedFrame(null, ProblemTypes.InvalidSyncFrame));
+        }
+    }
+
+    private void Join(IWebSocketRoute socket, Guid spaceId, Guid taskId)
+    {
+        if (Roles.TryGetValue(spaceId, out var role) && role == "viewer")
+        {
+            Send(socket, new RefusedFrame(taskId, ProblemTypes.InsufficientRole));
+            return;
+        }
+
+        if (RefuseTheNextJoinAtTheBound)
+        {
+            RefuseTheNextJoinAtTheBound = false;
+            Send(socket, new EditRefusedFrame(taskId, ProblemTypes.BoundReached, "concurrent-editors-per-task", EditorsLimit));
+            return;
+        }
+
+        lock (_descriptionLock)
+        {
+            var replica = ReplicaOf(taskId);
+
+            Send(socket, new JoinedFrame(taskId, Guid.NewGuid(), replica.EncodeState(), replica.Version.Encoded));
+        }
+
+        _editingLeases[taskId] = socket;
+        DeliverArrivals(taskId);
+    }
+
+    private async Task ChangesAsync(IWebSocketRoute socket, Guid taskId, string text)
+    {
+        if (Interlocked.Exchange(ref _changesFrameHold, null) is { } hold)
+        {
+            hold.Arrived.TrySetResult();
+            await hold.Released.Task.ConfigureAwait(false);
+        }
+
+        if (DropTheNextChangesFrame)
+        {
+            DropTheNextChangesFrame = false;
+            await socket.CloseAsync(new WebSocketRouteCloseOptions { Code = SyncCloseReasons.RestartingCode, Reason = SyncCloseReasons.Restarting }).ConfigureAwait(false);
+
+            return;
+        }
+
+        var (_, body) = Apply(taskId, text);
+        var answer = JsonSerializer.Deserialize<Yello.Contracts.Tasks.TaskDescriptionChangesResponse>(body, JsonOptions)!;
+
+        Send(socket, new AnswerFrame(taskId, answer.Refused, answer.Version, answer.Missing));
+    }
+
+    /// <summary>
+    /// Delivers the Task's queued arrivals to its open editing lease, each admitted to the Task's replica first.
+    /// </summary>
+    private void DeliverArrivals(Guid taskId)
+    {
+        if (!_editingLeases.TryGetValue(taskId, out var socket))
+        {
+            return;
+        }
+
+        var waiting = _pendingArrivals.Count;
+
+        for (var index = 0; index < waiting && _pendingArrivals.TryDequeue(out var arrival); index++)
+        {
+            if (arrival.TaskId != taskId)
+            {
+                _pendingArrivals.Enqueue(arrival);
+                continue;
+            }
+
+            TextChange change;
+
+            lock (_descriptionLock)
+            {
+                var replica = ReplicaOf(taskId);
+                var other = TextMerge.CreateStrategy().LoadReplica(new ReplicaId(Guid.NewGuid()), replica.EncodeState().Span).Value!;
+
+                change = other.Insert(0, arrival.Text);
+                replica.Apply(TextMerge.CreateStrategy().DecodeChange(change.Encoded.Span).Value!);
+                Descriptions[taskId] = replica.Text;
+            }
+
+            Send(socket, new ArrivedFrame(taskId, [change.Encoded]));
+        }
+    }
+
+    private static void Send(IWebSocketRoute socket, object frame) =>
+        socket.Send(JsonSerializer.Serialize(frame, frame.GetType(), JsonOptions));
 }

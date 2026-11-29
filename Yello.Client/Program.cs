@@ -10,6 +10,7 @@ using Yello.Client.Localisation;
 using Yello.Client.Pages;
 using Yello.Client.Sessions;
 using Yello.Client.Spaces;
+using Yello.Client.Sync;
 using Yello.Contracts.Accounts;
 using Yello.Contracts.Localisation;
 using Yello.Merge;
@@ -135,6 +136,10 @@ builder.Services.AddScoped<InvitationCalls>();
 // because the client registers no singletons; registering it is also what keeps trimming from dropping the assembly.
 builder.Services.AddScoped<ITextMergeStrategy>(_ => TextMerge.CreateStrategy());
 
+// The sync channel, at the Host's address with its scheme made wss: Space-scoped, opened on each arrival and purged with
+// the Space.
+builder.Services.AddScoped(services => new SyncConnection(new Uri(hostAddress), services.GetRequiredService<ActiveSpaceState>()));
+
 var host = builder.Build();
 
 // WHAT HAPPENS WHEN A SESSION ENDS, wired once. AC3, UX-DR30.
@@ -192,6 +197,9 @@ _ = activeSpace.RegisterPurge(roleNarrator.Forget);
 // THE OFFER NAMING THIS ACCOUNT, read on every arrival in a Space and purged with it. Resolved here, before anything renders,
 // so it sees the first arrival whichever component asks for it first.
 _ = host.Services.GetRequiredService<OwnershipOfferState>();
+
+// THE SYNC CHANNEL, resolved before anything renders so the first arrival in a Space opens it.
+_ = host.Services.GetRequiredService<SyncConnection>();
 
 // THE SYNCHRONOUS PURGE ON LEAVING A SPACE (story 1.7, AC7). A location-changing handler runs BEFORE
 // the router renders the new location - for a link and for browser Back or Forward - so the departed

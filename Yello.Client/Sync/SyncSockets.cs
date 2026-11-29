@@ -1,0 +1,139 @@
+using System.Globalization;
+using System.Net.WebSockets;
+using System.Text.Json;
+using Yello.Contracts.Sync;
+
+namespace Yello.Client.Sync;
+
+/// <summary>
+/// The channel's socket plumbing: its address, its close, and waits that give up quietly when the Space is left.
+/// </summary>
+internal static class SyncSockets
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Sends the application heartbeat every 30 s while the socket is open, from a delay loop rather than a timer.
+    /// </summary>
+    /// <param name="socket">The socket.</param>
+    /// <param name="ping">Sends one <c>ping</c>.</param>
+    /// <param name="lifetime">The Space's lifetime.</param>
+    /// <returns>A task.</returns>
+    internal static async Task HeartbeatAsync(WebSocket socket, Func<Task<bool>> ping, CancellationToken lifetime)
+    {
+        try
+        {
+            while (socket.State == WebSocketState.Open)
+            {
+                await Task.Delay(Heartbeat, lifetime).ConfigureAwait(false);
+                await ping().ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The channel's Space was left.
+        }
+    }
+
+    /// <summary>
+    /// Sends one frame as JSON text, one send at a time: a socket throws on concurrent sends.
+    /// </summary>
+    /// <param name="socket">The socket.</param>
+    /// <param name="sending">The connection's send gate.</param>
+    /// <param name="frame">The frame.</param>
+    /// <returns>Whether it was sent.</returns>
+    internal static async Task<bool> SendAsync(WebSocket socket, SemaphoreSlim sending, object frame)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(frame, frame.GetType(), JsonOptions);
+
+        await sending.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+
+        try
+        {
+            await socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, CancellationToken.None).ConfigureAwait(false);
+
+            return true;
+        }
+        catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException)
+        {
+            return false;
+        }
+        finally
+        {
+            sending.Release();
+        }
+    }
+
+    /// <summary>
+    /// The channel's address for a Space: the Host's, with <c>https</c> made <c>wss</c>.
+    /// </summary>
+    /// <param name="hostAddress">The Host's address.</param>
+    /// <param name="spaceId">The Space.</param>
+    /// <returns>The address.</returns>
+    internal static Uri AddressOf(Uri hostAddress, Guid spaceId)
+    {
+        var builder = new UriBuilder(new Uri(hostAddress, SyncRoutes.SyncOf(spaceId)))
+        {
+            Scheme = hostAddress.Scheme == Uri.UriSchemeHttps ? "wss" : "ws",
+        };
+
+        return builder.Uri;
+    }
+
+    /// <summary>
+    /// Whether the server's close ends the channel for good: access or the Session ended, so reconnecting cannot help.
+    /// </summary>
+    /// <param name="socket">The closed socket.</param>
+    /// <returns>Whether it does.</returns>
+    internal static bool EndsForGood(WebSocket socket)
+    {
+        var code = socket.CloseStatus is { } status ? Convert.ToInt32(status, CultureInfo.InvariantCulture) : 0;
+
+        return code == SyncCloseReasons.AccessEndedCode || code == SyncCloseReasons.SessionEndedCode;
+    }
+
+    /// <summary>
+    /// The task's result, or the default once the token is cancelled.
+    /// </summary>
+    /// <typeparam name="T">The result's type.</typeparam>
+    /// <param name="waited">The task.</param>
+    /// <param name="cancellationToken">The Space's token.</param>
+    /// <returns>The result.</returns>
+    internal static async Task<T?> WaitAsync<T>(Task<T> waited, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await waited.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return default;
+        }
+    }
+
+    /// <summary>
+    /// Closes the socket if it is open, and disposes it.
+    /// </summary>
+    /// <param name="socket">The socket.</param>
+    /// <returns>A task.</returns>
+    internal static async Task CloseQuietlyAsync(WebSocket socket)
+    {
+        try
+        {
+            if (socket.State == WebSocketState.Open)
+            {
+                await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, string.Empty, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Closed already.
+        }
+        finally
+        {
+            socket.Dispose();
+        }
+    }
+}

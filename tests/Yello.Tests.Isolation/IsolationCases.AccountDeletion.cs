@@ -49,6 +49,7 @@ internal static partial class IsolationCases
                     Then = TheCallerStillBelongsWhereItBelongedAsync,
                 },
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheCallerStillBelongsWhereItBelongedAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new IsolationCase(
@@ -58,6 +59,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.NoContent, ErasedFromTheHostsSpaceAloneAsync, "204, no body; gone from the host's Space; the host, A and B unchanged"),
                 [IsolationSurface.ApiToken] = new NoCredential { Then = TheCallerStillBelongsWhereItBelongedAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
     ];
 

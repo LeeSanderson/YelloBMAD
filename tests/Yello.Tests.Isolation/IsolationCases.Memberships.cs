@@ -45,7 +45,7 @@ internal static partial class IsolationCases
         new IsolationCase(
             "ISO-LIST-MEMBERSHIPS-FOREIGN-SPACE", "I-1 (4.4 AC9)", IsolationVector.DirectIdentifier, HttpMethod.Get, MembershipRoutes.List,
             world => ForeignAsync(world, MembershipRoutes.MembershipsOf),
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new IsolationCase(
             "ISO-CHANGE-ROLE-FOREIGN-SPACE", "I-2 (4.4 AC9)", IsolationVector.Write, HttpMethod.Patch, MembershipRoutes.Membership,
@@ -60,7 +60,7 @@ internal static partial class IsolationCases
                     world.B.SpaceId,
                     Body: () => MembershipWire.ChangeBody("viewer"));
             },
-            Both(new BoundaryNotFound { Then = BStillOwnsItsSpaceAsync })),
+            Http(new BoundaryNotFound { Then = BStillOwnsItsSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-LIST-MEMBERSHIPS-OWN-SPACE", "I-3, I-11 (4.4 AC9)", IsolationVector.Listing, HttpMethod.Get, MembershipRoutes.List,
@@ -84,27 +84,27 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(host, HttpMethod.Get, [new(path, path)], TargetSpaceId: null, Other: stranger);
             },
-            Both(new Served(HttpStatusCode.OK, ListsExactlyTheHostsMembershipsAsync, "200, exactly the Space's Memberships; nothing of the shared Member's other Space"))),
+            Http(new Served(HttpStatusCode.OK, ListsExactlyTheHostsMembershipsAsync, "200, exactly the Space's Memberships; nothing of the shared Member's other Space"), NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-LIST-MEMBERSHIPS-MEMBER", "V-1, C-6, NFR-7 (4.4 AC1, AC9; Lee's Q4 (a))", IsolationVector.RecordKind, HttpMethod.Get, MembershipRoutes.List,
             world => LesserRoleTouchesTheMembershipsAsync(world, "member", change: false),
-            Both(new RoleRefused(MembershipWire.CapabilityCode) { Then = TheOtherKeepsItsRole("Owner") })),
+            Http(new RoleRefused(MembershipWire.CapabilityCode) { Then = TheOtherKeepsItsRole("Owner") }, NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-LIST-MEMBERSHIPS-VIEWER", "V-1, C-6, NFR-7 (4.4 AC1, AC9; Lee's Q4 (a))", IsolationVector.RecordKind, HttpMethod.Get, MembershipRoutes.List,
             world => LesserRoleTouchesTheMembershipsAsync(world, "viewer", change: false),
-            Both(new RoleRefused(MembershipWire.CapabilityCode) { Then = TheOtherKeepsItsRole("Owner") })),
+            Http(new RoleRefused(MembershipWire.CapabilityCode) { Then = TheOtherKeepsItsRole("Owner") }, NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-CHANGE-ROLE-MEMBER", "V-1, C-6, NFR-7 (4.4 AC4, AC9)", IsolationVector.RecordKind, HttpMethod.Patch, MembershipRoutes.Membership,
             world => LesserRoleTouchesTheMembershipsAsync(world, "member", change: true),
-            Both(new RoleRefused(MembershipWire.CapabilityCode) { Then = TheOtherKeepsItsRole("Owner") })),
+            Http(new RoleRefused(MembershipWire.CapabilityCode) { Then = TheOtherKeepsItsRole("Owner") }, NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-CHANGE-ROLE-VIEWER", "V-1, C-6, NFR-7 (4.4 AC4, AC9)", IsolationVector.RecordKind, HttpMethod.Patch, MembershipRoutes.Membership,
             world => LesserRoleTouchesTheMembershipsAsync(world, "viewer", change: true),
-            Both(new RoleRefused(MembershipWire.CapabilityCode) { Then = TheOtherKeepsItsRole("Owner") })),
+            Http(new RoleRefused(MembershipWire.CapabilityCode) { Then = TheOtherKeepsItsRole("Owner") }, NoFrame)),
 
         // The Qualified seam's row (Lee's Q1 (a)): the pipeline admits the Admin (Qualified), the store's guarded statement
         // finds Member -> Admin outside the Admin's To set, and the pipeline - not the slice - answers and records the 403.
@@ -120,7 +120,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(admin, HttpMethod.Patch, [new(path, path)], host.SpaceId, Body: () => MembershipWire.ChangeBody("admin"), Other: member);
             },
-            Both(new RoleRefused(MembershipWire.CapabilityCode) { Then = TheOtherKeepsItsRole("Member") })) with
+            Http(new RoleRefused(MembershipWire.CapabilityCode) { Then = TheOtherKeepsItsRole("Member") }, NoFrame)) with
         {
             Assumption = "PRD-12-4",
         },
@@ -140,7 +140,7 @@ internal static partial class IsolationCases
                     TargetSpaceId: null,
                     Body: () => MembershipWire.ChangeBody("viewer"));
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = BStillOwnsItsSpaceAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = BStillOwnsItsSpaceAsync }, NoFrame)),
 
         TokenOwnOtherSpace(
             "LIST-MEMBERSHIPS",
@@ -168,6 +168,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.OK, (_, _, _) => Task.CompletedTask, "200 - a Session carries no Space (FR-2); the Account owns SA2") { Then = TheOtherKeepsItsRole("Viewer") },
                 [IsolationSurface.ApiToken] = new SameAsNonMember { Then = TheOtherKeepsItsRole("Member") },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         .. RemovalCases(),
@@ -190,12 +191,12 @@ internal static partial class IsolationCases
                     [new(MembershipRoutes.MembershipOf(world.B.SpaceId, foreign.Id), MembershipRoutes.MembershipOf(Guid.NewGuid(), foreign.Id))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound { Then = BStillOwnsItsSpaceAsync })),
+            Http(new BoundaryNotFound { Then = BStillOwnsItsSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-LEAVE-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Delete, MembershipRoutes.Own,
             world => ForeignAsync(world, MembershipRoutes.OwnOf, HttpMethod.Delete),
-            Both(new BoundaryNotFound { Then = BStillOwnsItsSpaceAsync })),
+            Http(new BoundaryNotFound { Then = BStillOwnsItsSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-READ-MEMBERSHIP-FOREIGN-SPACE", "I-1", IsolationVector.DirectIdentifier, HttpMethod.Get, MembershipRoutes.Membership,
@@ -209,17 +210,17 @@ internal static partial class IsolationCases
                     [new(MembershipRoutes.MembershipOf(world.B.SpaceId, foreign.Id), MembershipRoutes.MembershipOf(Guid.NewGuid(), foreign.Id))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-REMOVE-MEMBERSHIP-MEMBER", "V-1, C-6, NFR-7", IsolationVector.RecordKind, HttpMethod.Delete, MembershipRoutes.Membership,
             world => LesserRoleRemovesTheOwnerAsync(world, "member"),
-            Both(new RoleRefused(MembershipWire.RemoveCapabilityCode) { Then = TheOtherKeepsItsRole("Owner") })),
+            Http(new RoleRefused(MembershipWire.RemoveCapabilityCode) { Then = TheOtherKeepsItsRole("Owner") }, NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-REMOVE-MEMBERSHIP-VIEWER", "V-1, C-6, NFR-7", IsolationVector.RecordKind, HttpMethod.Delete, MembershipRoutes.Membership,
             world => LesserRoleRemovesTheOwnerAsync(world, "viewer"),
-            Both(new RoleRefused(MembershipWire.RemoveCapabilityCode) { Then = TheOtherKeepsItsRole("Owner") })),
+            Http(new RoleRefused(MembershipWire.RemoveCapabilityCode) { Then = TheOtherKeepsItsRole("Owner") }, NoFrame)),
 
         // The Qualified seam's row: the pipeline admits the Admin (Qualified), the guarded DELETE finds another Admin outside
         // the Admin's removable set, and the pipeline - not the slice - answers and records the 403.
@@ -235,7 +236,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(admin, HttpMethod.Delete, [new(path, path)], host.SpaceId, Other: other);
             },
-            Both(new RoleRefused(MembershipWire.RemoveCapabilityCode) { Then = TheOtherKeepsItsRole("Admin") })) with
+            Http(new RoleRefused(MembershipWire.RemoveCapabilityCode) { Then = TheOtherKeepsItsRole("Admin") }, NoFrame)) with
         {
             Assumption = "PRD-12-4",
         },
@@ -254,7 +255,7 @@ internal static partial class IsolationCases
                     [new(MembershipRoutes.MembershipOf(world.A.SpaceId, foreign.Id), MembershipRoutes.MembershipOf(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = BStillOwnsItsSpaceAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = BStillOwnsItsSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-READ-MEMBERSHIP-FOREIGN-ID-IN-OWN-SPACE", "I-4, I-13", IsolationVector.DeepLink, HttpMethod.Get, MembershipRoutes.Membership,
@@ -268,7 +269,7 @@ internal static partial class IsolationCases
                     [new(MembershipRoutes.MembershipOf(world.A.SpaceId, foreign.Id), MembershipRoutes.MembershipOf(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         // The Account owns both Spaces, and its Token is bound to the first. By Session the Owner removes a Member of the
         // second, and by the first Space's Token the same request is a non-member's.
@@ -287,6 +288,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.NoContent, (_, _, _) => Task.CompletedTask, "204 - a Session carries no Space (FR-2); the Account owns SA2") { Then = TheOtherHoldsNoMembershipAsync },
                 [IsolationSurface.ApiToken] = new SameAsNonMember { Then = TheOtherKeepsItsRole("Member") },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         // The leaver is a Member of the host's Space, and its own Token is bound to its Personal Space. By Session it leaves,
@@ -306,6 +308,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.NoContent, (_, _, _) => Task.CompletedTask, "204 - a Session carries no Space (FR-2); the Account is a Member there") { Then = TheOtherHoldsNoMembershipAsync },
                 [IsolationSurface.ApiToken] = new SameAsNonMember { Then = TheOtherKeepsItsRole("Member") },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new IsolationCase(
@@ -322,6 +325,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.OK, (_, _, _) => Task.CompletedTask, "200 - a Session carries no Space (FR-2); the Account owns SA2"),
                 [IsolationSurface.ApiToken] = new SameAsNonMember(),
+                [IsolationSurface.Sync] = NoFrame,
             }),
     ];
 

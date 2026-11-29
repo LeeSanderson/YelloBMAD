@@ -42,7 +42,7 @@ internal static partial class IsolationCases
                     Body: () => SpaceStatusWire.RemoveBody(destinationStatusId: null),
                     Other: foreignOwner);
             },
-            Both(new BoundaryNotFound { Then = TheOtherSpaceKeepsItsThreeDefaultsAsync })),
+            Http(new BoundaryNotFound { Then = TheOtherSpaceKeepsItsThreeDefaultsAsync }, NoFrame)),
 
         // B's real default and a Project's added Status of the caller's own Space, each in the caller's own Space path: the
         // first is a row the StatusDefinition query filter must keep out, the second one the removal must refuse as not a
@@ -50,7 +50,7 @@ internal static partial class IsolationCases
         new IsolationCase(
             "ISO-REMOVE-FOREIGN-STATUS-IN-OWN-SPACE", "I-4, I-5, FR-20", IsolationVector.DeepLink, HttpMethod.Post, SpaceRoutes.StatusRemove,
             world => NotADefaultInOwnSpaceAsync(world, "Dx", HttpMethod.Post, SpaceRoutes.StatusRemoveOf, () => SpaceStatusWire.RemoveBody(destinationStatusId: null)),
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         // A destination is body-borne, so a foreign one is the removal's own 400, identical to a random destination's, never
         // the boundary 404 a path id gets. Unoccupied: a destination sent anyway is still validated.
@@ -70,22 +70,22 @@ internal static partial class IsolationCases
                     Body: () => SpaceStatusWire.RemoveBody(foreign),
                     AnchorBody: () => SpaceStatusWire.RemoveBody(Guid.NewGuid()));
             },
-            Both(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusDestination))),
+            Http(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusDestination), NoFrame)),
 
         new IsolationCase(
             "ISO-REMOVE-SPACE-STATUS-FOREIGN-EXCEPTION-DESTINATION", "I-1, I-13, FR-27", IsolationVector.DirectIdentifier, HttpMethod.Post, SpaceRoutes.StatusRemove,
             BlockedProjectGivenAForeignDestinationAsync,
-            Both(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusDestination))),
+            Http(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusDestination), NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-SPACE-STATUS-REMOVE-VIEWER", "V-1, C-6, FR-16", IsolationVector.RecordKind, HttpMethod.Post, SpaceRoutes.StatusRemove,
             world => ViewerOnTheDefaultsAsync(world, "Vx", HttpMethod.Post, SpaceRoutes.StatusRemoveOf, () => SpaceStatusWire.RemoveBody(destinationStatusId: null)),
-            Both(new RoleRefused(ConfigureDefaultsCapabilityCode))),
+            Http(new RoleRefused(ConfigureDefaultsCapabilityCode), NoFrame)),
 
         new IsolationCase(
             "ISO-SPACE-STATUS-REMOVAL-REPORT-AGGREGATE", "I-3, FR-27, UX-DR16", IsolationVector.Aggregate, HttpMethod.Post, SpaceRoutes.StatusRemove,
             OccupancyReportBesideAForeignSameNamedStatusAsync,
-            Both(new Served(HttpStatusCode.Conflict, ReportsOnlyTheCallersOccupiedProjectAsync, "409 status-destination-required reporting the caller's one occupied Project and nothing of the other Space's"))),
+            Http(new Served(HttpStatusCode.Conflict, ReportsOnlyTheCallersOccupiedProjectAsync, "409 status-destination-required reporting the caller's one occupied Project and nothing of the other Space's"), NoFrame)),
 
         new(
             "ISO-TOKEN-OWN-OTHER-SPACE-SPACE-STATUS-REMOVE", "I-12", IsolationVector.TokenOwnOtherSpace, HttpMethod.Post, SpaceRoutes.StatusRemove,

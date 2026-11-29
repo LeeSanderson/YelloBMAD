@@ -960,6 +960,42 @@ needs no container and runs in seconds.
   only the superseded snapshot is ever deleted.
 - **Races hold the Task row** in the store's shape (`HoldTaskAsync`) and wait on `LCK_M_%`; the read race appends a
   competing change in the holding transaction, so an append that read the log before its lock is caught.
+## The sync channel - added by story 7.3
+
+- **A socket against `RunningHost`.** `SyncWire.ConnectAsync` opens a `ClientWebSocket` over loopback https with the
+  same loopback-only certificate callback as `HostProcess.CreateClientHandler`, the held cookies attached by hand, the
+  client's `Origin` (`SyncWire.ClientOrigin`) and the subprotocol. A Host the channel is opened against is started with
+  `ClientOrigin` configured (`SyncWire.WithClientOrigin`); without it every upgrade is refused. A refused upgrade is read
+  as an ordinary response with `SyncWire.RefusedAsync`. Every route, code, reason and problem type comes from
+  `Yello.Contracts.Sync` and `ProblemTypes`, never a literal.
+- **Nothing waits for time.** "Nothing was answered" is read by draining to the close (`SyncSocket.DrainToCloseAsync`);
+  the idle case lowers `Sync__IdleLimit` rather than waiting 75 s. A receive carries a deadline only so a broken server
+  fails the case instead of hanging it.
+- **The upgrade's request-finished line is written only when its socket closes.** Close every socket before reading a log
+  slice (`await using` does), and do not count socket upgrades as harness requests: they do not go through the
+  `HttpClient`'s handler, so `RunningHost`'s log reads do not wait for them.
+- **Orderings are forced by the Memberships lock.** The description append takes `Yello/Memberships/{spaceId}` Shared
+  before the Task row, and a removal takes it Exclusive, so a case holds one side (`HoldTaskAsync`, or the lock in a test
+  transaction) and waits on `LCK_M_%` (`TaskWire.WaitUntilBlockedOnALockAsync`) for the other; never on a delay. The three
+  ordering cases carry `[Trait("BurnIn", "100x")]`.
+- **A restart is a kill.** The harness stops a Host by killing its process, which sends no close frame; the `restarting`
+  close on `ApplicationStopping` is held by `SyncLeaseRegistryTests` over a real loopback socket pair.
+- **The registry's race is forced with its own hook.** `SyncLeaseRegistry.BeforeAdmission` runs between the editors count
+  and the admission; the case starts the second join there and waits until it is queued on the gate
+  (`SyncLeaseRegistry.Contending`) or done, never on time.
+- **The third surface.** `IsolationSurface.Sync` is every isolation and revocation row's third member. `Http(onBoth, sync)`
+  states the two HTTP surfaces and the channel separately; a loop that sends a request on every surface loops over
+  `IsolationSurfaces.Http`. `ProductActor`'s body-carrying `SendAsync` and `GetDetachedAsync` throw for `Sync`. The
+  contract's `SyncFrameCatalogue` names the REST route each inbound frame is equivalent to (`join` to the description
+  read, `changes` to the change route): a row on one of those routes runs a real socket (`SyncFrameRefused`,
+  `SyncFrameServed`), and every other row's channel expectation is `NoFrameReaches`, checked against the catalogue and
+  sending nothing. `Every_route_a_frame_reaches_is_mapped_and_its_rows_run_a_socket` keeps the two in step. A revocation
+  row's Sync step holds two connections across its event (`SyncWatch`): the next `changes` frame is not persisted and
+  not answered, the joined connection closes with the stated reason, and a pushed event closes the idle one too.
+- **The browser suite fakes the channel with `page.RouteWebSocketAsync`** (`FakeYelloApi.Sync.cs`), installed by
+  `FakeYelloApi.InstallWithSyncAsync` where a case needs it (a page load that unloads a routed socket breaks Playwright
+  1.62's connection, so it is not installed for every case), and backs `join`, `changes` and `arrived` with the same per-Task replica
+  of the real strategy the REST description routes use. Each fake socket serves its frames one at a time, in order.
 ## CI: the PR stage - built by story 1.10
 
 `.github/workflows/ci.yml` runs on every push and pull request to `main`. Its `test` job runs these

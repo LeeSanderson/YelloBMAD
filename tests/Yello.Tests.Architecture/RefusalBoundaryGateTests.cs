@@ -54,6 +54,16 @@ public sealed partial class RefusalBoundaryGateTests
     private const string PipelineTypeName = "Yello.Host.Spaces.ActiveSpaceResolution";
 
     /// <summary>
+    /// The sync channel's frame dispatcher: the pipeline for a frame, admitted by name wherever the pipeline is.
+    /// </summary>
+    private const string SyncDispatcherTypeName = "Yello.Host.Sync.SyncFrameDispatcher";
+
+    /// <summary>
+    /// The sync channel's lease registry, which issues a lease from the resolved context and decides a pushed change.
+    /// </summary>
+    private const string SyncRegistryTypeName = "Yello.Host.Sync.SyncLeaseRegistry";
+
+    /// <summary>
     /// The one endpoint that reaches a Space-scoped entity without <c>{spaceId}</c>: registration
     /// creates the Personal Space and its default Statuses under an id it has just minted. It
     /// resolves nothing by id, so there is nothing for a boundary refusal to be told apart from.
@@ -552,11 +562,12 @@ public sealed partial class RefusalBoundaryGateTests
     {
         foreach (var (target, permitted) in new[]
         {
-            (MatrixTypeName, new[] { MatrixTypeName, PipelineTypeName }),
+            (MatrixTypeName, new[] { MatrixTypeName, PipelineTypeName, SyncDispatcherTypeName }),
             (RecorderPortName, new[]
             {
                 RecorderPortName,
                 PipelineTypeName,
+                SyncDispatcherTypeName,
                 "Yello.Infrastructure.Persistence.AccessRefusalRecorder",
                 "Yello.Infrastructure.InfrastructureServices",
             }),
@@ -614,7 +625,9 @@ public sealed partial class RefusalBoundaryGateTests
         // Story 1.7 names one more: the active Space's own answer, which REPORTS the pipeline's
         // resolution to the context bar and decides nothing by Role. It lives in the pipeline's
         // namespace for that reason, and is named here rather than let in by a looser predicate.
-        string[] permitted = [PipelineTypeName, context, "Yello.Host.Spaces.ActiveSpaceEndpoints"];
+        // The sync channel's two named members: the registry copies the resolved Role into a lease and compares a pushed
+        // change's Role with it; the dispatcher judges each frame against the lease and the Membership it re-reads.
+        string[] permitted = [PipelineTypeName, context, "Yello.Host.Spaces.ActiveSpaceEndpoints", SyncDispatcherTypeName, SyncRegistryTypeName];
 
         var offenders = readers.Where(name => !permitted.Contains(name, StringComparer.Ordinal)).ToList();
 

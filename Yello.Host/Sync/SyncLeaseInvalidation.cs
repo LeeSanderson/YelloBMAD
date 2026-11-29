@@ -1,0 +1,34 @@
+using Yello.Application.Memberships;
+
+namespace Yello.Host.Sync;
+
+/// <summary>
+/// The first production <see cref="IMembershipChangeSubscriber"/>: forwards each committed change to the lease registry,
+/// which invalidates the leases it names.
+/// </summary>
+/// <remarks>
+/// Scoped, as the publisher is, and holding nothing of its own. It runs on the publishing request's thread after commit,
+/// so it only marks and returns: the Membership read and the closes run off that thread, and nothing here can fail the
+/// request or make it wait on a socket.
+/// </remarks>
+/// <param name="registry">The process's lease registry.</param>
+internal sealed class SyncLeaseInvalidation(SyncLeaseRegistry registry) : IMembershipChangeSubscriber
+{
+    /// <inheritdoc />
+    public void OnMembershipChanged(MembershipChanged change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+
+        registry.Invalidate(change);
+    }
+}
+
+/// <summary>
+/// The Host's end of <see cref="ISyncSessions"/>: closes every connection of an Account <c>session-ended</c>.
+/// </summary>
+/// <param name="registry">The process's lease registry.</param>
+internal sealed class SyncSessions(SyncLeaseRegistry registry) : ISyncSessions
+{
+    /// <inheritdoc />
+    public void EndAccount(Guid accountId) => registry.EndAccount(accountId);
+}

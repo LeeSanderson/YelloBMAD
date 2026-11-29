@@ -41,7 +41,7 @@ internal static partial class IsolationCases
 
                 return RefusedInTheHostsSpace(viewer, host, HttpMethod.Patch, ProjectRoutes.ProjectOf(host.SpaceId, projectId));
             },
-            Both(new RoleRefused("manage-projects") { Then = NothingNamedForTheCaseInTheHostsProjectsAsync })),
+            Http(new RoleRefused("manage-projects") { Then = NothingNamedForTheCaseInTheHostsProjectsAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-LABEL-CREATE-VIEWER", "V-1, C-6, NFR-7, FR-16", IsolationVector.RecordKind, HttpMethod.Post, LabelRoutes.Create,
@@ -53,7 +53,7 @@ internal static partial class IsolationCases
 
                 return RefusedInTheHostsSpace(viewer, host, HttpMethod.Post, LabelRoutes.LabelsOf(host.SpaceId));
             },
-            Both(new RoleRefused("manage-labels") { Then = TheHostsLabelsAreUnchangedAsync })),
+            Http(new RoleRefused("manage-labels") { Then = TheHostsLabelsAreUnchangedAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-LABEL-DELETE-VIEWER", "V-1, C-6, NFR-7, FR-16", IsolationVector.RecordKind, HttpMethod.Delete, LabelRoutes.Label,
@@ -64,7 +64,7 @@ internal static partial class IsolationCases
 
                 return RefusedInTheHostsSpace(viewer, host, HttpMethod.Delete, LabelRoutes.LabelOf(host.SpaceId, labelId));
             },
-            Both(new RoleRefused("manage-labels") { Then = TheHostsLabelsAreUnchangedAsync })),
+            Http(new RoleRefused("manage-labels") { Then = TheHostsLabelsAreUnchangedAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-SPACE-RENAME-VIEWER", "V-1, C-6, NFR-7, FR-16", IsolationVector.RecordKind, HttpMethod.Patch, SpaceRoutes.Active,
@@ -74,7 +74,7 @@ internal static partial class IsolationCases
 
                 return RefusedInTheHostsSpace(viewer, host, HttpMethod.Patch, SpaceRoutes.ActiveOf(host.SpaceId));
             },
-            Both(new RoleRefused("rename-space") { Then = TheHostsSpaceKeepsItsNameAsync })),
+            Http(new RoleRefused("rename-space") { Then = TheHostsSpaceKeepsItsNameAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-SPACE-DELETE-VIEWER", "V-1, C-6, NFR-7, FR-16", IsolationVector.RecordKind, HttpMethod.Delete, SpaceRoutes.Active,
@@ -84,7 +84,7 @@ internal static partial class IsolationCases
 
                 return RefusedInTheHostsSpace(viewer, host, HttpMethod.Delete, SpaceRoutes.ActiveOf(host.SpaceId));
             },
-            Both(new RoleRefused("delete-space") { Then = TheHostsSpaceKeepsItsNameAsync })),
+            Http(new RoleRefused("delete-space") { Then = TheHostsSpaceKeepsItsNameAsync }, NoFrame)),
 
         // Leaving is decided by identity, not Role, so a Viewer leaves on either surface. By its Token, the Token dies with
         // the Membership in the same request.
@@ -97,7 +97,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(viewer, HttpMethod.Delete, [new(path, path)], host.SpaceId, Other: viewer);
             },
-            Both(new Served(HttpStatusCode.NoContent, (_, _, _) => Task.CompletedTask, "204 - a Viewer may leave") { Then = TheOtherHoldsNoMembershipAsync })),
+            Http(new Served(HttpStatusCode.NoContent, (_, _, _) => Task.CompletedTask, "204 - a Viewer may leave") { Then = TheOtherHoldsNoMembershipAsync }, NoFrame)),
 
         // The matrix's last row: every Role issues itself a Token. Issuing is Session-only, so a Token is no credential there.
         new IsolationCase(
@@ -113,6 +113,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.Created, (_, _, _) => Task.CompletedTask, "201 - every Role issues itself a Token"),
                 [IsolationSurface.ApiToken] = new NoCredential(),
+                [IsolationSurface.Sync] = NoFrame,
             }),
     ];
 

@@ -315,6 +315,12 @@ public sealed class SpaceResolutionSeamTests
             // Account-scoped check and before its erase; it is never beside the pipeline's unit of work, because an
             // Account-scoped route opens none (the AD-24 amendment for Account deletion).
             "Yello.Infrastructure.Persistence.AccountDeletion",
+
+            // The sync channel's named pipeline members: no request carries a frame, so the dispatcher opens each
+            // persisting frame's unit of work itself, and the registry reads the Membership once per pushed change. Neither
+            // runs beside a request's unit of work: the upgrade's commits before its socket is accepted.
+            "Yello.Host.Sync.SyncFrameDispatcher",
+            "Yello.Host.Sync.SyncLeaseRegistry",
         ];
 
         var dependents = new SortedSet<string>(StringComparer.Ordinal);

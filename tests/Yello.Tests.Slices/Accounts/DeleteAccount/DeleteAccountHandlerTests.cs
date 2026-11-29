@@ -1,5 +1,6 @@
 using Xunit;
 using Yello.Application.Accounts.DeleteAccount;
+using Yello.Application.Memberships;
 using Yello.Application.Spaces;
 
 namespace Yello.Tests.Slices.Accounts.DeleteAccount;
@@ -35,6 +36,7 @@ public sealed class DeleteAccountHandlerTests
         Assert.Equal(AccountDeletionOutcome.OwnsSpaces, result.Outcome);
         Assert.Equal([owned], result.Owned);
         Assert.Equal(["check"], steps.Calls);
+        Assert.Equal(0, steps.Ended);
     }
 
     /// <summary>
@@ -54,6 +56,7 @@ public sealed class DeleteAccountHandlerTests
 
         Assert.Equal(AccountDeletionOutcome.Deleted, result.Outcome);
         Assert.Equal(["check", $"leave {first:D}", $"leave {second:D}", "erase"], steps.Calls);
+        Assert.Equal(1, steps.Ended);
     }
 
     /// <summary>
@@ -144,13 +147,19 @@ public sealed class DeleteAccountHandlerTests
     private static AccountHoldings Empty => new([], []);
 
     private static Task<AccountDeletionResult> HandleAsync(ScriptedSteps steps) =>
-        new DeleteAccountHandler(steps).HandleAsync(new AccountScopedContext(AccountId), TestContext.Current.CancellationToken);
+        new DeleteAccountHandler(steps, steps).HandleAsync(new AccountScopedContext(AccountId), TestContext.Current.CancellationToken);
 
     /// <summary>
     /// Answers each step from its script, in order, and records every call.
     /// </summary>
-    private sealed class ScriptedSteps : IAccountDeletion
+    private sealed class ScriptedSteps : IAccountDeletion, ISyncSessions
     {
+        public void EndAccount(Guid accountId)
+        {
+            Assert.Equal(AccountId, accountId);
+            Ended++;
+        }
+
         private int _checks;
         private int _erasures;
 
@@ -161,6 +170,8 @@ public sealed class DeleteAccountHandlerTests
         public HashSet<Guid> OwnedOnLeave { get; } = [];
 
         public List<string> Calls { get; } = [];
+
+        public int Ended { get; private set; }
 
         public Task<AccountHoldings> CheckAsync(Guid accountId, CancellationToken cancellationToken)
         {

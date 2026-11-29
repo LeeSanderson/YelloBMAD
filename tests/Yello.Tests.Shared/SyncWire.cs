@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using Yello.Contracts;
+using Yello.Contracts.Sync;
 
 namespace Yello.Tests.Shared;
 
@@ -39,12 +41,31 @@ public static class SyncWire
     /// <summary>
     /// The route template, under the Space like every Space-scoped route.
     /// </summary>
-    public static string Route => "/api/v1/spaces/{spaceId:guid}/sync";
+    public static string Route => SyncRoutes.Sync;
 
     /// <summary>
     /// The subprotocol: <c>yello.sync.v{n}</c>, <c>n</c> the API's path version.
     /// </summary>
-    public static string Protocol => "yello.sync.v1";
+    public static string Protocol => SyncProtocol.Current;
+
+    /// <summary>
+    /// The client origin the suites configure a Host with (<c>ClientOrigin</c>), and so the <c>Origin</c> an upgrade must carry.
+    /// </summary>
+    public static string ClientOrigin => "https://client.yello.test";
+
+    /// <summary>
+    /// The Host setting, by environment-variable name, that holds <see cref="ClientOrigin"/>.
+    /// </summary>
+    public static string ClientOriginSetting => "ClientOrigin";
+
+    /// <summary>
+    /// <paramref name="settings"/> with <see cref="ClientOrigin"/> configured, for a Host the channel is opened against: with
+    /// no client origin every upgrade is refused.
+    /// </summary>
+    /// <param name="settings">The Host's other settings.</param>
+    /// <returns>The settings with the client origin.</returns>
+    public static IReadOnlyDictionary<string, string> WithClientOrigin(IReadOnlyDictionary<string, string> settings) =>
+        new Dictionary<string, string>(settings, StringComparer.Ordinal) { [ClientOriginSetting] = ClientOrigin };
 
     /// <summary>
     /// The Host setting, by environment-variable name, that lowers the idle limit for a test (never a 75 s wait).
@@ -54,59 +75,59 @@ public static class SyncWire
     /// <summary>
     /// The problem type for a plain GET on the route.
     /// </summary>
-    public static string UpgradeRequiredType => "urn:yello:problem:sync-upgrade-required";
+    public static string UpgradeRequiredType => ProblemTypes.SyncUpgradeRequired;
 
     /// <summary>
     /// The problem type for an absent or foreign <c>Origin</c>.
     /// </summary>
-    public static string OriginRefusedType => "urn:yello:problem:sync-origin-refused";
+    public static string OriginRefusedType => ProblemTypes.SyncOriginRefused;
 
     /// <summary>
     /// The problem type for an upgrade offering no supported subprotocol.
     /// </summary>
-    public static string ProtocolUnsupportedType => "urn:yello:problem:sync-protocol-unsupported";
+    public static string ProtocolUnsupportedType => ProblemTypes.SyncProtocolUnsupported;
 
     /// <summary>
     /// The <c>refused</c> frame's type for a frame that does not parse or names an unknown type.
     /// </summary>
-    public static string InvalidFrameType => "urn:yello:problem:invalid-sync-frame";
+    public static string InvalidFrameType => ProblemTypes.InvalidSyncFrame;
 
     /// <summary>
     /// The close code and reason when the Membership or the Space is gone.
     /// </summary>
-    public static (int Code, string Reason) AccessEnded => (4403, "access-ended");
+    public static (int Code, string Reason) AccessEnded => (SyncCloseReasons.AccessEndedCode, SyncCloseReasons.AccessEnded);
 
     /// <summary>
     /// The close code and reason on sign-out, Session expiry or Account deletion.
     /// </summary>
-    public static (int Code, string Reason) SessionEnded => (4401, "session-ended");
+    public static (int Code, string Reason) SessionEnded => (SyncCloseReasons.SessionEndedCode, SyncCloseReasons.SessionEnded);
 
     /// <summary>
     /// The close code and reason when the Role changed and the Membership stays.
     /// </summary>
-    public static (int Code, string Reason) RoleChanged => (4409, "role-changed");
+    public static (int Code, string Reason) RoleChanged => (SyncCloseReasons.RoleChangedCode, SyncCloseReasons.RoleChanged);
 
     /// <summary>
     /// The close code and reason on <c>ApplicationStopping</c>.
     /// </summary>
-    public static (int Code, string Reason) Restarting => (4503, "restarting");
+    public static (int Code, string Reason) Restarting => (SyncCloseReasons.RestartingCode, SyncCloseReasons.Restarting);
 
     /// <summary>
     /// The close code and reason for a binary message or one over 1 MiB.
     /// </summary>
-    public static (int Code, string Reason) ProtocolError => (4400, "protocol-error");
+    public static (int Code, string Reason) ProtocolError => (SyncCloseReasons.ProtocolErrorCode, SyncCloseReasons.ProtocolError);
 
     /// <summary>
     /// The close code and reason after the idle limit passes with nothing received.
     /// </summary>
-    public static (int Code, string Reason) Idle => (4408, "idle");
+    public static (int Code, string Reason) Idle => (SyncCloseReasons.IdleCode, SyncCloseReasons.Idle);
 
     /// <summary>
     /// The path of one Space's channel.
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <returns>The path.</returns>
-    public static string RouteOf(Guid spaceId) => $"/api/v1/spaces/{spaceId:D}/sync";
+    public static string RouteOf(Guid spaceId) => SyncRoutes.SyncOf(spaceId);
 
     /// <summary>
     /// The headers a browser's upgrade carries, for the refusal cases that read the status and the problem body over plain

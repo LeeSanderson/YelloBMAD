@@ -164,7 +164,13 @@ public sealed partial class RefusalBoundaryGateTests
         Assert.Contains(PipelineTypeName, dependents);
         Assert.All(slices, slice => Assert.Contains(slice, dependents));
 
-        string[] permitted = [registry, PipelineTypeName, .. slices];
+        // The sync channel's lease registry is the third named reader: an editing lease is not a row, so the
+        // editors-per-Task bound is counted in memory, atomically per Task, where the leases are.
+        const string leaseRegistry = "Yello.Host.Sync.SyncLeaseRegistry";
+
+        Assert.Contains(leaseRegistry, dependents);
+
+        string[] permitted = [registry, PipelineTypeName, leaseRegistry, .. slices];
 
         var offenders = dependents.Where(name => !permitted.Contains(name, StringComparer.Ordinal)).ToList();
 

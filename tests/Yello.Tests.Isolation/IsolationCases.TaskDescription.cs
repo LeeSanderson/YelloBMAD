@@ -1,6 +1,7 @@
 using System.Net;
 using Xunit;
 using Yello.Contracts;
+using Yello.Contracts.Sync;
 using Yello.Merge;
 using Yello.Tests.Shared;
 
@@ -44,7 +45,7 @@ internal static partial class IsolationCases
                     Body: OneInsert,
                     Other: foreign);
             },
-            Both(new BoundaryNotFound { Then = TheNamedTaskHasNoDescriptionAsync })),
+            Http(new BoundaryNotFound { Then = TheNamedTaskHasNoDescriptionAsync }, new SyncFrameRefused(SyncFrameTypes.Changes, ProblemTypes.SyncNotJoined) { Then = TheNamedTaskHasNoDescriptionAsync })),
 
         new IsolationCase(
             "ISO-DESCRIPTION-FOREIGN-SPACE", "I-1", IsolationVector.DirectIdentifier, HttpMethod.Get, TaskDescriptionWire.Route,
@@ -60,7 +61,7 @@ internal static partial class IsolationCases
                     foreign.SpaceId,
                     Other: foreign);
             },
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), new SyncFrameRefused(SyncFrameTypes.Join, ProblemTypes.NotAvailable))),
 
         // Another Space's Task under the caller's own Space path is a Task that never existed there: the unrecorded in-Space
         // not-found, byte-identical to a random Task id. A leak would write into the foreign Task's log.
@@ -84,7 +85,7 @@ internal static partial class IsolationCases
                     Body: OneInsert,
                     Other: foreign);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheNamedTaskHasNoDescriptionAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheNamedTaskHasNoDescriptionAsync }, new SyncFrameRefused(SyncFrameTypes.Changes, ProblemTypes.SyncNotJoined) { Then = TheNamedTaskHasNoDescriptionAsync })),
 
         new IsolationCase(
             "ISO-DESCRIPTION-FOREIGN-TASK-IN-OWN-SPACE", "I-1, I-4, I-13", IsolationVector.DeepLink, HttpMethod.Get, TaskDescriptionWire.Route,
@@ -103,7 +104,7 @@ internal static partial class IsolationCases
                     TargetSpaceId: null,
                     Other: foreign);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), new SyncFrameRefused(SyncFrameTypes.Join, ProblemTypes.NotAvailable))),
 
         new IsolationCase(
             "ISO-RECORD-KIND-DESCRIPTION-CHANGES-VIEWER", "V-1, C-6, FR-16, X-9", IsolationVector.RecordKind, HttpMethod.Post, TaskDescriptionWire.ChangesRoute,
@@ -116,7 +117,7 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(viewer, HttpMethod.Post, [new(path, path)], viewer.SpaceId, Body: OneInsert);
             },
-            Both(new RoleRefused(TaskDescriptionWire.EditCapabilityCode) { Then = TheNamedTaskHasNoDescriptionAsync })),
+            Http(new RoleRefused(TaskDescriptionWire.EditCapabilityCode) { Then = TheNamedTaskHasNoDescriptionAsync }, new SyncFrameRefused(SyncFrameTypes.Changes, ProblemTypes.InsufficientRole) { Then = TheNamedTaskHasNoDescriptionAsync })),
 
         // The read declares reading, which every Role holds: a Viewer is served the projection of its own Space's Task.
         new IsolationCase(
@@ -128,13 +129,13 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(viewer, HttpMethod.Get, [new(path, path)], TargetSpaceId: null);
             },
-            Both(new Served(HttpStatusCode.OK, ServedAnEmptyDescriptionAsync, "200, the empty projection and a state; a Viewer reads the description"))),
+            Http(new Served(HttpStatusCode.OK, ServedAnEmptyDescriptionAsync, "200, the empty projection and a state; a Viewer reads the description"), new SyncFrameRefused(SyncFrameTypes.Join, ProblemTypes.InsufficientRole))),
 
         // One row per Space-scoped route a Token reaches. By Session the Account writes to and reads a Task of its second
         // Space; by the first Space's Token each is a non-member's.
-        TokenOwnOtherSpace("DESCRIPTION-CHANGES", HttpMethod.Post, TaskDescriptionWire.ChangesRoute, HttpStatusCode.OK, sa2 => TaskDescriptionWire.ChangesOf(sa2.SpaceId, sa2.TaskIds[0]), OneInsert, HoldsTheDescription),
+        TokenOwnOtherSpace("DESCRIPTION-CHANGES", HttpMethod.Post, TaskDescriptionWire.ChangesRoute, HttpStatusCode.OK, sa2 => TaskDescriptionWire.ChangesOf(sa2.SpaceId, sa2.TaskIds[0]), OneInsert, HoldsTheDescription).WithSync(new SyncFrameServed(SyncFrameTypes.Changes)),
 
-        TokenOwnOtherSpace("DESCRIPTION", HttpMethod.Get, TaskDescriptionWire.Route, HttpStatusCode.OK, sa2 => TaskDescriptionWire.Of(sa2.SpaceId, sa2.TaskIds[0])),
+        TokenOwnOtherSpace("DESCRIPTION", HttpMethod.Get, TaskDescriptionWire.Route, HttpStatusCode.OK, sa2 => TaskDescriptionWire.Of(sa2.SpaceId, sa2.TaskIds[0])).WithSync(new SyncFrameServed(SyncFrameTypes.Join)),
     ];
 
     /// <summary>

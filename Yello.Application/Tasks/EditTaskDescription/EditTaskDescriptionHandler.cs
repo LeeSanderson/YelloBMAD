@@ -1,3 +1,4 @@
+using Yello.Application.Memberships;
 using Yello.Application.Spaces;
 using Yello.Domain.Tasks;
 
@@ -11,15 +12,18 @@ namespace Yello.Application.Tasks.EditTaskDescription;
 /// <remarks>
 /// <para>
 /// <b>Changes, never text.</b> The server never takes a client's text as the description; it applies each change through
-/// the merge, so two editors writing at once both keep their changes. The REST route reaches this slice today, and the
-/// sync channel's frames are to reach the same slice.
+/// the merge, so two editors writing at once both keep their changes. The REST route and the sync channel's frames both
+/// reach this slice.
 /// </para>
 /// <para>
-/// <b>No Role here</b>: the pipeline resolved the Space and checked the collaborative-edit capability before this ran.
+/// <b>No Role here</b>: the pipeline (or the channel's dispatcher) resolved the Space and checked the collaborative-edit
+/// capability before this ran. The Roles that hold it travel to the store as a set, so the store can refuse an author
+/// demoted or removed while the write waited on the Memberships lock.
 /// </para>
 /// </remarks>
 /// <param name="log">The description log.</param>
-public sealed class EditTaskDescriptionHandler(ITaskDescriptionLog log)
+/// <param name="authority">The acting authority the pipeline set for this request or frame.</param>
+public sealed class EditTaskDescriptionHandler(ITaskDescriptionLog log, ActingAuthority authority)
 {
     /// <summary>
     /// Admits the batch.
@@ -37,6 +41,6 @@ public sealed class EditTaskDescriptionHandler(ITaskDescriptionLog log)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return log.AppendAsync(context.SpaceId, taskId, context.AccountId, batch, cancellationToken);
+        return log.AppendAsync(context.SpaceId, taskId, context.AccountId, authority.CapabilityHeldBy, batch, cancellationToken);
     }
 }

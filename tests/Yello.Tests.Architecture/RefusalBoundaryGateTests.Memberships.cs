@@ -254,7 +254,9 @@ public sealed partial class RefusalBoundaryGateTests
             .ToHashSet(StringComparer.Ordinal);
 
         Assert.Contains(PipelineTypeName, writers);
-        Assert.Equal([PipelineTypeName], writers.Order(StringComparer.Ordinal));
+
+        // The sync channel's frame dispatcher is the pipeline for a frame: it sets the holders of the capability it judged.
+        Assert.Equal([PipelineTypeName, SyncDispatcherTypeName], writers.Order(StringComparer.Ordinal));
     }
 
     /// <summary>

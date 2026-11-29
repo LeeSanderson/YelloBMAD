@@ -55,7 +55,10 @@ internal static class ChangeCodec
             _ => null,
         };
 
-        return body is not null && reader.IsComplete ? (ChangeAdmission.Admitted, body) : (ChangeAdmission.Malformed, null);
+        // The empty identity is the document's start sentinel; a change claiming it could collide with that anchor.
+        return body is not null && reader.IsComplete && id.Origin.Value != Guid.Empty
+            ? (ChangeAdmission.Admitted, body)
+            : (ChangeAdmission.Malformed, null);
     }
 
     private static void WriteInsert(ByteWriter writer, InsertBody insert)

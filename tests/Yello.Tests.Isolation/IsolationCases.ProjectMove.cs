@@ -44,7 +44,7 @@ internal static partial class IsolationCases
                     Body: () => ProjectMoveWire.Body(destinationId),
                     Other: foreign);
             },
-            Both(new BoundaryNotFound { Then = TheNamedTaskKeptItsProjectAsync })),
+            Http(new BoundaryNotFound { Then = TheNamedTaskKeptItsProjectAsync }, NoFrame)),
 
         // Another Space's Task under the caller's own Space path is a Task that never existed there: the unrecorded in-Space
         // not-found, byte-identical to a random Task id. The body names the caller's own other Project, so a leak would move
@@ -66,7 +66,7 @@ internal static partial class IsolationCases
                     Body: () => ProjectMoveWire.Body(ownDestination),
                     Other: foreign);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheNamedTaskKeptItsProjectAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheNamedTaskKeptItsProjectAsync }, NoFrame)),
 
         // A destination is body-borne, so another Space's real Project is the move's own 400, identical to a random id's, never
         // the boundary 404 a path id gets.
@@ -87,7 +87,7 @@ internal static partial class IsolationCases
                     Body: () => ProjectMoveWire.Body(foreignProject),
                     AnchorBody: () => ProjectMoveWire.Body(Guid.NewGuid()));
             },
-            Both(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidTaskProject) { Then = TheNamedTaskKeptItsProjectAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidTaskProject) { Then = TheNamedTaskKeptItsProjectAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-PROJECT-MOVE-FOREIGN-STATUS-IN-BODY", "I-1, I-13, FR-20", IsolationVector.DirectIdentifier, HttpMethod.Post, TaskRoutes.ProjectMove,
@@ -106,12 +106,12 @@ internal static partial class IsolationCases
                     Body: () => ProjectMoveWire.Body(destinationId, foreignStatus),
                     AnchorBody: () => ProjectMoveWire.Body(destinationId, Guid.NewGuid()));
             },
-            Both(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusDestination) { Then = TheNamedTaskKeptItsProjectAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusDestination) { Then = TheNamedTaskKeptItsProjectAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-TASK-PROJECT-MOVE-VIEWER", "V-1, C-6, FR-16", IsolationVector.RecordKind, HttpMethod.Post, TaskRoutes.ProjectMove,
             ViewerMovesATaskToAnotherProjectAsync,
-            Both(new RoleRefused("manage-tasks") { Then = TheNamedTaskKeptItsProjectAsync })),
+            Http(new RoleRefused("manage-tasks") { Then = TheNamedTaskKeptItsProjectAsync }, NoFrame)),
 
         // The 3.4 gate: one row per Space-scoped route a Token reaches. By Session the Account names a random destination for a
         // Task of its second Space (the move's own 400, so nothing moves); by the first Space's Token it is a non-member's.

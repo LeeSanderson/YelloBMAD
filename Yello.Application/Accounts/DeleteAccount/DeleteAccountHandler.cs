@@ -1,3 +1,4 @@
+using Yello.Application.Memberships;
 using Yello.Application.Spaces;
 
 namespace Yello.Application.Accounts.DeleteAccount;
@@ -17,9 +18,15 @@ namespace Yello.Application.Accounts.DeleteAccount;
 /// <b>An Account that becomes an Owner part-way</b> - an offer of ownership accepted before its Space's leave ran - stops
 /// the sequence with the owned-Spaces refusal, read again so it names what is owned now. Spaces already left stay left.
 /// </para>
+/// <para>
+/// <b>The Account's sync connections end before the first leave</b>, once the deletion is past the ownership check: each
+/// leave would otherwise close one Space's connection as a lost Membership, and the client would be told the wrong reason
+/// for an Account that is going.
+/// </para>
 /// </remarks>
 /// <param name="deletion">The three steps.</param>
-public sealed class DeleteAccountHandler(IAccountDeletion deletion)
+/// <param name="syncSessions">Closes the Account's open sync connections.</param>
+public sealed class DeleteAccountHandler(IAccountDeletion deletion, ISyncSessions syncSessions)
 {
     private const int Passes = 2;
 
@@ -47,6 +54,8 @@ public sealed class DeleteAccountHandler(IAccountDeletion deletion)
             {
                 return AccountDeletionResult.OwnsSpaces(holdings.Owned);
             }
+
+            syncSessions.EndAccount(accountId);
 
             if (!await LeaveEveryAsync(accountId, holdings.Held, cancellationToken).ConfigureAwait(false))
             {

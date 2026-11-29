@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using Yello.Contracts.Sync;
 
 namespace Yello.Client.Pages;
 
@@ -95,7 +96,7 @@ public static class ClientRoutes
     /// lands on <see cref="SignIn"/> with no reason at all: the person chose it, and nothing ended
     /// under them.
     /// </remarks>
-    public static string SessionEndedReason => "session-ended";
+    public static string SessionEndedReason => SyncCloseReasons.SessionEnded;
 
     /// <summary>
     /// The other reason value: the person deleted their own Account. Said politely, not as an alert -

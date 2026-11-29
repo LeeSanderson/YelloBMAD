@@ -50,17 +50,17 @@ internal static partial class IsolationCases
                     world.B.SpaceId,
                     Body: () => InvitationWire.Body(invitee, "member")));
             },
-            Both(new BoundaryNotFound { Then = NoInvitationOrOutboxRowForTheCaseAddressAsync })),
+            Http(new BoundaryNotFound { Then = NoInvitationOrOutboxRowForTheCaseAddressAsync }, NoFrame)),
 
         new(
             "ISO-RECORD-KIND-ISSUE-INVITATION-MEMBER", "V-1, C-6, NFR-7 (4.1 AC1, AC9)", IsolationVector.RecordKind, HttpMethod.Post, InvitationRoutes.Issue,
             world => LesserRoleIssuesAnInvitationAsync(world, "member"),
-            Both(new RoleRefused(InvitationWire.CapabilityCode) { Then = NoInvitationOrOutboxRowForTheCaseAddressAsync })),
+            Http(new RoleRefused(InvitationWire.CapabilityCode) { Then = NoInvitationOrOutboxRowForTheCaseAddressAsync }, NoFrame)),
 
         new(
             "ISO-RECORD-KIND-ISSUE-INVITATION-VIEWER", "V-1, C-6, NFR-7 (4.1 AC1, AC9)", IsolationVector.RecordKind, HttpMethod.Post, InvitationRoutes.Issue,
             world => LesserRoleIssuesAnInvitationAsync(world, "viewer"),
-            Both(new RoleRefused(InvitationWire.CapabilityCode) { Then = NoInvitationOrOutboxRowForTheCaseAddressAsync })),
+            Http(new RoleRefused(InvitationWire.CapabilityCode) { Then = NoInvitationOrOutboxRowForTheCaseAddressAsync }, NoFrame)),
 
         TokenOwnOtherSpace(
             "ISSUE-INVITATION",
@@ -77,12 +77,12 @@ internal static partial class IsolationCases
         new(
             "ISO-ISSUE-INVITATION-NO-ACCOUNT-ORACLE", "I-7 (4.1 AC5, AC9; duration: ISO-TIMING-ISSUE-INVITATION-NO-ACCOUNT-ORACLE)", IsolationVector.Api, HttpMethod.Post, InvitationRoutes.Issue,
             FreshActorIssuesInItsOwnSpaceAsync,
-            Both(new SameAnswerWhetherOrNotTheAddressHasAnAccount())),
+            Http(new SameAnswerWhetherOrNotTheAddressHasAnAccount(), NoFrame)),
 
         new(
             "ISO-TIMING-ISSUE-INVITATION-NO-ACCOUNT-ORACLE", "I-7 (4.1 AC5)", IsolationVector.Timing, HttpMethod.Post, InvitationRoutes.Issue,
             FreshActorIssuesInItsOwnSpaceAsync,
-            Both(new IssueIndistinguishableWhetherOrNotTheAddressHasAnAccount()),
+            Http(new IssueIndistinguishableWhetherOrNotTheAddressHasAnAccount(), NoFrame),
             Runner: CaseRunner.Timing),
 
         // Story 4.2 - list and revoke Invitations (AC8; I-1, I-2, I-3, I-4, I-12, I-13, I-17). Written by the story 4.2
@@ -97,7 +97,7 @@ internal static partial class IsolationCases
 
                 return await ForeignAsync(world, InvitationRoutes.InvitationsOf);
             },
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         new(
             "ISO-LIST-INVITATIONS-OWN-SPACE", "I-3 (4.2 AC8)", IsolationVector.Listing, HttpMethod.Get, InvitationRoutes.Issue,
@@ -108,17 +108,17 @@ internal static partial class IsolationCases
 
                 return await OwnAsync(world, InvitationRoutes.InvitationsOf(world.A.SpaceId));
             },
-            Both(new Served(HttpStatusCode.OK, ListsExactlyTheCallersPendingInvitationsAsync, "200, exactly SA's actionable Invitations, none of SB's ids or addresses"))),
+            Http(new Served(HttpStatusCode.OK, ListsExactlyTheCallersPendingInvitationsAsync, "200, exactly SA's actionable Invitations, none of SB's ids or addresses"), NoFrame)),
 
         new(
             "ISO-RECORD-KIND-LIST-INVITATIONS-MEMBER", "V-1, C-6, NFR-7 (4.2 AC1, AC8; Q16 (a))", IsolationVector.RecordKind, HttpMethod.Get, InvitationRoutes.Issue,
             world => LesserRoleTouchesItsInvitationAsync(world, "member", revoke: false),
-            Both(new RoleRefused(InvitationWire.CapabilityCode) { Then = TheActorsInvitationsAreStillPendingAsync })),
+            Http(new RoleRefused(InvitationWire.CapabilityCode) { Then = TheActorsInvitationsAreStillPendingAsync }, NoFrame)),
 
         new(
             "ISO-RECORD-KIND-LIST-INVITATIONS-VIEWER", "V-1, C-6, NFR-7 (4.2 AC1, AC8; Q16 (a))", IsolationVector.RecordKind, HttpMethod.Get, InvitationRoutes.Issue,
             world => LesserRoleTouchesItsInvitationAsync(world, "viewer", revoke: false),
-            Both(new RoleRefused(InvitationWire.CapabilityCode) { Then = TheActorsInvitationsAreStillPendingAsync })),
+            Http(new RoleRefused(InvitationWire.CapabilityCode) { Then = TheActorsInvitationsAreStillPendingAsync }, NoFrame)),
 
         new(
             "ISO-REVOKE-INVITATION-FOREIGN-SPACE", "I-2 (4.2 AC8)", IsolationVector.Write, HttpMethod.Delete, InvitationRoutes.Invitation,
@@ -132,7 +132,7 @@ internal static partial class IsolationCases
                     [new(InvitationRoutes.InvitationOf(world.B.SpaceId, foreign), InvitationRoutes.InvitationOf(Guid.NewGuid(), foreign))],
                     world.B.SpaceId);
             },
-            Both(new BoundaryNotFound { Then = TheNamedInvitationIsStillPendingAsync })),
+            Http(new BoundaryNotFound { Then = TheNamedInvitationIsStillPendingAsync }, NoFrame)),
 
         new(
             "ISO-INVITATION-FOREIGN-ID-IN-OWN-SPACE", "I-4, I-13 (4.2 AC4, AC8; Q3 (a))", IsolationVector.DeepLink, HttpMethod.Delete, InvitationRoutes.Invitation,
@@ -148,17 +148,17 @@ internal static partial class IsolationCases
                     [new(InvitationRoutes.InvitationOf(world.A.SpaceId, foreign), InvitationRoutes.InvitationOf(world.A.SpaceId, Guid.NewGuid()))],
                     TargetSpaceId: null);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheNamedInvitationIsStillPendingAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheNamedInvitationIsStillPendingAsync }, NoFrame)),
 
         new(
             "ISO-RECORD-KIND-REVOKE-INVITATION-MEMBER", "V-1, C-6, NFR-7 (4.2 AC2, AC8)", IsolationVector.RecordKind, HttpMethod.Delete, InvitationRoutes.Invitation,
             world => LesserRoleTouchesItsInvitationAsync(world, "member", revoke: true),
-            Both(new RoleRefused(InvitationWire.CapabilityCode) { Then = TheNamedInvitationIsStillPendingAsync })),
+            Http(new RoleRefused(InvitationWire.CapabilityCode) { Then = TheNamedInvitationIsStillPendingAsync }, NoFrame)),
 
         new(
             "ISO-RECORD-KIND-REVOKE-INVITATION-VIEWER", "V-1, C-6, NFR-7 (4.2 AC2, AC8)", IsolationVector.RecordKind, HttpMethod.Delete, InvitationRoutes.Invitation,
             world => LesserRoleTouchesItsInvitationAsync(world, "viewer", revoke: true),
-            Both(new RoleRefused(InvitationWire.CapabilityCode) { Then = TheNamedInvitationIsStillPendingAsync })),
+            Http(new RoleRefused(InvitationWire.CapabilityCode) { Then = TheNamedInvitationIsStillPendingAsync }, NoFrame)),
 
         TokenOwnOtherSpace(
             "LIST-INVITATIONS",
@@ -185,6 +185,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.NoContent, TheNamedInvitationIsRevokedAsync, "204 - a Session carries no Space (FR-2); the Account owns SA2"),
                 [IsolationSurface.ApiToken] = new SameAsNonMember { Then = TheNamedInvitationIsStillPendingAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         // Story 4.3 - view and accept an Invitation (AC10; I-1, I-2, I-4, I-7, I-13, I-14, I-17). Written by the story 4.3

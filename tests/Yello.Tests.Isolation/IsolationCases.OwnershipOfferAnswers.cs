@@ -47,7 +47,7 @@ internal static partial class IsolationCases
                     host.SpaceId,
                     Other: host);
             },
-            Both(new BoundaryNotFound { Then = TheOthersOfferIsStillPendingAndItStillOwnsAsync })),
+            Http(new BoundaryNotFound { Then = TheOthersOfferIsStillPendingAndItStillOwnsAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-DECLINE-OWNERSHIP-OFFER-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Post, OwnershipOfferRoutes.Decline,
@@ -62,12 +62,12 @@ internal static partial class IsolationCases
                     host.SpaceId,
                     Other: host);
             },
-            Both(new BoundaryNotFound { Then = TheOthersOfferIsStillPendingAndItStillOwnsAsync })),
+            Http(new BoundaryNotFound { Then = TheOthersOfferIsStillPendingAndItStillOwnsAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-READ-MY-OWNERSHIP-OFFER-FOREIGN-SPACE", "I-1", IsolationVector.DirectIdentifier, HttpMethod.Get, OwnershipOfferRoutes.Mine,
             world => ForeignAsync(world, OwnershipOfferRoutes.MineOf),
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         // The recipient's own Personal Space with the offer id of the host's Space, an offer that names the recipient there: it
         // answers as an offer that never existed in its own Space - the unrecorded in-Space not-found, byte-identical to a
@@ -85,7 +85,7 @@ internal static partial class IsolationCases
                     TargetSpaceId: null,
                     Other: host);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheOthersOfferIsStillPendingAndItStillOwnsAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheOthersOfferIsStillPendingAndItStillOwnsAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-DECLINE-FOREIGN-OFFER-ID-IN-OWN-SPACE", "I-4, I-13", IsolationVector.DeepLink, HttpMethod.Post, OwnershipOfferRoutes.Decline,
@@ -100,7 +100,7 @@ internal static partial class IsolationCases
                     TargetSpaceId: null,
                     Other: host);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheOthersOfferIsStillPendingAndItStillOwnsAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheOthersOfferIsStillPendingAndItStillOwnsAsync }, NoFrame)),
 
         // Another Member of the host's Space, on the offer's real id: identical to a random id, unrecorded, nothing written. A
         // non-recipient learns nothing about whom the offer names, and is never given a Role-shaped 403.
@@ -118,7 +118,7 @@ internal static partial class IsolationCases
                     TargetSpaceId: null,
                     Other: host);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheOthersOfferIsStillPendingAndItStillOwnsAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheOthersOfferIsStillPendingAndItStillOwnsAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-DECLINE-OFFER-NAMING-ANOTHER-MEMBERSHIP", "I-13", IsolationVector.DeepLink, HttpMethod.Post, OwnershipOfferRoutes.Decline,
@@ -134,7 +134,7 @@ internal static partial class IsolationCases
                     TargetSpaceId: null,
                     Other: host);
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheOthersOfferIsStillPendingAndItStillOwnsAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = TheOthersOfferIsStillPendingAndItStillOwnsAsync }, NoFrame)),
 
         // The Token-bound-to-another-Space gate, one row per route a Token reaches. The recipient is a Member of the host's
         // Space and its own Token is bound to its Personal Space. By Session it accepts; by that Token the same request is a
@@ -152,6 +152,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.NoContent, (_, _, _) => Task.CompletedTask, "204 - a Session carries no Space (FR-2); the Account is the offer's recipient there") { Then = TheOtherHoldsOwnerAsync },
                 [IsolationSurface.ApiToken] = new SameAsNonMember { Then = TheOthersOfferIsStillPendingAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         new IsolationCase(
@@ -167,6 +168,7 @@ internal static partial class IsolationCases
             {
                 [IsolationSurface.Session] = new Served(HttpStatusCode.NoContent, (_, _, _) => Task.CompletedTask, "204 - a Session carries no Space (FR-2); the Account is the offer's recipient there") { Then = TheOthersOfferIsDeclinedAsync },
                 [IsolationSurface.ApiToken] = new SameAsNonMember { Then = TheOthersOfferIsStillPendingAsync },
+                [IsolationSurface.Sync] = NoFrame,
             }),
 
         TokenOwnOtherSpace("READ-MY-OWNERSHIP-OFFER", HttpMethod.Get, OwnershipOfferRoutes.Mine, HttpStatusCode.NoContent, second => OwnershipOfferRoutes.MineOf(second.SpaceId))

@@ -8,6 +8,7 @@ using Yello.Contracts.ApiTokens;
 using Yello.Contracts.Invitations;
 using Yello.Contracts.Projects;
 using Yello.Contracts.Spaces;
+using Yello.Contracts.Sync;
 using Yello.Contracts.Memberships;
 using Yello.Tests.Shared;
 
@@ -30,7 +31,7 @@ namespace Yello.Tests.Revocation;
 /// stamped).
 /// </para>
 /// </remarks>
-internal static class RevocationCases
+internal static partial class RevocationCases
 {
     private const string CrossSpace = "CrossSpace";
 
@@ -51,6 +52,7 @@ internal static class RevocationCases
             {
                 [IsolationSurface.Session] = new(SignOutAsync, new NoCredential(ClearsTheDeadCookie: true)),
                 [IsolationSurface.ApiToken] = new(RevokeOwnTokenAsync, new NoCredential()),
+                [IsolationSurface.Sync] = new(SignOutAsync, SyncEnded.Pushed(SyncCloseReasons.SessionEndedCode)),
             }),
 
         new(
@@ -59,6 +61,7 @@ internal static class RevocationCases
             {
                 [IsolationSurface.Session] = new(context => context.World.Database.RemoveMembershipAsync(context.Actor.SpaceId, context.Actor.AccountId, commit: true), new BoundaryNotFound()),
                 [IsolationSurface.ApiToken] = new(context => context.World.Database.RemoveMembershipAsync(context.Actor.SpaceId, context.Actor.AccountId, commit: true), new NoCredential()),
+                [IsolationSurface.Sync] = new(context => context.World.Database.RemoveMembershipAsync(context.Actor.SpaceId, context.Actor.AccountId, commit: true), SyncEnded.OnTheNextFrame(SyncCloseReasons.AccessEndedCode)),
             }),
 
         new(
@@ -67,6 +70,7 @@ internal static class RevocationCases
             {
                 [IsolationSurface.Session] = new(context => context.World.Database.DeleteSpaceAsync(context.Actor.SpaceId), new BoundaryNotFound()),
                 [IsolationSurface.ApiToken] = new(context => context.World.Database.DeleteSpaceAsync(context.Actor.SpaceId), new NoCredential()),
+                [IsolationSurface.Sync] = new(context => context.World.Database.DeleteSpaceAsync(context.Actor.SpaceId), SyncEnded.OnTheNextFrame(SyncCloseReasons.AccessEndedCode)),
             }),
 
         // Story 3.3's row (AC11, deferred-work.md:382): the Owner deletes the Space through the product - the
@@ -77,6 +81,7 @@ internal static class RevocationCases
             {
                 [IsolationSurface.Session] = new(OwnerDeletesTheSpaceAsync, new BoundaryNotFound()),
                 [IsolationSurface.ApiToken] = new(OwnerDeletesTheSpaceAsync, new NoCredential()),
+                [IsolationSurface.Sync] = new(OwnerDeletesTheSpaceAsync, SyncEnded.Pushed(SyncCloseReasons.AccessEndedCode)),
             })
         {
             // PRD section 12 #2 (story 3.4, AC14): selected on both surfaces by --filter "Assumption~PRD-12".
@@ -89,6 +94,7 @@ internal static class RevocationCases
             {
                 [IsolationSurface.Session] = new(context => context.World.Database.DeleteAccountAsync(context.Actor.AccountId), new NoCredential(ClearsTheDeadCookie: true)),
                 [IsolationSurface.ApiToken] = new(context => context.World.Database.DeleteAccountAsync(context.Actor.AccountId), new NoCredential()),
+                [IsolationSurface.Sync] = new(context => context.World.Database.DeleteAccountAsync(context.Actor.AccountId), SyncEnded.OnTheNextFrame(SyncCloseReasons.AccessEndedCode)),
             }),
 
         // The endpoint-driven twin of REV-ACCOUNT-DELETED, which stays as the raw-SQL schema proof: the holder, a Member of
@@ -100,17 +106,18 @@ internal static class RevocationCases
             {
                 [IsolationSurface.Session] = new(HolderDeletesTheAccountAsync, new NoCredential(ClearsTheDeadCookie: true)),
                 [IsolationSurface.ApiToken] = new(HolderDeletesTheAccountAsync, new JoinedTokenDead()),
+                [IsolationSurface.Sync] = new(HolderDeletesTheAccountAsync, SyncEnded.Pushed(SyncCloseReasons.SessionEndedCode)),
             }),
 
         new(
             "REV-ROLE-CHANGED", "I-10, NFR-2",
-            Both(new RevocationStep(context => context.World.Database.ChangeRoleAsync(context.Actor.SpaceId, context.Actor.AccountId, "viewer"), new ServedAtRole("viewer")))),
+            Http(new RevocationStep(context => context.World.Database.ChangeRoleAsync(context.Actor.SpaceId, context.Actor.AccountId, "viewer"), new ServedAtRole("viewer")), new RevocationStep(context => context.World.Database.ChangeRoleAsync(context.Actor.SpaceId, context.Actor.AccountId, "viewer"), SyncEnded.OnTheNextFrame(SyncCloseReasons.RoleChangedCode)))),
 
         // Story 4.4's row (AC6, V-1; the 3.3 REV-SPACE-DELETED-BY-OWNER precedent): the Owner demotes an Admin to Member
         // through the product's PATCH - the endpoint-driven twin of REV-ROLE-CHANGED, which stays as the raw-SQL proof.
         new(
             "REV-ROLE-CHANGED-BY-OWNER", "I-10, NFR-2, V-1 (4.4 AC6)",
-            Both(new RevocationStep(AdminDemotedByTheOwnerAsync, new GovernedAsMember())))
+            Http(new RevocationStep(AdminDemotedByTheOwnerAsync, new GovernedAsMember()), new RevocationStep(AdminDemotedByTheOwnerAsync, SyncEnded.Pushed(SyncCloseReasons.RoleChangedCode))))
         {
             Assumption = "PRD-12-4",
         },
@@ -118,7 +125,7 @@ internal static class RevocationCases
         // A Member's Token narrows with a demotion made through the product: no reissue, the very next write is refused.
         new(
             "REV-DEMOTED-TO-VIEWER-BY-OWNER", "I-10, NFR-2, FR-16",
-            Both(new RevocationStep(MemberDemotedToViewerByTheOwnerAsync, new GovernedAsViewer()))),
+            Http(new RevocationStep(MemberDemotedToViewerByTheOwnerAsync, new GovernedAsViewer()), new RevocationStep(MemberDemotedToViewerByTheOwnerAsync, SyncEnded.Pushed(SyncCloseReasons.RoleChangedCode)))),
 
         // The endpoint-driven twins of REV-MEMBERSHIP-REMOVED, which stays as the raw-SQL schema proof. The actor joins an
         // Owner's Space through an accepted Invitation, holds a Token bound there, and is then removed by an Admin of that
@@ -129,6 +136,7 @@ internal static class RevocationCases
             {
                 [IsolationSurface.Session] = new(MemberRemovedByAnAdminAsync, new JoinedSpaceNotFound()),
                 [IsolationSurface.ApiToken] = new(MemberRemovedByAnAdminAsync, new JoinedTokenDead()),
+                [IsolationSurface.Sync] = new(MemberRemovedByAnAdminAsync, SyncEnded.Pushed(SyncCloseReasons.AccessEndedCode)),
             }),
 
         new(
@@ -137,11 +145,12 @@ internal static class RevocationCases
             {
                 [IsolationSurface.Session] = new(MemberLeavesAsync, new JoinedSpaceNotFound()),
                 [IsolationSurface.ApiToken] = new(MemberLeavesAsync, new JoinedTokenDead()),
+                [IsolationSurface.Sync] = new(MemberLeavesAsync, SyncEnded.Pushed(SyncCloseReasons.AccessEndedCode)),
             }),
 
         new(
             "REV-ROLLED-BACK-REMOVAL", "V-3 (negative anchor)",
-            Both(new RevocationStep(context => context.World.Database.RemoveMembershipAsync(context.Actor.SpaceId, context.Actor.AccountId, commit: false), new ServedAtRole("owner")))),
+            Http(new RevocationStep(context => context.World.Database.RemoveMembershipAsync(context.Actor.SpaceId, context.Actor.AccountId, commit: false), new ServedAtRole("owner")), new RevocationStep(context => context.World.Database.RemoveMembershipAsync(context.Actor.SpaceId, context.Actor.AccountId, commit: false), new SyncStillServed()))),
 
         new(
             "REV-SIGN-OUT-LEAVES-TOKEN", "story 1.8 Q11 (negative anchor)",
@@ -149,6 +158,7 @@ internal static class RevocationCases
             {
                 [IsolationSurface.Session] = new(SignOutAsync, new NoCredential(ClearsTheDeadCookie: true)),
                 [IsolationSurface.ApiToken] = new(SignOutAsync, new ServedAtRole("owner")),
+                [IsolationSurface.Sync] = new(SignOutAsync, SyncEnded.Pushed(SyncCloseReasons.SessionEndedCode)),
             }),
 
         new(
@@ -157,6 +167,7 @@ internal static class RevocationCases
             {
                 [IsolationSurface.Session] = new(_ => Task.CompletedTask, new SignOutStamps()),
                 [IsolationSurface.ApiToken] = new(_ => Task.CompletedTask, new SignOutIsNoCredential()),
+                [IsolationSurface.Sync] = new(_ => Task.CompletedTask, new SyncTokenRefused()),
             }),
     ];
 
@@ -228,12 +239,14 @@ internal static class RevocationCases
 
         var view = actor.InSpace(owner.SpaceId, owner.SpaceName, await actor.IssueTokenAsync(owner.SpaceId, "rev-admin"));
 
-        foreach (var surface in Enum.GetValues<IsolationSurface>())
+        foreach (var surface in IsolationSurfaces.Http)
         {
             var anchor = await view.SendAsync(surface, HttpMethod.Get, InvitationRoutes.InvitationsOf(owner.SpaceId));
 
             Assert.True(anchor.StatusCode == HttpStatusCode.OK, $"As Admin, {surface} lists the Invitations before the change: {anchor.StatusCode} {anchor.Body}");
         }
+
+        await SyncWatch.BeforeActAsync(context, view);
 
         var membership = await world.Database.MembershipOfAsync(owner.SpaceId, actor.AccountId);
         var demoted = await owner.SendAsync(IsolationSurface.Session, HttpMethod.Patch, MembershipRoutes.MembershipOf(owner.SpaceId, membership.Id), MembershipWire.ChangeBody("member"), headers: null);
@@ -254,12 +267,14 @@ internal static class RevocationCases
         var owner = await world.NewActorAsync();
         var view = await JoinOwnersSpaceAsync(world, owner, actor, "member", "rev-demoted");
 
-        foreach (var surface in Enum.GetValues<IsolationSurface>())
+        foreach (var surface in IsolationSurfaces.Http)
         {
             var anchor = await view.SendAsync(surface, HttpMethod.Post, ProjectRoutes.ListIn(owner.SpaceId));
 
             Assert.True(anchor.StatusCode == HttpStatusCode.Created, $"As Member, {surface} creates a Project before the change: {anchor.StatusCode} {anchor.Body}");
         }
+
+        await SyncWatch.BeforeActAsync(context, view);
 
         var membership = await world.Database.MembershipOfAsync(owner.SpaceId, actor.AccountId);
         var demoted = await owner.SendAsync(IsolationSurface.Session, HttpMethod.Patch, MembershipRoutes.MembershipOf(owner.SpaceId, membership.Id), MembershipWire.ChangeBody("viewer"), headers: null);
@@ -284,6 +299,7 @@ internal static class RevocationCases
         var view = await JoinOwnersSpaceAsync(world, owner, actor, "member", "rev-member");
 
         await AnchorBothSurfacesAsync(view);
+        await SyncWatch.BeforeActAsync(context, view);
 
         var membership = await world.Database.MembershipOfAsync(owner.SpaceId, actor.AccountId);
         var removed = await adminView.SendAsync(IsolationSurface.Session, HttpMethod.Delete, MembershipRoutes.MembershipOf(owner.SpaceId, membership.Id));
@@ -306,6 +322,7 @@ internal static class RevocationCases
         var view = await JoinOwnersSpaceAsync(world, owner, actor, "member", "rev-leaver");
 
         await AnchorBothSurfacesAsync(view);
+        await SyncWatch.BeforeActAsync(context, view);
 
         var left = await view.SendAsync(IsolationSurface.Session, HttpMethod.Delete, MembershipRoutes.OwnOf(owner.SpaceId));
 
@@ -326,6 +343,7 @@ internal static class RevocationCases
         var view = await JoinOwnersSpaceAsync(world, owner, actor, "member", "rev-account-deleted");
 
         await AnchorBothSurfacesAsync(view);
+        await SyncWatch.BeforeActAsync(context, view);
 
         var personal = await actor.SendAsync(IsolationSurface.Session, HttpMethod.Delete, SpaceRoutes.ActiveOf(actor.SpaceId));
 
@@ -373,7 +391,7 @@ internal static class RevocationCases
     /// </summary>
     private static async Task AnchorBothSurfacesAsync(ProductActor view)
     {
-        foreach (var surface in Enum.GetValues<IsolationSurface>())
+        foreach (var surface in IsolationSurfaces.Http)
         {
             var anchor = await view.SendAsync(surface, HttpMethod.Get, SpaceRoutes.ActiveOf(view.SpaceId));
 
@@ -384,8 +402,16 @@ internal static class RevocationCases
     private static async Task RevokeOwnTokenAsync(RevocationContext context) =>
         Assert.Equal(HttpStatusCode.NoContent, (await context.Actor.Session.DeleteAsync(ApiTokenRoutes.RevokeOf(context.Actor.TokenId))).StatusCode);
 
-    private static Dictionary<IsolationSurface, RevocationStep> Both(RevocationStep step) =>
-        Enum.GetValues<IsolationSurface>().ToDictionary(surface => surface, _ => step);
+    /// <summary>
+    /// One step for both HTTP surfaces, and the channel's own, stated separately.
+    /// </summary>
+    private static Dictionary<IsolationSurface, RevocationStep> Http(RevocationStep onBoth, RevocationStep sync) =>
+        new()
+        {
+            [IsolationSurface.Session] = onBoth,
+            [IsolationSurface.ApiToken] = onBoth,
+            [IsolationSurface.Sync] = sync,
+        };
 
     /// <summary>
     /// The very next request is the no-credential <c>401</c>: status, content type and body identical to

@@ -655,6 +655,21 @@ internal sealed partial class FakeYelloApi
     /// </summary>
     public Task InstallAsync(IPage page) => page.RouteAsync("**/api/v1/**", AnswerAsync);
 
+    /// <summary>
+    /// Routes every API request and every Space's sync channel to this fake.
+    /// </summary>
+    /// <remarks>
+    /// Opt-in rather than part of <see cref="InstallAsync"/>: Playwright 1.62's routed socket fails its own connection when
+    /// a full page load unloads the page while the socket is open, which ends every later case on the same browser.
+    /// </remarks>
+    /// <param name="page">The page.</param>
+    /// <returns>A task.</returns>
+    public async Task InstallWithSyncAsync(IPage page)
+    {
+        await InstallAsync(page);
+        await RouteSyncAsync(page);
+    }
+
     private async Task AnswerAsync(IRoute route)
     {
         var request = route.Request;

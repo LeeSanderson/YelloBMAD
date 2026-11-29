@@ -96,19 +96,19 @@ public sealed class SyncChannelGateTests
     /// The contract declares each close code once, with its stable reason: <c>SyncCloseReasons</c> in
     /// <c>Yello.Contracts.Sync</c> holds exactly the six pairs.
     /// </summary>
-    [Fact(Skip = "red: AC4 - Yello.Contracts.Sync.SyncCloseReasons does not exist")]
+    [Fact]
     [Trait("Requirement", "AD-19")]
     public void The_contract_declares_every_close_code_and_reason_once()
     {
         var reasons = ContractType("SyncCloseReasons");
-        var declared = reasons.GetFields(BindingFlags.Public | BindingFlags.Static)
-            .Where(field => field.IsLiteral && field.FieldType == typeof(int))
-            .Select(field => Convert.ToInt32(field.GetRawConstantValue(), System.Globalization.CultureInfo.InvariantCulture))
+        var declared = reasons.GetProperties(BindingFlags.Public | BindingFlags.Static)
+            .Where(property => property.PropertyType == typeof(int))
+            .Select(property => Convert.ToInt32(property.GetValue(null), System.Globalization.CultureInfo.InvariantCulture))
             .Order()
             .ToList();
-        var texts = reasons.GetFields(BindingFlags.Public | BindingFlags.Static)
-            .Where(field => field.IsLiteral && field.FieldType == typeof(string))
-            .Select(field => field.GetRawConstantValue() as string)
+        var texts = reasons.GetProperties(BindingFlags.Public | BindingFlags.Static)
+            .Where(property => property.PropertyType == typeof(string))
+            .Select(property => property.GetValue(null) as string)
             .Order(StringComparer.Ordinal)
             .ToList();
 
@@ -120,7 +120,7 @@ public sealed class SyncChannelGateTests
     /// No production assembly but the contract carries a close reason as a string literal: the Host and the client read
     /// the contract's constant, so a reason cannot drift between them.
     /// </summary>
-    [Fact(Skip = "red: AC4 - the close reasons are not yet declared in the contract")]
+    [Fact]
     [Trait("Requirement", "AD-19")]
     public void No_close_reason_is_a_literal_outside_the_contract()
     {
@@ -140,13 +140,13 @@ public sealed class SyncChannelGateTests
     /// The frame vocabulary is locked: <c>SyncFrameTypes</c> declares exactly the inbound and outbound frame types, so a new
     /// frame is a visible change to the contract, versioned alongside the API.
     /// </summary>
-    [Fact(Skip = "red: AC3, AC11 - Yello.Contracts.Sync.SyncFrameTypes does not exist")]
+    [Fact]
     [Trait("Requirement", "AD-19")]
     public void The_frame_vocabulary_is_exactly_the_contracts()
     {
-        var declared = ContractType("SyncFrameTypes").GetFields(BindingFlags.Public | BindingFlags.Static)
-            .Where(field => field.IsLiteral && field.FieldType == typeof(string))
-            .Select(field => field.GetRawConstantValue() as string)
+        var declared = ContractType("SyncFrameTypes").GetProperties(BindingFlags.Public | BindingFlags.Static)
+            .Where(property => property.PropertyType == typeof(string))
+            .Select(property => property.GetValue(null) as string)
             .Order(StringComparer.Ordinal)
             .ToList();
 
@@ -157,7 +157,7 @@ public sealed class SyncChannelGateTests
     /// No type in <c>Yello.Contracts.Sync</c> names an ASP.NET Core or merge implementation type: frames are plain
     /// records the client shares.
     /// </summary>
-    [Fact(Skip = "red: AC3 - the Yello.Contracts.Sync namespace does not exist")]
+    [Fact]
     [Trait("Requirement", "AD-11")]
     public void The_frame_contracts_name_no_ASP_NET_or_merge_type()
     {
@@ -180,7 +180,7 @@ public sealed class SyncChannelGateTests
     /// lease registry, and the scoped <c>MembershipChanged</c> subscriber; the Account-wide end is an Application port that
     /// the Host implements.
     /// </summary>
-    [Fact(Skip = "red: AC7, AC14 - Yello.Host.Sync and ISyncSessions do not exist")]
+    [Fact]
     [Trait("Requirement", "AD-9")]
     [Trait("Requirement", "AD-21")]
     public void The_channel_is_held_by_named_members_and_the_subscriber_is_among_them()
@@ -205,7 +205,7 @@ public sealed class SyncChannelGateTests
     /// The lease registry reads the editors-per-Task limit from the bound registry and declares no limit of its own: no
     /// integer literal 10 is loaded in any method of the sync types.
     /// </summary>
-    [Fact(Skip = "red: AC6 - the lease registry does not exist")]
+    [Fact]
     [Trait("Requirement", "AD-25")]
     [Trait("Requirement", "NFR-8")]
     public void The_editor_bound_is_read_from_the_bound_registry_and_never_restated()

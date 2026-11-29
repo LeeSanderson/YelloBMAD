@@ -15,8 +15,12 @@ namespace Yello.Tests.Shared;
 /// <b><see cref="ApiToken"/></b> is a bearer Token and nothing else: no cookie, no anti-forgery header.
 /// </para>
 /// <para>
-/// <b>Adding a member is a loud change by design.</b> Story 7.3 adds <c>/sync</c> as a third member
-/// (Q7); every case list's gap gate then demands an expectation for it on every row.
+/// <b><see cref="Sync"/></b> is the sync channel: a WebSocket the Session opens with the client's <c>Origin</c>, and
+/// frames on it. A row whose route no frame reaches says so; a row on a route a frame is equivalent to runs a real socket.
+/// </para>
+/// <para>
+/// <b>Adding a member is a loud change by design.</b> Every case list's gap gate demands an expectation for it on every
+/// row.
 /// </para>
 /// </remarks>
 public enum IsolationSurface
@@ -30,4 +34,9 @@ public enum IsolationSurface
     /// A bearer API Token, as a script sends it.
     /// </summary>
     ApiToken,
+
+    /// <summary>
+    /// The sync channel, as the browser opens it.
+    /// </summary>
+    Sync,
 }

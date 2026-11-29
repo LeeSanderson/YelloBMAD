@@ -28,6 +28,15 @@ internal static class CaseRun
         // this, rather than throwing a bare KeyNotFoundException.
         Assert.True(@case.Expectations.TryGetValue(surface, out var expectation), $"{@case.Id} has no expectation for {surface}: a gap, not a choice.");
 
+        if (expectation is NoFrameReaches)
+        {
+            // Nothing is sent: the channel has no frame for this route, and the catalogue is what says so.
+            Assert.Equal(IsolationSurface.Sync, surface);
+            NoFrameReaches.AssertNoFrameReaches(@case.Route);
+
+            return;
+        }
+
         // The cursor comes first, so the slice holds whatever the row's preparation sent too - a fresh
         // Account's registration, sign-in and Token issue carry the very secrets AC10 is about.
         var cursor = await world.Host.LogCursorAsync();
@@ -40,8 +49,17 @@ internal static class CaseRun
 
         // Every absence is anchored on a presence: the actor reads its own Space on this surface first,
         // so a refusal below cannot be a credential that never worked.
-        await AssertReadsOwnSpaceAsync(request.Actor, surface);
+        if (surface == IsolationSurface.Sync)
+        {
+            await AssertOpensOwnChannelAsync(world, request.Actor);
+        }
+        else
+        {
+            await AssertReadsOwnSpaceAsync(request.Actor, surface);
+        }
 
+        // Every socket a Sync expectation opens is closed when it returns, so the upgrade's request-finished line - written
+        // only at close - is in the slice below.
         await expectation.VerifyAsync(world, request, surface);
 
         await AssertLogSliceHoldsNoSecretAsync(world, cursor, expectation is BoundaryNotFound ? request.TargetSpaceId : null);
@@ -110,6 +128,18 @@ internal static class CaseRun
         }
 
         return expected.Length == actual.Length;
+    }
+
+    /// <summary>
+    /// The channel's presence anchor: the actor opens its own Space's channel and is welcomed at a Role.
+    /// </summary>
+    private static async Task AssertOpensOwnChannelAsync(IsolationWorld world, ProductActor actor)
+    {
+        await using var socket = await actor.ConnectSyncAsync(world.Host.Client, actor.SpaceId);
+
+        var welcome = (await socket.ReceiveUntilAsync(Yello.Contracts.Sync.SyncFrameTypes.Welcome))[^1];
+
+        Assert.False(string.IsNullOrEmpty(SyncWire.StringIn(welcome, "role")), $"{actor.DisplayName}'s own channel welcomed no Role.");
     }
 
     private static async Task AssertReadsOwnSpaceAsync(ProductActor actor, IsolationSurface surface)

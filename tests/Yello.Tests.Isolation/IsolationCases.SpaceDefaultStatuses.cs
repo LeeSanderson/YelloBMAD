@@ -48,7 +48,7 @@ internal static partial class IsolationCases
                     foreignOwner.SpaceId,
                     Body: () => SpaceStatusWire.AddBody(CaseBodyName));
             },
-            Both(new BoundaryNotFound { Then = NoStatusNamedForTheCaseInTheTargetSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NoStatusNamedForTheCaseInTheTargetSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-RENAME-SPACE-STATUS-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Patch, SpaceRoutes.Status,
@@ -64,7 +64,7 @@ internal static partial class IsolationCases
                     foreignOwner.SpaceId,
                     Body: () => SpaceStatusWire.RenameBody(CaseBodyName));
             },
-            Both(new BoundaryNotFound { Then = NoStatusNamedForTheCaseInTheTargetSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NoStatusNamedForTheCaseInTheTargetSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-PLACE-SPACE-STATUS-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Post, SpaceRoutes.StatusPlace,
@@ -80,7 +80,7 @@ internal static partial class IsolationCases
                     foreignOwner.SpaceId,
                     Body: () => SpaceStatusWire.PlaceBody(afterStatusId: null));
             },
-            Both(new BoundaryNotFound())),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         // B's real default and a Project's added Status of the caller's own Space, each in the caller's own Space path: the
         // first is a row the StatusDefinition query filter must keep out, the second one the write must refuse as not a
@@ -88,12 +88,12 @@ internal static partial class IsolationCases
         new IsolationCase(
             "ISO-RENAME-FOREIGN-STATUS-IN-OWN-SPACE", "I-4, I-5, FR-20", IsolationVector.DeepLink, HttpMethod.Patch, SpaceRoutes.Status,
             world => NotADefaultInOwnSpaceAsync(world, "Dr", HttpMethod.Patch, SpaceRoutes.StatusOf, () => SpaceStatusWire.RenameBody(CaseBodyName)),
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = NoStatusNamedForTheCaseInTheActorsSpaceAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable) { Then = NoStatusNamedForTheCaseInTheActorsSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-PLACE-FOREIGN-STATUS-IN-OWN-SPACE", "I-4, I-5, FR-20", IsolationVector.DeepLink, HttpMethod.Post, SpaceRoutes.StatusPlace,
             world => NotADefaultInOwnSpaceAsync(world, "Dp", HttpMethod.Post, SpaceRoutes.StatusPlaceOf, () => SpaceStatusWire.PlaceBody(afterStatusId: null)),
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         // An anchor is body-borne, so a foreign one is the write's own 400, identical to a random anchor's, never the
         // boundary 404 a path id gets.
@@ -113,7 +113,7 @@ internal static partial class IsolationCases
                     Body: () => SpaceStatusWire.PlaceBody(foreign),
                     AnchorBody: () => SpaceStatusWire.PlaceBody(Guid.NewGuid()));
             },
-            Both(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusPosition))),
+            Http(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusPosition), NoFrame)),
 
         new IsolationCase(
             "ISO-ADD-SPACE-STATUS-FOREIGN-ANCHOR", "I-1, I-13, FR-24", IsolationVector.DirectIdentifier, HttpMethod.Post, SpaceRoutes.Statuses,
@@ -131,27 +131,27 @@ internal static partial class IsolationCases
                     Body: () => SpaceStatusWire.AddBody(CaseBodyName, foreign),
                     AnchorBody: () => SpaceStatusWire.AddBody(CaseBodyName, Guid.NewGuid()));
             },
-            Both(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusPosition) { Then = NoStatusNamedForTheCaseInTheActorsSpaceAsync })),
+            Http(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusPosition) { Then = NoStatusNamedForTheCaseInTheActorsSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-SPACE-STATUS-ADD-VIEWER", "V-1, C-6, FR-16", IsolationVector.RecordKind, HttpMethod.Post, SpaceRoutes.Statuses,
             world => ViewerOnTheDefaultsAsync(world, "Va", HttpMethod.Post, (spaceId, _) => SpaceRoutes.StatusesOf(spaceId), () => SpaceStatusWire.AddBody(CaseBodyName)),
-            Both(new RoleRefused(ConfigureDefaultsCapabilityCode) { Then = NoStatusNamedForTheCaseInTheActorsSpaceAsync })),
+            Http(new RoleRefused(ConfigureDefaultsCapabilityCode) { Then = NoStatusNamedForTheCaseInTheActorsSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-SPACE-STATUS-RENAME-VIEWER", "V-1, C-6, FR-16", IsolationVector.RecordKind, HttpMethod.Patch, SpaceRoutes.Status,
             world => ViewerOnTheDefaultsAsync(world, "Vn", HttpMethod.Patch, SpaceRoutes.StatusOf, () => SpaceStatusWire.RenameBody(CaseBodyName)),
-            Both(new RoleRefused(ConfigureDefaultsCapabilityCode) { Then = NoStatusNamedForTheCaseInTheActorsSpaceAsync })),
+            Http(new RoleRefused(ConfigureDefaultsCapabilityCode) { Then = NoStatusNamedForTheCaseInTheActorsSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-SPACE-STATUS-PLACE-VIEWER", "V-1, C-6, FR-16", IsolationVector.RecordKind, HttpMethod.Post, SpaceRoutes.StatusPlace,
             world => ViewerOnTheDefaultsAsync(world, "Vp", HttpMethod.Post, SpaceRoutes.StatusPlaceOf, () => SpaceStatusWire.PlaceBody(afterStatusId: null)),
-            Both(new RoleRefused(ConfigureDefaultsCapabilityCode))),
+            Http(new RoleRefused(ConfigureDefaultsCapabilityCode), NoFrame)),
 
         new IsolationCase(
             "ISO-SPACE-STATUS-RENAME-CONFLICT-AGGREGATE", "I-3, FR-27, UX-DR16", IsolationVector.Aggregate, HttpMethod.Patch, SpaceRoutes.Status,
             ConflictReportBesideAForeignRenameAsync,
-            Both(new Served(HttpStatusCode.Conflict, ReportsOnlyTheCallersProjectAsync, "409 status-rename-conflict naming the caller's one Project and nothing of the other Space's same-named rename"))),
+            Http(new Served(HttpStatusCode.Conflict, ReportsOnlyTheCallersProjectAsync, "409 status-rename-conflict naming the caller's one Project and nothing of the other Space's same-named rename"), NoFrame)),
 
         TokenOnTheDefaultsElsewhere("SPACE-STATUS-ADD", HttpMethod.Post, SpaceRoutes.Statuses, HttpStatusCode.Created, (second, _) => SpaceRoutes.StatusesOf(second.SpaceId), () => SpaceStatusWire.AddBody(CaseBodyName)),
         TokenOnTheDefaultsElsewhere("SPACE-STATUS-RENAME", HttpMethod.Patch, SpaceRoutes.Status, HttpStatusCode.OK, (second, status) => SpaceRoutes.StatusOf(second.SpaceId, status), () => SpaceStatusWire.RenameBody(CaseBodyName)),

@@ -1,5 +1,6 @@
 using Yello.Host.Sessions;
 using Yello.Host.Spaces;
+using Yello.Host.Sync;
 
 namespace Yello.Host;
 
@@ -16,7 +17,8 @@ namespace Yello.Host;
 /// <para>
 /// <b>The order.</b> First, a Space-scoped request with no Session is answered <c>401</c> - the
 /// authentication boundary, ahead of anti-forgery's <c>400</c>, which would describe a malformed
-/// request rather than a missing Session (story 1.6, decision 11). Then an Account-scoped endpoint
+/// request rather than a missing Session (story 1.6, decision 11). Then the sync upgrade's own refusals - an <c>Origin</c>
+/// other than the client's, no upgrade, no subprotocol it speaks - before any Space is read. Then an Account-scoped endpoint
 /// (AD-24's two surfaces) gets the same <c>401</c> without a Session, or its
 /// <c>AccountScopedContext</c> from the Session (story 1.7). Then anti-forgery, for every
 /// state-changing request, so a forged change is refused before any Space is read. Then the
@@ -44,6 +46,7 @@ internal static class ApiRouteGroup
         routes.MapGroup(string.Empty)
             .WithMetadata(ResolvedBySpacePipeline.Instance)
             .AddEndpointFilter(ActiveSpaceResolution.RequireAccountAsync)
+            .AddEndpointFilter(SyncEndpoints.RefuseUnacceptableUpgradeAsync)
             .AddEndpointFilter(AccountScopedResolution.EstablishAsync)
             .AddEndpointFilter(AntiforgeryRequirement.ValidateStateChangingAsync)
             .AddEndpointFilter(NotAvailableFloor.HoldAsync)

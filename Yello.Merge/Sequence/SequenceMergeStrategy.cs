@@ -6,9 +6,9 @@ namespace Yello.Merge.Sequence;
 /// </summary>
 internal sealed class SequenceMergeStrategy : ITextMergeStrategy
 {
-    public ITextReplica CreateReplica(ReplicaId id) => new SequenceReplica(id);
+    public ITextReplica CreateReplica(ReplicaId id) => new SequenceReplica(Usable(id));
 
-    public Decoded<ITextReplica> LoadReplica(ReplicaId id, ReadOnlySpan<byte> state) => ReplicaState.Load(id, state);
+    public Decoded<ITextReplica> LoadReplica(ReplicaId id, ReadOnlySpan<byte> state) => ReplicaState.Load(Usable(id), state);
 
     public Decoded<TextChange> DecodeChange(ReadOnlySpan<byte> encoded)
     {
@@ -27,4 +27,8 @@ internal sealed class SequenceMergeStrategy : ITextMergeStrategy
             ? new Decoded<ReplicaVersion>(admission, new ReplicaVersion(encoded))
             : new Decoded<ReplicaVersion>(admission, null);
     }
+
+    // The empty identity names the start sentinel, so a replica under it would author changes no other replica admits.
+    private static ReplicaId Usable(ReplicaId id) =>
+        id.Value == Guid.Empty ? throw new ArgumentException("A replica's identity is never the empty one.", nameof(id)) : id;
 }

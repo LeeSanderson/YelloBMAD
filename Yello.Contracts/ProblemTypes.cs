@@ -624,4 +624,35 @@ public static class ProblemTypes
     /// Answered <c>400</c>; nothing is written. The client sends the changes in smaller batches.
     /// </summary>
     public static string DescriptionBatchTooLarge => "urn:yello:problem:description-batch-too-large";
+
+    /// <summary>
+    /// A plain request on the sync route, with no WebSocket upgrade. Answered <c>400</c>.
+    /// </summary>
+    public static string SyncUpgradeRequired => "urn:yello:problem:sync-upgrade-required";
+
+    /// <summary>
+    /// A sync upgrade whose <c>Origin</c> is absent or not the client's. Answered <c>403</c> before any Space is resolved, so
+    /// it says nothing about the Space and is not recorded as an access refusal.
+    /// </summary>
+    /// <remarks>
+    /// CORS does not apply to a WebSocket upgrade and anti-forgery is not checked on a <c>GET</c>; without this, any site
+    /// could open the channel as the signed-in person.
+    /// </remarks>
+    public static string SyncOriginRefused => "urn:yello:problem:sync-origin-refused";
+
+    /// <summary>
+    /// A sync upgrade offering no subprotocol the server speaks. Answered <c>400</c>.
+    /// </summary>
+    public static string SyncProtocolUnsupported => "urn:yello:problem:sync-protocol-unsupported";
+
+    /// <summary>
+    /// A sync frame that does not parse or names an unknown type. Carried in a <c>refused</c> frame; the connection stays.
+    /// </summary>
+    public static string InvalidSyncFrame => "urn:yello:problem:invalid-sync-frame";
+
+    /// <summary>
+    /// A <c>changes</c> or <c>leave</c> frame naming a Task the connection holds no editing lease on. Carried in a
+    /// <c>refused</c> frame; nothing is written and the connection stays.
+    /// </summary>
+    public static string SyncNotJoined => "urn:yello:problem:not-joined";
 }

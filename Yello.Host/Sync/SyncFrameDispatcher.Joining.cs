@@ -1,0 +1,82 @@
+using Yello.Application.Tasks.ViewTaskDescription;
+using Yello.Contracts;
+using Yello.Contracts.Sync;
+using Yello.Domain;
+
+namespace Yello.Host.Sync;
+
+internal sealed partial class SyncFrameDispatcher
+{
+    /// <summary>
+    /// <c>join</c> admits an editing lease under the bound and bootstraps the editor from the log; <c>leave</c> releases it.
+    /// </summary>
+    /// <param name="scopes">Opens each frame's scope.</param>
+    /// <param name="registry">The editing leases.</param>
+    /// <param name="judge">The capability and unit-of-work judgements.</param>
+    /// <param name="logger">The channel's log.</param>
+    private sealed class Joining(IServiceScopeFactory scopes, SyncLeaseRegistry registry, Judge judge, ILogger logger)
+    {
+        /// <summary>
+        /// The capability, then the editors-per-Task bound, then the description read; answers <c>joined</c> with an
+        /// identity the server allocates, and the state with no text.
+        /// </summary>
+        internal async Task JoinAsync(SyncConnection connection, Guid taskId)
+        {
+            if (!await judge.PermittedAsync(connection, SyncFrameTypes.Join, taskId).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            if (!registry.TryJoin(connection, taskId, out var bound))
+            {
+                // The bound's own refusal, shaped as the REST one is; no AccessRefusal, because nothing was refused access.
+                SpaceLog.BoundReachedFor(logger, connection.Lease.SpaceId, bound!);
+                connection.Send(new EditRefusedFrame(taskId, ProblemTypes.BoundReached, StableCode.Of(bound!.Bound), bound.Limit));
+
+                return;
+            }
+
+            var scope = scopes.CreateAsyncScope();
+
+            await using (scope.ConfigureAwait(false))
+            {
+                var unitOfWork = await Judge.BeginAsync(scope.ServiceProvider, connection).ConfigureAwait(false);
+
+                if (unitOfWork is null)
+                {
+                    Leave(connection, taskId);
+                    return;
+                }
+
+                await using (unitOfWork.ConfigureAwait(false))
+                {
+                    var read = await scope.ServiceProvider.GetRequiredService<ViewTaskDescriptionHandler>()
+                        .HandleAsync(taskId, CancellationToken.None)
+                        .ConfigureAwait(false);
+
+                    if (read is null)
+                    {
+                        Leave(connection, taskId);
+                        Judge.Refuse(connection, logger, SyncFrameTypes.Join, taskId, ProblemTypes.NotAvailable);
+
+                        return;
+                    }
+
+                    var replicaId = scope.ServiceProvider.GetRequiredService<IIdentifierGenerator>().Next();
+
+                    connection.Edits(taskId, replicaId);
+                    connection.Send(new JoinedFrame(taskId, replicaId, read.State, read.Version));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Releases the editing lease on the Task.
+        /// </summary>
+        internal void Leave(SyncConnection connection, Guid taskId)
+        {
+            registry.Leave(connection, taskId);
+            connection.StopsEditing(taskId);
+        }
+    }
+}

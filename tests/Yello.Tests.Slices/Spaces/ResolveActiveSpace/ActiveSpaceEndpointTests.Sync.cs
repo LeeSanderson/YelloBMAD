@@ -54,7 +54,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// </summary>
     /// <param name="role">The connecting Member's Role, by stable code.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC1 - the sync route, the lease registry and the welcome frame do not exist")]
+    [Theory]
     [InlineData("member")]
     [InlineData("viewer")]
     [Trait("Requirement", "AR-15")]
@@ -91,7 +91,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// Exclusive, answers without waiting.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1 - the sync route does not exist; the upgrade must commit before ExecuteAsync accepts the socket")]
+    [Fact]
     [Trait("Requirement", "AD-8")]
     [Trait("Requirement", "AD-1")]
     public async Task An_open_socket_holds_no_transaction()
@@ -128,7 +128,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// supported subprotocol is <c>400 sync-protocol-unsupported</c>. Anchored on a served upgrade of the same Member.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1, AC11 - the sync route does not exist")]
+    [Fact]
     [Trait("Requirement", "AR-15")]
     [Trait("Requirement", "AD-19")]
     public async Task A_plain_GET_and_an_unsupported_subprotocol_are_each_refused_400()
@@ -164,7 +164,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <c>404 not-available</c>, recorded <c>CrossSpace</c>, no socket.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC2 - the sync route does not exist")]
+    [Fact]
     [Trait("Requirement", "AD-3")]
     [Trait("Requirement", "AD-20")]
     public async Task The_upgrade_for_a_foreign_Space_is_the_boundary_404_recorded_CrossSpace()
@@ -201,7 +201,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// gives. Neither opens a socket.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC2 - the sync route does not exist and is not yet marked Session-only")]
+    [Fact]
     [Trait("Requirement", "AD-4")]
     [Trait("Requirement", "AD-7")]
     public async Task No_Session_and_a_bearer_Token_are_each_refused_401()
@@ -235,7 +235,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// </summary>
     /// <param name="origin">The <c>Origin</c> sent, or <c>null</c> for none.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC2 - the sync route does not exist; the Origin check must run before Space resolution")]
+    [Theory]
     [InlineData(ForeignOrigin)]
     [InlineData("https://client.yello.test.elsewhere.example")]
     [InlineData(null)]
@@ -271,7 +271,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// open (a <c>ping</c> is answered after them).
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC3 - the frame dispatcher does not exist")]
+    [Fact]
     [Trait("Requirement", "AD-8")]
     [Trait("Requirement", "AD-20")]
     [Trait("Requirement", "NFR-2")]
@@ -311,7 +311,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// </summary>
     /// <param name="shape">Which bad frame is sent.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC3 - the frame dispatcher does not exist")]
+    [Theory]
     [InlineData("not-json")]
     [InlineData("unknown-type")]
     [InlineData("over-the-cap")]
@@ -359,7 +359,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// </summary>
     /// <param name="shape">Which message is sent.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC3 - the receive loop does not exist")]
+    [Theory]
     [InlineData("binary")]
     [InlineData("over-a-mebibyte")]
     [Trait("Requirement", "AD-8")]
@@ -402,7 +402,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// from its state holds the description's text and nothing else can disagree with it.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - join and the joined frame do not exist")]
+    [Fact]
     [Trait("Requirement", "AR-17")]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "AD-13")]
@@ -451,7 +451,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// answer's shape. Without a join the same frame is <c>refused { not-joined }</c> and writes nothing.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - the changes frame and the answer frame do not exist")]
+    [Fact]
     [Trait("Requirement", "AR-17")]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "FR-31")]
@@ -480,7 +480,7 @@ public sealed partial class ActiveSpaceEndpointTests
             answer = (await socket.ReceiveUntilAsync("answer"))[^1];
         });
 
-        Assert.Equal("not-joined", SyncWire.StringIn(notJoined!.Value, "problem") ?? SyncWire.StringIn(notJoined.Value, "reason"));
+        Assert.Equal(ProblemTypes.SyncNotJoined, SyncWire.StringIn(notJoined!.Value, "problem"));
         Assert.NotNull(answer);
         Assert.Equal(["missing", "refused", "taskId", "type", "version"], answer.Value.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.Equal(0, answer.Value.GetProperty("refused").GetArrayLength());
@@ -497,7 +497,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// written in either Space.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5, AC10 - join and changes do not exist")]
+    [Fact]
     [Trait("Requirement", "AD-2")]
     [Trait("Requirement", "AD-3")]
     [Trait("Requirement", "FR-34")]
@@ -540,7 +540,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// sender receives its <c>answer</c>, not an <c>arrived</c>; a connection joined to another Task receives nothing.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - broadcast after commit does not exist")]
+    [Fact]
     [Trait("Requirement", "AR-17")]
     [Trait("Requirement", "AD-14")]
     public async Task Admitted_changes_arrive_at_the_other_editors_of_the_Task_after_they_commit()
@@ -598,7 +598,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// description still reads <c>200</c>. When one editor leaves, the next join is admitted.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - the editors-per-Task bound is not enforced by any lease registry")]
+    [Fact]
     [Trait("Requirement", "AR-30")]
     [Trait("Requirement", "NFR-8")]
     [Trait("Requirement", "AD-25")]
@@ -670,7 +670,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <c>changes</c> frame is admitted and written.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - editing leases do not exist")]
+    [Fact]
     [Trait("Requirement", "FR-27")]
     [Trait("Requirement", "AR-17")]
     [Trait("Priority", "P1")]
@@ -712,7 +712,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// </summary>
     /// <param name="change">The Membership change.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC7 - no IMembershipChangeSubscriber is registered; a Space deletion publishes nothing")]
+    [Theory]
     [InlineData("removal")]
     [InlineData("leave")]
     [InlineData("role-change")]
@@ -766,7 +766,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// </summary>
     /// <param name="end">How the Session ends.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC7 - ISyncSessions.EndAccount does not exist")]
+    [Theory]
     [InlineData("sign-out")]
     [InlineData("account-deletion")]
     [Trait("Requirement", "AR-16")]
@@ -792,8 +792,19 @@ public sealed partial class ActiveSpaceEndpointTests
 
             await world.Editor.FetchAntiforgeryTokenAsync();
 
+            if (end == "account-deletion")
+            {
+                // The Account owns its Personal Space, which refuses the deletion until it is gone; it is not this Space.
+                var refused = await AccountDeletionWire.DeleteAsync(world.Editor);
+
+                foreach (var owned in AccountDeletionWire.OwnedSpacesIn(refused.Body))
+                {
+                    Assert.Equal(HttpStatusCode.NoContent, (await DeleteSpaceOverWireAsync(world.Editor, owned.Id, key: null)).StatusCode);
+                }
+            }
+
             var answered = end == "sign-out"
-                ? await world.Editor.DeleteAsync(SessionRoutes.Current)
+                ? await world.Editor.DeleteAsync(SessionRoutes.Authenticate)
                 : await AccountDeletionWire.DeleteAsync(world.Editor);
 
             Assert.True(answered.StatusCode is HttpStatusCode.OK or HttpStatusCode.NoContent, Described(answered));
@@ -815,7 +826,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// closed <c>4408 idle</c> by cancelling its pending receive.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC11 - the heartbeat and the idle close do not exist")]
+    [Fact]
     [Trait("Requirement", "AR-15")]
     [Trait("Requirement", "AD-10")]
     [Trait("Priority", "P1")]
@@ -848,21 +859,25 @@ public sealed partial class ActiveSpaceEndpointTests
     }
 
     /// <summary>
-    /// Leases do not survive a restart and no admitted change is lost: a change is answered (so committed), the Host stops
-    /// and closes the socket <c>4503 restarting</c>, a new Host starts on the same database, and a reconnected editor's
-    /// <c>joined</c> state holds the change.
+    /// Leases do not survive a restart and no admitted change is lost: a change is answered (so committed), the Host process
+    /// is killed between that answer and the client's next frame, the socket ends with it, a new Host starts on the same
+    /// database, and a reconnected editor's <c>joined</c> state holds the change.
     /// </summary>
+    /// <remarks>
+    /// The harness stops a Host by killing its process, which sends no close; the <c>restarting</c> close a graceful stop
+    /// sends is the registry's own case (<c>SyncLeaseRegistryTests</c>).
+    /// </remarks>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - the channel does not exist; ApplicationStopping closes nothing")]
+    [Fact]
     [Trait("Requirement", "AD-8")]
     [Trait("Requirement", "AD-14")]
     [Trait("Priority", "P1")]
-    public async Task A_restart_closes_restarting_loses_no_admitted_change_and_leases_do_not_survive_it()
+    public async Task A_restart_loses_no_admitted_change_and_leases_do_not_survive_it()
     {
         var database = Available();
         var wire = Wire();
         int? code = null;
-        string? reason = null;
+        var ended = false;
         var rejoinedText = string.Empty;
         var editorAddress = RandomAddress();
         var world = default(SyncWorld);
@@ -878,11 +893,18 @@ public sealed partial class ActiveSpaceEndpointTests
             await socket.SendAsync(SyncWire.Changes(world.TaskId, [change.Encoded.ToArray()], editor.Version.Encoded.ToArray()));
             _ = await socket.ReceiveUntilAsync("answer");
 
-            var draining = socket.DrainToCloseAsync();
-
             await first.DisposeAsync();
-            _ = await draining;
-            (code, reason) = (socket.CloseCode, socket.CloseReason);
+
+            try
+            {
+                _ = await socket.DrainToCloseAsync();
+            }
+            catch (WebSocketException)
+            {
+                // The transport went with the process: no close frame, which is what a kill gives.
+            }
+
+            (code, ended) = (socket.CloseCode, true);
             await socket.DisposeAsync();
         }
 
@@ -895,8 +917,8 @@ public sealed partial class ActiveSpaceEndpointTests
             rejoinedText = (await JoinedEditorAsync(socket, world.TaskId)).Text;
         }
 
-        Assert.Equal(SyncWire.Restarting.Code, code);
-        Assert.Equal(SyncWire.Restarting.Reason, reason);
+        Assert.True(ended);
+        Assert.True(code is null || code == SyncWire.Restarting.Code, $"The old socket closed {code}, not by the process's end.");
         Assert.Equal("survives the restart", rejoinedText);
     }
 
@@ -906,7 +928,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// upgrade's request-finished line is written only at close.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC3 - the channel does not exist")]
+    [Fact]
     [Trait("Requirement", "NFR-6")]
     public async Task The_channel_logs_no_payload_text_title_or_Space_name()
     {

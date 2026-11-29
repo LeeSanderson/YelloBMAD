@@ -42,7 +42,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <c>204</c>; the socket then closes <c>4403 access-ended</c>.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - the description append takes no Memberships lock and the channel does not exist")]
+    [Fact]
     [Trait("Requirement", "NFR-2")]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "AD-8")]
@@ -104,7 +104,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// no Membership: nothing is written, no <c>answer</c> is sent, and the socket closes <c>4403 access-ended</c>.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - the description append takes no Memberships lock and the channel does not exist")]
+    [Fact]
     [Trait("Requirement", "NFR-2")]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "AD-8")]
@@ -158,7 +158,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// nothing from either attempt reaches the log.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC3, AC9 - leases and their invalidation do not exist")]
+    [Fact]
     [Trait("Requirement", "NFR-2")]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "AD-8")]
@@ -221,7 +221,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// batch is the boundary <c>404 not-available</c> and nothing is written.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - the description append takes no Memberships lock, so it does not wait and is admitted")]
+    [Fact]
     [Trait("Requirement", "NFR-2")]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "AD-9")]
@@ -265,7 +265,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// on the Memberships lock; the batch is then the recorded <c>403 insufficient-role</c> and nothing is written.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - the description append re-reads no Role under the Memberships lock")]
+    [Fact]
     [Trait("Requirement", "NFR-2")]
     [Trait("Requirement", "AD-1")]
     [Trait("Requirement", "AD-20")]

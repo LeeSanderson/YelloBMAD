@@ -45,7 +45,7 @@ public sealed class RevocationCaseTests(RevocationWorldFixture fixture) : IClass
     {
         // Vacuity guard: the five events plus the anchors, and two surfaces.
         Assert.True(RevocationCases.All.Count >= 5, $"Expected at least the five revocation events; found {RevocationCases.All.Count}.");
-        Assert.True(Enum.GetValues<IsolationSurface>().Length >= 2);
+        Assert.True(Enum.GetValues<IsolationSurface>().Length >= 3, "The two HTTP surfaces and the sync channel.");
 
         Assert.Equal([], SurfaceGaps.Find(RevocationCases.All, @case => @case.Id, @case => @case.Expectations));
     }
@@ -92,9 +92,22 @@ public sealed class RevocationCaseTests(RevocationWorldFixture fixture) : IClass
         var cursor = await world.Host.LogCursorAsync();
         var context = new RevocationContext(world, await world.NewActorAsync());
 
-        // The anchor: the same credential succeeds on the same request first.
-        var before = await context.Actor.SendAsync(surface, HttpMethod.Get, SpaceRoutes.ActiveOf(context.Actor.SpaceId));
-        Assert.True(before.StatusCode == HttpStatusCode.OK, $"{caseId} / {surface}: the credential did not work before the event: {before.StatusCode} {before.Body}");
+        if (surface == IsolationSurface.Sync)
+        {
+            // The anchor: the Session opens the channel before the event; the watch then holds two connections across it.
+            await using (var opened = await context.Actor.ConnectSyncAsync(world.Host.Client, context.Actor.SpaceId))
+            {
+                _ = await opened.ReceiveUntilAsync(Yello.Contracts.Sync.SyncFrameTypes.Welcome);
+            }
+
+            await SyncWatch.StartAsync(context);
+        }
+        else
+        {
+            // The anchor: the same credential succeeds on the same request first.
+            var before = await context.Actor.SendAsync(surface, HttpMethod.Get, SpaceRoutes.ActiveOf(context.Actor.SpaceId));
+            Assert.True(before.StatusCode == HttpStatusCode.OK, $"{caseId} / {surface}: the credential did not work before the event: {before.StatusCode} {before.Body}");
+        }
 
         await step.Event(context);
         await step.Next.VerifyAsync(context, surface);

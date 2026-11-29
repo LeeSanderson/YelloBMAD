@@ -73,6 +73,7 @@ using Yello.Host.Endpoints;
 using Yello.Host.Outbox;
 using Yello.Host.Sessions;
 using Yello.Host.Spaces;
+using Yello.Host.Sync;
 using Yello.Infrastructure;
 using Yello.Infrastructure.Email;
 using Yello.Infrastructure.Persistence;
@@ -86,9 +87,8 @@ using Yello.Merge;
 // text. Nothing outside SessionCookiePolicy sets a cookie attribute, and nothing outside
 // CrossOriginPolicy decides an allowed origin.
 //
-// There is no /sync WebSocket (Epic 7) - though the cookie below is deliberately configured in a
-// way that does not assume HTTP only, because ARCHITECTURE-SPINE.md:323-325 has that socket
-// crossing the same origin boundary with the same cookie.
+// The sync WebSocket crosses the same origin boundary with the same cookie, which is why the cookie
+// below does not assume HTTP only. CORS does not apply to its upgrade, so the upgrade checks Origin itself.
 //
 // THE SPACE BOUNDARY is the request pipeline's, from stories 1.5 and 1.6: ActiveSpaceResolution,
 // attached to the route group below, resolves the active Space from the Membership row for every
@@ -206,6 +206,9 @@ builder.Services.AddScoped<ReadMyOwnershipOfferHandler>();
 builder.Services.AddScoped<AcceptOwnershipOfferHandler>();
 builder.Services.AddScoped<DeclineOwnershipOfferHandler>();
 builder.Services.AddScoped<ActingAuthority>();
+
+// The sync channel: the lease registry, the frame dispatcher, the MembershipChanged subscriber and the Account-wide end.
+builder.Services.AddSync(builder.Configuration);
 
 // The Account-scoped context (AD-24), established by the pipeline for the two surfaces that name it.
 builder.Services.AddAccountScopedResolution();
@@ -475,6 +478,9 @@ app.Services.WarmPasswordHashing();
 // refused before any Space is read. The group stamps every endpoint it maps, and the Host refuses to
 // start with a {spaceId} route that lacks the stamp - one mapped on `app` would skip all of this.
 // ApiRouteGroup holds the order, so a test can hold it too.
+// The sync channel's upgrades, and its connections ended when the process stops.
+app.UseSync();
+
 var api = app.MapApiGroup();
 
 // POST /api/v1/accounts. 204 on both the new-address and the already-registered paths - see
@@ -691,6 +697,11 @@ api.MapRevokeOwnershipOffer();
 api.MapReadMyOwnershipOffer();
 api.MapAcceptOwnershipOffer();
 api.MapDeclineOwnershipOffer();
+
+// The sync channel. GET /api/v1/spaces/{spaceId}/sync upgrades to one WebSocket per tab, Session only, under
+// the read capability every Role holds; an Origin other than the client's is refused before the Space is resolved. Each
+// frame is checked against the connection's lease and judged on its own; MembershipChanged invalidates leases by push.
+api.MapSync();
 
 // Every other /api path - a malformed {spaceId} included - answers the same not-available body a
 // boundary refusal does, and records nothing. Mapped on `app`, outside the group: no filter has

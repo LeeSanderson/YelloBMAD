@@ -38,7 +38,7 @@ internal static partial class IsolationCases
                     foreignOwner.SpaceId,
                     Body: () => ProjectStatusWire.RemoveBody(destinationStatusId: null));
             },
-            Both(new BoundaryNotFound { Then = NoDeltaOperationInTheTargetSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NoDeltaOperationInTheTargetSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-RESTORE-PROJECT-STATUS-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Post, ProjectStatusRoutes.Restore,
@@ -53,7 +53,7 @@ internal static partial class IsolationCases
                     [new(ProjectStatusRoutes.RestoreOf(foreignOwner.SpaceId, foreign, theirStatus), ProjectStatusRoutes.RestoreOf(Guid.NewGuid(), foreign, theirStatus))],
                     foreignOwner.SpaceId);
             },
-            Both(new BoundaryNotFound { Then = NoDeltaOperationInTheTargetSpaceAsync })),
+            Http(new BoundaryNotFound { Then = NoDeltaOperationInTheTargetSpaceAsync }, NoFrame)),
 
         new IsolationCase(
             "ISO-REMOVE-PROJECT-STATUS-FOREIGN-PROJECT-IN-OWN-SPACE", "I-4, I-5", IsolationVector.DeepLink, HttpMethod.Post, ProjectStatusRoutes.Remove,
@@ -69,24 +69,24 @@ internal static partial class IsolationCases
                     TargetSpaceId: null,
                     Body: () => ProjectStatusWire.RemoveBody(destinationStatusId: null));
             },
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         new IsolationCase(
             "ISO-REMOVE-FOREIGN-STATUS-IN-OWN-PROJECT", "I-4, I-5, FR-20", IsolationVector.DeepLink, HttpMethod.Post, ProjectStatusRoutes.Remove,
             world => ForeignStatusesInOwnProjectAsync(world, "Rm", HttpMethod.Post, ProjectStatusRoutes.RemoveOf, () => ProjectStatusWire.RemoveBody(destinationStatusId: null)),
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         new IsolationCase(
             "ISO-RESTORE-FOREIGN-STATUS-IN-OWN-PROJECT", "I-4, I-5, FR-20", IsolationVector.DeepLink, HttpMethod.Post, ProjectStatusRoutes.Restore,
             world => ForeignStatusesInOwnProjectAsync(world, "Rs", HttpMethod.Post, ProjectStatusRoutes.RestoreOf, body: null),
-            Both(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         // A destination is body-borne, so a foreign one is the removal's own 400, identical to a random destination's, never
         // the boundary 404 a path id gets.
         new IsolationCase(
             "ISO-REMOVE-FOREIGN-DESTINATION-IN-OWN-PROJECT", "I-1, I-13, FR-26", IsolationVector.DirectIdentifier, HttpMethod.Post, ProjectStatusRoutes.Remove,
             async world => await ForeignDestinationAsync(await world.NewActorAsync("Rd"), (await StatusIdsAsync(world.B))[1]),
-            Both(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusDestination))),
+            Http(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusDestination), NoFrame)),
 
         new IsolationCase(
             "ISO-REMOVE-SIBLING-DESTINATION-IN-OWN-PROJECT", "I-13, FR-20, FR-26", IsolationVector.DirectIdentifier, HttpMethod.Post, ProjectStatusRoutes.Remove,
@@ -97,17 +97,17 @@ internal static partial class IsolationCases
 
                 return await ForeignDestinationAsync(actor, await AddProjectStatusThroughTheProductAsync(actor, sibling, "Sibling destination"));
             },
-            Both(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusDestination))),
+            Http(new SameAsAnchor(HttpStatusCode.BadRequest, ExpectedType: ProblemTypes.InvalidStatusDestination), NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-PROJECT-STATUS-REMOVE-VIEWER", "V-1, C-6, FR-16", IsolationVector.RecordKind, HttpMethod.Post, ProjectStatusRoutes.Remove,
             world => ViewerOnAProjectStatusAsync(world, "Vr", restore: false),
-            Both(new RoleRefused(ConfigureCapabilityCode))),
+            Http(new RoleRefused(ConfigureCapabilityCode), NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-PROJECT-STATUS-RESTORE-VIEWER", "V-1, C-6, FR-16", IsolationVector.RecordKind, HttpMethod.Post, ProjectStatusRoutes.Restore,
             world => ViewerOnAProjectStatusAsync(world, "Vb", restore: true),
-            Both(new RoleRefused(ConfigureCapabilityCode))),
+            Http(new RoleRefused(ConfigureCapabilityCode), NoFrame)),
 
         TokenOnARemovalElsewhere("PROJECT-STATUS-REMOVE", ProjectStatusRoutes.Remove, restore: false),
         TokenOnARemovalElsewhere("PROJECT-STATUS-RESTORE", ProjectStatusRoutes.Restore, restore: true),

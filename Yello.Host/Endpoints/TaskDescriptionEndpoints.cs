@@ -100,6 +100,11 @@ public static class TaskDescriptionEndpoints
 
             DescriptionAppendOutcome.InvalidVersion => TaskDescriptionBody.Invalid(),
 
+            // The author was demoted or removed while the write queued on the Memberships lock: the pipeline records and
+            // answers each exactly as the author's next request would be answered.
+            DescriptionAppendOutcome.AuthorityLost => new QualifiedRefusal(Capability.EditTaskDescriptionCollaboratively),
+            DescriptionAppendOutcome.MembershipLost => new MembershipLost(),
+
             // Not recorded: an in-Space not-found crossed no boundary. The body is the boundary's.
             _ => BoundaryProblems.NotAvailable(),
         };

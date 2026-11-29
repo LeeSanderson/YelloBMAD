@@ -1,6 +1,7 @@
-using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Yello.Client.Sync;
+using Yello.Contracts.Sync;
 using Yello.Contracts.Tasks;
 using Yello.Merge;
 
@@ -8,28 +9,31 @@ namespace Yello.Client.Components;
 
 /// <summary>
 /// One opened panel's editing session of a Task's description: a local replica of the merge, the changes not yet admitted,
-/// and the exchange with the server that sends them and takes back what the editor lacks.
+/// and the exchange over the sync channel that sends them and takes back what the editor lacks.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Changes, never text.</b> Each input becomes the replica's inserts and deletes (<see cref="TextDiff"/>), so the
-/// server only ever receives merge changes. The replica's identity is fresh for every session, never reused, so two panels
-/// never issue the same change identity.
+/// server only ever receives merge changes. An editor joins the Task over the channel and loads its replica from the state
+/// and under the identity the server allocates; it never mints one, and the join carries no text, so its text is its
+/// replica's. A Role that may not edit reads the projection over REST.
 /// </para>
 /// <para>
-/// <b>One batch at a time.</b> A batch that fails is kept, in order, for the next send; a batch the server answers has its
-/// refused changes withdrawn, latest first, and the changes this replica lacks applied.
+/// <b>One batch at a time.</b> A batch that gets no answer is kept, in order, for the next send; a batch the server answers
+/// has its refused changes withdrawn, latest first, and the changes this replica lacks applied. Other editors' admitted
+/// changes arrive and are applied the same way.
 /// </para>
 /// </remarks>
-/// <param name="http">The API client.</param>
+/// <param name="http">The API client, for a Role that reads.</param>
 /// <param name="merge">The merge port.</param>
+/// <param name="sync">The tab's sync channel.</param>
 /// <param name="spaceId">The Space the Task is in.</param>
 /// <param name="taskId">The Task.</param>
-internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy merge, Guid spaceId, Guid taskId)
+internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy merge, SyncConnection sync, Guid spaceId, Guid taskId)
 {
     private const int MostChangesPerBatch = 256;
 
-    // The server refuses a body over 256 KiB. Base64 grows the changes by a third, and the version and JSON need room.
+    // The server refuses a frame over 256 KiB. Base64 grows the changes by a third, and the version and JSON need room.
     private const int MostChangeBytesPerBatch = 160 * 1024;
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -60,14 +64,19 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     }
 
     /// <summary>
-    /// Gets the local replica, or <c>null</c> until the description has been read.
+    /// Gets the local replica, or <c>null</c> until the editing lease has been granted.
     /// </summary>
     internal ITextReplica? Replica { get; private set; }
 
     /// <summary>
-    /// Gets the projection's text as the read answered it, or <c>null</c> when it could not be read.
+    /// Gets the projection's text as the read answered it, or <c>null</c> when it was not read.
     /// </summary>
     internal string? ReadText { get; private set; }
+
+    /// <summary>
+    /// Gets the editors-per-Task limit when the editing lease was refused at that bound, or <c>null</c>.
+    /// </summary>
+    internal int? EditorsLimit { get; private set; }
 
     /// <summary>
     /// Gets a value indicating whether changes are waiting to be admitted.
@@ -80,34 +89,37 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     internal bool InFlight => _flight is { IsCompleted: false };
 
     /// <summary>
-    /// Reads the description and bootstraps the replica from its state under a fresh identity.
+    /// Joins the Task for editing and bootstraps the replica from the <c>joined</c> frame; refused at the editors bound, or
+    /// for a Role that may not edit, reads the projection instead.
     /// </summary>
+    /// <param name="edit">Whether the Role held may edit.</param>
+    /// <param name="arrived">What runs when another editor's committed changes arrive.</param>
     /// <param name="cancellationToken">The Space's token.</param>
     /// <returns>A task.</returns>
-    internal async Task LoadAsync(CancellationToken cancellationToken)
+    internal async Task LoadAsync(bool edit, Func<ArrivedFrame, Task> arrived, CancellationToken cancellationToken)
     {
-        try
+        if (edit && await sync.JoinAsync(spaceId, new JoinFrame(taskId), arrived, cancellationToken) is { } answer)
         {
-            using var response = await http.GetAsync(new Uri(TaskRoutes.DescriptionOf(spaceId, taskId), UriKind.Relative), cancellationToken);
-
-            if (!response.IsSuccessStatusCode
-                || await response.Content.ReadFromJsonAsync<TaskDescriptionResponse>(JsonOptions, cancellationToken) is not { } read)
+            if (SyncFrames.Joined(answer) is { } joined
+                && merge.LoadReplica(new ReplicaId(joined.ReplicaId), joined.State.Span) is { Admission: ChangeAdmission.Admitted, Value: { } replica })
             {
+                Replica = replica;
                 return;
             }
 
-            ReadText = read.Text;
-
-            if (merge.LoadReplica(new ReplicaId(Guid.NewGuid()), read.State.Span) is { Admission: ChangeAdmission.Admitted, Value: { } replica })
+            if (SyncFrames.BoundLimit(answer) is { } limit)
             {
-                Replica = replica;
+                EditorsLimit = limit;
             }
         }
-        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException or NotSupportedException)
-        {
-            // Unread: the region shows its heading and nothing to edit; the disconnection message is not this panel's.
-        }
+
+        await ReadAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// Releases the editing lease.
+    /// </summary>
+    internal void Leave() => sync.Leave(taskId);
 
     /// <summary>
     /// Records an edit of the field as changes to send.
@@ -119,6 +131,28 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
         if (Replica is not null)
         {
             TextDiff.Record(Replica, before, after, _pending);
+        }
+    }
+
+    /// <summary>
+    /// Applies another editor's committed changes to the replica.
+    /// </summary>
+    /// <param name="arrived">The changes, as the frame carried them.</param>
+    internal void ApplyArrived(ArrivedFrame arrived)
+    {
+        ArgumentNullException.ThrowIfNull(arrived);
+
+        foreach (var bytes in arrived.Changes)
+        {
+            Apply(bytes);
+        }
+    }
+
+    private void Apply(ReadOnlyMemory<byte> bytes)
+    {
+        if (Replica is { } replica && merge.DecodeChange(bytes.Span) is { Admission: ChangeAdmission.Admitted, Value: { } change })
+        {
+            replica.Apply(change);
         }
     }
 
@@ -160,17 +194,36 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
         }
     }
 
+    private async Task ReadAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await http.GetAsync(new Uri(TaskRoutes.DescriptionOf(spaceId, taskId), UriKind.Relative), cancellationToken);
+
+            if (response.IsSuccessStatusCode
+                && await response.Content.ReadFromJsonAsync<TaskDescriptionResponse>(JsonOptions, cancellationToken) is { } read)
+            {
+                ReadText = read.Text;
+            }
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException or NotSupportedException)
+        {
+            // Unread: the region shows its heading and nothing more; the disconnection message is not this panel's.
+        }
+    }
+
     private async Task<Sent> SendBatchAsync(ITextReplica replica, CancellationToken cancellationToken)
     {
         var batch = NextBatch();
-        var answer = await PostAsync(batch, replica.Version, cancellationToken);
+        var answer = await sync.SendChangesAsync(new ChangesFrame(taskId, [.. batch.Select(change => change.Encoded)], replica.Version.Encoded), cancellationToken);
 
-        if (answer is null)
+        if (answer is not { } frame)
         {
             return Sent.Failed;
         }
 
-        Settle(replica, batch, answer);
+        // A refused frame is the server's final word on the whole batch (not a batch, the Role lowered, the Task gone).
+        Settle(replica, batch, SyncFrames.Answered(frame) ?? new AnswerFrame(taskId, [.. Enumerable.Range(0, batch.Count)], ReadOnlyMemory<byte>.Empty, []));
 
         return Sent.Settled;
     }
@@ -197,50 +250,15 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
         return batch;
     }
 
-    /// <summary>
-    /// The server's answer, or <c>null</c> for no answer.
-    /// </summary>
-    /// <remarks>
-    /// Only <c>400</c>, <c>403</c> and <c>404</c> are the server's final word on the batch (not a batch, the Role lowered,
-    /// the Task gone), read as every change refused. Any other answer, such as an ended session, throttling or a proxy's
-    /// error, may take the batch later, so it is kept.
-    /// </remarks>
-    private async Task<TaskDescriptionChangesResponse?> PostAsync(List<TextChange> batch, ReplicaVersion version, CancellationToken cancellationToken)
-    {
-        var request = new TaskDescriptionChangesRequest([.. batch.Select(change => change.Encoded)], version.Encoded);
-
-        try
-        {
-            using var response = await http.PostAsJsonAsync(new Uri(TaskRoutes.DescriptionChangesOf(spaceId, taskId), UriKind.Relative), request, JsonOptions, cancellationToken);
-
-            if (response.IsSuccessStatusCode)
-            {
-                return await response.Content.ReadFromJsonAsync<TaskDescriptionChangesResponse>(JsonOptions, cancellationToken);
-            }
-
-            return response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound
-                ? new TaskDescriptionChangesResponse([.. Enumerable.Range(0, batch.Count)], ReadOnlyMemory<byte>.Empty, [])
-                : null;
-        }
-        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException or NotSupportedException)
-        {
-            return null;
-        }
-    }
-
-    private void Settle(ITextReplica replica, List<TextChange> batch, TaskDescriptionChangesResponse answer)
+    private void Settle(ITextReplica replica, List<TextChange> batch, AnswerFrame answer)
     {
         var refused = answer.Refused.Where(position => position >= 0 && position < batch.Count).Select(position => batch[position]).ToHashSet();
 
         _pending.RemoveRange(0, batch.Count);
         Withdraw(replica, batch, refused);
-
         foreach (var bytes in answer.Missing)
         {
-            if (merge.DecodeChange(bytes.Span) is { Admission: ChangeAdmission.Admitted, Value: { } change })
-            {
-                replica.Apply(change);
-            }
+            Apply(bytes);
         }
     }
 

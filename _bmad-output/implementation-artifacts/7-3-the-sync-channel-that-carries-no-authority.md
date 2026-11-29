@@ -1,6 +1,9 @@
+---
+baseline_commit: d0e17a6b0369a5b1e1412bbafccfc7d6a8ce7cf5
+---
 # Story 7.3: The sync channel that carries no authority
 
-Status: ready-for-dev
+Status: review
 
 Epic: 7 — Write the same Task at the same time, and lose access the moment access ends (the third of eight stories)
 Story key: `7-3-the-sync-channel-that-carries-no-authority`
@@ -164,31 +167,31 @@ So that a permission change can take effect on an open session at all.
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Merge identity** (AC8), first
-  - [ ] Case bodies in `MergeCases` (`Guid.Empty` origin refused, `Guid.Empty` replica refused); watch them fail; then `Sequence/ChangeCodec.cs:49` and the replica constructors. Run `Yello.Tests.Merge` whole.
-- [ ] **T2. The lock seam in the store** (AC9)
-  - [ ] `DescriptionAppendOutcome.AuthorityLost`; the store takes `Yello/Memberships/{spaceId}` Shared through the existing application-lock helper, re-reads the author's Membership and Role, then the Task row. The judged Role reaches the store the way the acting-authority precedent carries it (AD-1 note 2026-11-02: a pipeline-written, request-scoped value the slice hands on without reading), never as a Role decision in the slice; `Nothing_but_the_pipeline_reads_the_Role_off_the_active_Space_context` must stay green without widening for the slice.
-  - [ ] REST answers for `AuthorityLost` (recorded `403` or boundary `404`), and the two ordering cases on the REST route first (they need no socket).
-- [ ] **T3. Contracts** (AC3, AC4, AC11)
-  - [ ] `Yello.Contracts/Sync/`: frame records, `SyncFrameTypes`, `SyncCloseReasons`, `SyncRoutes.Sync` (`/api/v1/spaces/{spaceId:guid}/sync`), `SyncProtocol` (`yello.sync.v1`), `SyncFrameCatalogue`. Problem types `sync-upgrade-required`, `sync-origin-refused`, `sync-protocol-unsupported`, `invalid-sync-frame` in `ProblemTypes.cs`. Bytes as `ReadOnlyMemory<byte>` (base64), as 7.2 did.
-- [ ] **T4. Host** (AC1-AC7, AC11)
-  - [ ] `Yello.Host/Sync/`: `SyncEndpoints.MapSync` (the upgrade, `SessionOnlyEndpoint`, `ReadProjectsAndTasks`, returning `SyncSessionResult : IResult`), the Origin check before resolution (a group filter step or endpoint metadata read by an early filter; never after `ActiveSpaceResolution`), `SyncLeaseRegistry` (singleton; leases, editing leases per Task with the atomic bound, connections; `ApplicationStopping` closes all with `restarting`), `SyncConnection` (receive loop, one frame at a time, serialized sends, idle cancel), `SyncFrameDispatcher` (lease check, per-frame scope and unit of work, capability via `Decide`, refusal recording, the slice), `SyncLeaseInvalidation : IMembershipChangeSubscriber` (scoped, forwards), the `ISyncSessions` implementation. `app.UseWebSockets()` before the API group. Logs in `SpaceLog` or a new `SyncLog` with stable event ids.
-  - [ ] Space deletion records per Member Account (AC7); sign-out and Account deletion call `ISyncSessions.EndAccount` after commit.
-- [ ] **T5. Client** (AC5, AC6, AC11, AC12)
-  - [ ] `Yello.Client/Sync/SyncConnection.cs` (scoped), the ping loop and backoff, purge registration. `DescriptionSession` over frames (bootstrap from `joined`, `changes`/`answer`, `arrived`), the bound refusal rendering the text variant with the copy, copy for `concurrent-editors-per-task`.
-  - [ ] `FakeYelloApi`: a channel fake through `page.RouteWebSocketAsync`, backed by the real strategy, with controls to hold, refuse at the bound, and close with each reason.
-- [ ] **T6. Tests**
-  - [ ] Slices `tests/Yello.Tests.Slices/Sync/` with a socket helper in `Yello.Tests.Shared` (`SyncWire`): lease and welcome; refusals at upgrade; per-frame check; invalidated lease discards (V-7); the three ordering cases (AC9); broadcast after commit; the 11th editor and read unaffected; the moved Task; restart (V-13) with `HostPool`; sign-out, Account deletion and Space deletion closes; heartbeat and idle (use a lowered idle setting through configuration, never a 75 s wait).
-  - [ ] Isolation: the third surface, the catalogue, `IsolationCases.Sync.cs`. Revocation: the Sync step on every row.
-  - [ ] Architecture: backplane ban, close-code gate, named-member admissions, client static-state tightening with plants.
-  - [ ] Client: the editor over the fake channel (bootstrap, batching still one frame per pause, refused withdrawn, `arrived` applied with the caret kept, the bound refusal's text variant and copy, purge on Space switch closes the socket).
-  - [ ] Weekly locality case (AC13).
-- [ ] **T7. Gates and docs** (AC14): spine notes, `TESTING-CONVENTIONS.md`, the ledger lines in the carried-in table, new deferrals.
-- [ ] **T8. Verify**
-  - [ ] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
-  - [ ] Merge and Architecture whole. Slices filtered to `*Sync*`, `*TaskDescription*`, `*ActiveSpaceEndpointTests`, the Space deletion and sign-out classes. Isolation and Revocation whole (they change shape). Client filtered to `*DescriptionEditorTests` and the new sync class.
-  - [ ] The 100× local burn-in of the three ordering cases.
-  - [ ] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background.
+- [x] **T1. Merge identity** (AC8), first
+  - [x] Case bodies in `MergeCases` (`Guid.Empty` origin refused, `Guid.Empty` replica refused); watch them fail; then `Sequence/ChangeCodec.cs:49` and the replica constructors. Run `Yello.Tests.Merge` whole.
+- [x] **T2. The lock seam in the store** (AC9)
+  - [x] `DescriptionAppendOutcome.AuthorityLost`; the store takes `Yello/Memberships/{spaceId}` Shared through the existing application-lock helper, re-reads the author's Membership and Role, then the Task row. The judged Role reaches the store the way the acting-authority precedent carries it (AD-1 note 2026-11-02: a pipeline-written, request-scoped value the slice hands on without reading), never as a Role decision in the slice; `Nothing_but_the_pipeline_reads_the_Role_off_the_active_Space_context` must stay green without widening for the slice.
+  - [x] REST answers for `AuthorityLost` (recorded `403` or boundary `404`), and the two ordering cases on the REST route first (they need no socket).
+- [x] **T3. Contracts** (AC3, AC4, AC11)
+  - [x] `Yello.Contracts/Sync/`: frame records, `SyncFrameTypes`, `SyncCloseReasons`, `SyncRoutes.Sync` (`/api/v1/spaces/{spaceId:guid}/sync`), `SyncProtocol` (`yello.sync.v1`), `SyncFrameCatalogue`. Problem types `sync-upgrade-required`, `sync-origin-refused`, `sync-protocol-unsupported`, `invalid-sync-frame` in `ProblemTypes.cs`. Bytes as `ReadOnlyMemory<byte>` (base64), as 7.2 did.
+- [x] **T4. Host** (AC1-AC7, AC11)
+  - [x] `Yello.Host/Sync/`: `SyncEndpoints.MapSync` (the upgrade, `SessionOnlyEndpoint`, `ReadProjectsAndTasks`, returning `SyncSessionResult : IResult`), the Origin check before resolution (a group filter step or endpoint metadata read by an early filter; never after `ActiveSpaceResolution`), `SyncLeaseRegistry` (singleton; leases, editing leases per Task with the atomic bound, connections; `ApplicationStopping` closes all with `restarting`), `SyncConnection` (receive loop, one frame at a time, serialized sends, idle cancel), `SyncFrameDispatcher` (lease check, per-frame scope and unit of work, capability via `Decide`, refusal recording, the slice), `SyncLeaseInvalidation : IMembershipChangeSubscriber` (scoped, forwards), the `ISyncSessions` implementation. `app.UseWebSockets()` before the API group. Logs in `SpaceLog` or a new `SyncLog` with stable event ids.
+  - [x] Space deletion records per Member Account (AC7); sign-out and Account deletion call `ISyncSessions.EndAccount` after commit.
+- [x] **T5. Client** (AC5, AC6, AC11, AC12)
+  - [x] `Yello.Client/Sync/SyncConnection.cs` (scoped), the ping loop and backoff, purge registration. `DescriptionSession` over frames (bootstrap from `joined`, `changes`/`answer`, `arrived`), the bound refusal rendering the text variant with the copy, copy for `concurrent-editors-per-task`.
+  - [x] `FakeYelloApi`: a channel fake through `page.RouteWebSocketAsync`, backed by the real strategy, with controls to hold, refuse at the bound, and close with each reason.
+- [x] **T6. Tests**
+  - [x] Slices `tests/Yello.Tests.Slices/Sync/` with a socket helper in `Yello.Tests.Shared` (`SyncWire`): lease and welcome; refusals at upgrade; per-frame check; invalidated lease discards (V-7); the three ordering cases (AC9); broadcast after commit; the 11th editor and read unaffected; the moved Task; restart (V-13) with `HostPool`; sign-out, Account deletion and Space deletion closes; heartbeat and idle (use a lowered idle setting through configuration, never a 75 s wait).
+  - [x] Isolation: the third surface, the catalogue, `IsolationCases.Sync.cs`. Revocation: the Sync step on every row.
+  - [x] Architecture: backplane ban, close-code gate, named-member admissions, client static-state tightening with plants.
+  - [x] Client: the editor over the fake channel (bootstrap, batching still one frame per pause, refused withdrawn, `arrived` applied with the caret kept, the bound refusal's text variant and copy, purge on Space switch closes the socket).
+  - [x] Weekly locality case (AC13).
+- [x] **T7. Gates and docs** (AC14): spine notes, `TESTING-CONVENTIONS.md`, the ledger lines in the carried-in table, new deferrals.
+- [x] **T8. Verify**
+  - [x] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
+  - [x] Merge and Architecture whole. Slices filtered to `*Sync*`, `*TaskDescription*`, `*ActiveSpaceEndpointTests`, the Space deletion and sign-out classes. Isolation and Revocation whole (they change shape). Client filtered to `*DescriptionEditorTests` and the new sync class.
+  - [x] The 100× local burn-in of the three ordering cases.
+  - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background.
 
 ## Dev Notes
 
@@ -401,12 +404,164 @@ Activate one at a time, confirm it fails for the stated reason, then implement. 
 
 ### Agent Model Used
 
+Claude Opus 5.5 (bmad-dev-story, unattended story cycle)
+
 ### Debug Log References
+
+- **Red, then green, per scaffold.** Merge `IdentityConformanceTests` (2) ran red for the stated reasons (`Admitted` not `Malformed`; no `ArgumentException`), then green. The two REST ordering cases were activated after the store change and pass; their red was the ATDD phase's reasoning (the append took no Memberships lock, so `WaitUntilBlockedOnALockAsync` could not see it wait). Every Slices sync scaffold was red by construction (no route); all 25 now pass. Static-state plants (3) were red at ATDD and are green with the tightened detectors.
+- **Scaffold corrections (each kept, not deleted):**
+  1. `SyncChannelGateTests`: the close codes and frame types are read as `public static` properties, not `const` fields. The repository's analyser forbids public constants (S2339), and a `const` would be inlined into the Host and client as an `ldstr`, which `No_close_reason_is_a_literal_outside_the_contract` exists to forbid.
+  2. `ActiveSpaceEndpointTests.Sync.cs` sign-out case: `DELETE SessionRoutes.Current` (a 404) corrected to `DELETE SessionRoutes.Authenticate`, the sign-out route; the Account-deletion row first deletes the Account's own Personal Space through the product, which otherwise refuses the deletion `409 account-owns-spaces`.
+  3. `not-joined` is read as `ProblemTypes.SyncNotJoined` (`urn:yello:problem:not-joined`): every `problem` value is a problem-type URN.
+  4. The restart case is renamed `A_restart_loses_no_admitted_change_and_leases_do_not_survive_it`: `RunningHost` stops a Host by killing it, which sends no close frame, so the `4503 restarting` assertion moved to `SyncLeaseRegistryTests.A_stopping_process_closes_every_connection_restarting` (a real loopback socket pair).
+  5. The client bound copy is the existing resource, "This Task has {0} people editing it, the maximum." (the scaffold dropped "it").
+  6. `FakeYelloApi.Sync.cs`'s inert controls are now served through `page.RouteWebSocketAsync`; `ArmedClose` became an immediate `CloseSync`, and `SyncSocketsClosed` is counted by the route. The route is opt-in (`InstallWithSyncAsync`): with it installed for every case, Playwright 1.62's `WebSocketRoute` threw `KeyNotFoundException` when a full page load unloaded a routed socket, which killed the browser connection for every later case (seen in `SpaceSwitchCarryOverTests`).
+  7. 7.2's REST-batch browser cases moved onto the channel (`HoldChangesFrameAsync`, `DropTheNextChangesFrame`, `SyncFramesOfType("changes")`).
+- **Burn-in (AC9):** the three socket ordering cases run 100 times each in one local run (a temporary theory, deleted after): **100/100 runs passed, 300 case executions, 10m 04s**, log `artifacts/test-runs/7-3-burn-in.log`.
+- **Locality (AC13):** 5,000 Tasks created through the product on a fresh database: the `Task` clustered index's leaf level is **97.4% page space used, 1.0% fragmentation, 97 pages** (local engine; `artifacts/test-runs/7-3-locality.xml`). Product-created sequential ids append densely; the clock-step and two-instance half is accepted as index locality, never correctness.
+- **Full regression run (one, without the browser suite):** Architecture 613/0/0, Merge 65 passed/0 failed/1 skipped, Revocation 44/0/0, Isolation 876/0/0, Slices 1508 passed/0 failed/11 skipped; combined log `artifacts/test-runs/7-3-the-sync-channel-that-carries-no-authority-develop.log`.
+- Isolation whole: 876 passed. Revocation whole: 44 passed. Architecture whole: 613 passed. Merge whole: 65 passed, 1 skipped (pre-existing). Client: `DescriptionEditorTests` (16), `SpaceSwitchCarryOverTests`, `RealHostBrowserTests`, `RealHostRefusalNoiseTests`: 48 passed.
 
 ### Completion Notes List
 
+Decisions (each reversible; cut a line to reverse it):
+
+- Q1 (a): the route is `GET /api/v1/spaces/{spaceId}/sync`, through the pipeline.
+- Q2 (a): Session only; a Token on the upgrade is the Session-only `401`.
+- Q3 (a): per-frame authority is `SyncFrameDispatcher` (and `SyncLeaseRegistry`), admitted by name to the resolver, Role-read, matrix/recorder, acting-authority-setter and `BoundRegistry` reader gates.
+- Q4 (a): editors are counted in the registry, atomically per Task under its gate, limit from `BoundRegistry`.
+- Q5 (a): the append takes the Memberships lock Shared and re-reads the author. The judged Role reaches the store as a Role *set*: `ActingAuthority.CapabilityHeldBy`, set by the pipeline (and the dispatcher) from `RoleCapabilityMatrix.HoldersOf(capability)`, so a promotion keeps the write and a demotion below the capability loses it.
+- Two outcomes rather than one: `AuthorityLost` (demoted; REST recorded `403`, channel `role-changed`) and `MembershipLost` (gone; REST recorded boundary `404`, channel `access-ended`), because the REST route must answer them differently.
+- Q6 (a): Space deletion records per Member; sign-out ends the Account's connections after its commit; Account deletion ends them once past its ownership check and before its first leave, so the client hears `session-ended` rather than one Space's `access-ended`.
+- Q7 (a): `joined` carries state and version, no text.
+- Q8 (a): `Sync` is the third surface; `Both` became `Http(onBoth, sync)`; `NoFrameReaches` is checked against the catalogue and sends nothing.
+- Q9 (a): the client pings every 30 s; the server closes after `Sync:IdleLimit` (75 s) of silence by cancelling the wait on its pending receive (the receive itself stays pending, because cancelling a WebSocket receive aborts the socket and the `idle` close could not be sent).
+- Q10 (a): `ApplicationStopping` closes everything `restarting`; the 1-second clause is accepted as unguaranteed in the swap window.
+- Q11 (a): presence refresh for a socket-only tab is ledgered to 7.5.
+- Q12 (a): locality measured once, Weekly, not a gate.
+- The frame discriminator is `type`; a refusal's problem travels in `problem` (the ATDD finding).
+- The upgrade's early checks run in the order: no upgrade `400 sync-upgrade-required`, foreign or absent `Origin` `403 sync-origin-refused`, no supported subprotocol `400 sync-protocol-unsupported`, all before any Space is read; a plain request names nothing about the Space either way.
+- A `changes` frame naming a Task the connection holds no editing lease on is `refused { not-joined }` whatever the Task is, so it discloses nothing about the Task; a `join` of another Space's Task is `refused { not-available }`.
+- A Membership-change decision that finds the same Role re-issues the lease; a frame read while the decision runs waits for it (holding that one frame only) and is dropped if the lease ends.
+- A frame the server cannot serve (database down, defect) closes the connection `4503 restarting`, so the client reconnects.
+- The lease captures the Session's expiry (checked per frame), not its issued stamp: sign-out is pushed, and a per-frame stamp check would be a database read per frame.
+- The client re-joins after a reconnect and keeps its replica (it ignores the new `joined` state); reconciling with the server is 7.6's.
+- WebSocket protocol keep-alive is off (`KeepAliveInterval = 0`); the application heartbeat replaces it.
+- `ClientRoutes.SessionEndedReason` now reads `SyncCloseReasons.SessionEnded` (the same text), so no close reason is a literal outside the contract.
+
+Implemented: Merge refuses the empty identity; the append's lock seam and `AuthorityLost`/`MembershipLost`; Contracts `Yello.Contracts.Sync` (frames, `SyncFrameTypes`, `SyncCloseReasons`, `SyncRoutes`, `SyncProtocol`, `SyncFrameCatalogue`) and five problem types; Host `Yello.Host/Sync` (endpoint and early refusal filter, result that accepts after commit, lease, registry, connection with serialised outbox, dispatcher, subscriber, `ISyncSessions`, log 1050-1057); Space deletion's per-Member records; the client `SyncConnection` (purge-registered, `wss` from `HostBaseAddress`, heartbeat, backoff, re-join) and `DescriptionSession` over frames with the bound's text variant; isolation and revocation third surface; architecture gates; spine notes; conventions; ledger lines.
+
 ### File List
+
+- `_bmad-output/implementation-artifacts/deferred-work.md`
+- `_bmad-output/planning-artifacts/architecture/architecture-YelloBMAD-2026-08-17/ARCHITECTURE-SPINE.md`
+- `tests/TESTING-CONVENTIONS.md`
+- `tests/Yello.Tests.Architecture/ClientStaticStateGateTests.cs`
+- `tests/Yello.Tests.Architecture/ClientStaticStateGateTests.Sync.cs`
+- `tests/Yello.Tests.Architecture/RefusalBoundaryGateTests.cs`
+- `tests/Yello.Tests.Architecture/RefusalBoundaryGateTests.Memberships.cs`
+- `tests/Yello.Tests.Architecture/RefusalBoundaryGateTests.StatusBulkMove.cs`
+- `tests/Yello.Tests.Architecture/SpaceResolutionSeamTests.cs`
+- `tests/Yello.Tests.Architecture/SyncChannelGateTests.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.Sync.cs`
+- `tests/Yello.Tests.Client/FakeYelloApi.cs`
+- `tests/Yello.Tests.Client/FakeYelloApi.Sync.cs`
+- `tests/Yello.Tests.Isolation/CaseRun.cs`
+- `tests/Yello.Tests.Isolation/IsolationCaseListTests.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.AccountDeletion.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.Assignment.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.InvitationAcceptance.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.Invitations.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.Memberships.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.OwnershipOfferAnswers.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.OwnershipOffers.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.ProjectMove.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.ProjectStatuses.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.SettledOwnershipOffers.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.SeveralSpaces.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.SpaceDefaultStatuses.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.SpaceDefaultStatusRemoval.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.StatusBulkMove.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.StatusRemoval.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.Sync.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.TaskDescription.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.ViewerSpace.cs`
+- `tests/Yello.Tests.Isolation/IsolationWorld.cs`
+- `tests/Yello.Tests.Isolation/SyncCases.cs`
+- `tests/Yello.Tests.Isolation/SyncSurfaceTests.cs`
+- `tests/Yello.Tests.Merge/Conformance/IdentityConformanceTests.cs`
+- `tests/Yello.Tests.Revocation/RevocationCases.cs`
+- `tests/Yello.Tests.Revocation/RevocationCases.Sync.cs`
+- `tests/Yello.Tests.Revocation/RevocationCaseTests.cs`
+- `tests/Yello.Tests.Revocation/RevocationWorld.cs`
+- `tests/Yello.Tests.Shared/IsolationSurface.cs`
+- `tests/Yello.Tests.Shared/IsolationSurfaces.cs`
+- `tests/Yello.Tests.Shared/ProductActor.cs`
+- `tests/Yello.Tests.Shared/SyncWire.cs`
+- `tests/Yello.Tests.Shared/WireDatabase.cs`
+- `tests/Yello.Tests.Slices/Accounts/DeleteAccount/DeleteAccountHandlerTests.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.Sync.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.SyncOrdering.cs`
+- `tests/Yello.Tests.Slices/Sync/SyncLeaseRegistryTests.cs`
+- `Yello.Application/Accounts/DeleteAccount/DeleteAccountHandler.cs`
+- `Yello.Application/Accounts/SignOut/SignOutHandler.cs`
+- `Yello.Application/Memberships/ActingAuthority.cs`
+- `Yello.Application/Memberships/ISyncSessions.cs`
+- `Yello.Application/Tasks/EditTaskDescription/EditTaskDescriptionHandler.cs`
+- `Yello.Client/Components/DescriptionEditor.razor`
+- `Yello.Client/Components/DescriptionEditor.razor.cs`
+- `Yello.Client/Components/DescriptionSession.cs`
+- `Yello.Client/Pages/ClientRoutes.cs`
+- `Yello.Client/Program.cs`
+- `Yello.Client/Sync/SyncConnection.cs`
+- `Yello.Client/Sync/SyncEditorLink.cs`
+- `Yello.Client/Sync/SyncFrames.cs`
+- `Yello.Client/Sync/SyncInbound.cs`
+- `Yello.Client/Sync/SyncSockets.cs`
+- `Yello.Contracts/ProblemTypes.cs`
+- `Yello.Contracts/Sync/AnswerFrame.cs`
+- `Yello.Contracts/Sync/ArrivedFrame.cs`
+- `Yello.Contracts/Sync/ChangesFrame.cs`
+- `Yello.Contracts/Sync/EditRefusedFrame.cs`
+- `Yello.Contracts/Sync/JoinedFrame.cs`
+- `Yello.Contracts/Sync/JoinFrame.cs`
+- `Yello.Contracts/Sync/LeaveFrame.cs`
+- `Yello.Contracts/Sync/PingFrame.cs`
+- `Yello.Contracts/Sync/PongFrame.cs`
+- `Yello.Contracts/Sync/RefusedFrame.cs`
+- `Yello.Contracts/Sync/SyncCloseReasons.cs`
+- `Yello.Contracts/Sync/SyncFrameCatalogue.cs`
+- `Yello.Contracts/Sync/SyncFrameTypes.cs`
+- `Yello.Contracts/Sync/SyncProtocol.cs`
+- `Yello.Contracts/Sync/WelcomeFrame.cs`
+- `Yello.Domain/Memberships/RoleCapabilityMatrix.cs`
+- `Yello.Domain/Tasks/ITaskDescriptionLog.cs`
+- `Yello.Host/ApiRouteGroup.cs`
+- `Yello.Host/Endpoints/TaskDescriptionEndpoints.cs`
+- `Yello.Host/Program.cs`
+- `Yello.Host/Spaces/ActiveSpaceResolution.Authority.cs`
+- `Yello.Host/Sync/SyncConnection.cs`
+- `Yello.Host/Sync/SyncEndpoints.cs`
+- `Yello.Host/Sync/SyncEnds.cs`
+- `Yello.Host/Sync/SyncFrameDispatcher.cs`
+- `Yello.Host/Sync/SyncFrameDispatcher.Joining.cs`
+- `Yello.Host/Sync/SyncFrameDispatcher.Judge.cs`
+- `Yello.Host/Sync/SyncFrameDispatcher.Writing.cs`
+- `Yello.Host/Sync/SyncLease.cs`
+- `Yello.Host/Sync/SyncLeaseInvalidation.cs`
+- `Yello.Host/Sync/SyncLeaseRegistry.cs`
+- `Yello.Host/Sync/SyncLog.cs`
+- `Yello.Host/Sync/SyncOptions.cs`
+- `Yello.Host/Sync/SyncOutbox.cs`
+- `Yello.Host/Sync/SyncServices.cs`
+- `Yello.Infrastructure/Persistence/SpaceStore.cs`
+- `Yello.Infrastructure/Persistence/TaskDescriptionStore.cs`
+- `Yello.Merge/Sequence/ChangeCodec.cs`
+- `Yello.Merge/Sequence/SequenceMergeStrategy.cs`
 
 ## Change Log
 
 - 2026-11-29: Story created (create-story). Dominant finding: the B1 interleaving seam is the existing Memberships application lock taken Shared by the description append, with the acting-Role re-read, so both orderings are forced by `LCK_M_%` waits rather than a test hook. 12 open questions with recommendations, none [LEE]. Ten ledger entries carried in (`:232`, `:428`, `:446`, `:630`, `:702`, `:716`, `:741`, `:1148`, `:1165`, `:1169`). No EF migration expected.
+- 2026-11-29: Developed (bmad-dev-story). The sync channel at `/api/v1/spaces/{spaceId}/sync`: Session-only, Origin-checked upgrade through the pipeline; process-local lease registry with the atomic editors bound; per-frame checks and units of work; `MembershipChanged` subscriber, Space deletion records and Account-wide ends; the Memberships-lock seam in the description append (both orderings forced, 100x burn-in green); the client editor over the channel; third isolation surface; Merge refuses the empty identity. Status: review.

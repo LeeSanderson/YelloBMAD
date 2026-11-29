@@ -6,8 +6,8 @@ namespace Yello.Tests.Client;
 
 /// <summary>
 /// The description region of the Task detail panel in a real browser: an editor on the page ground under its own heading,
-/// with no save, merge, lock or saving text; local edits render at once and go to the server in batches, never one request
-/// per keystroke; refused changes are withdrawn; a failed batch is kept for the next; <c>Esc</c> leaves the editor, then
+/// with no save, merge, lock or saving text; local edits render at once and go to the server in batches over the sync
+/// channel, never one frame per keystroke; refused changes are withdrawn; a failed batch is kept for the next; <c>Esc</c> leaves the editor, then
 /// closes the panel. A Viewer gets the same region and heading with the text rendered and no editor in the DOM.
 /// </summary>
 /// <remarks>
@@ -35,6 +35,7 @@ public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
     private const string Editor = "textarea.description-editor";
     private const string HeadingText = "Description";
     private const string EmptyCopy = "No description.";
+    private const string ChangesFrame = "changes";
 
     private static readonly string[] Banned = ["Save", "Saving", "Saved", "Merge", "Conflict", "Locked"];
 
@@ -96,7 +97,7 @@ public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
         {
             await OpenPanelAsync(api, page, taskId);
 
-            var held = api.HoldDescriptionBatchAsync();
+            var held = api.HoldChangesFrameAsync();
             var editor = page.Locator($"{Dialog} {Editor}");
 
             await editor.PressSequentiallyAsync("typed locally");
@@ -105,7 +106,7 @@ public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
             Assert.Equal("typed locally", await editor.InputValueAsync());
             await AssertNothingSavesAsync(page);
 
-            api.ReleaseDescriptionBatch();
+            api.ReleaseChangesFrame();
             await WaitUntilAsync(() => api.Descriptions.TryGetValue(taskId, out var text) && text == "typed locally", "The batch was never applied.");
 
             await AssertNothingSavesAsync(page);
@@ -130,21 +131,21 @@ public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
         {
             await OpenPanelAsync(api, page, taskId);
 
-            var held = api.HoldDescriptionBatchAsync();
+            var held = api.HoldChangesFrameAsync();
             var editor = page.Locator($"{Dialog} {Editor}");
 
             await editor.PressSequentiallyAsync("abcdefghijklmnopqrst");
             await held.WaitAsync(TimeSpan.FromMilliseconds(Timeout), TestContext.Current.CancellationToken);
             await editor.PressSequentiallyAsync("uvwxy");
 
-            Assert.Single(api.DescriptionBatches);
+            Assert.Single(api.SyncFramesOfType(ChangesFrame));
 
-            api.ReleaseDescriptionBatch();
+            api.ReleaseChangesFrame();
             await WaitUntilAsync(() => api.Descriptions.TryGetValue(taskId, out var text) && text == "abcdefghijklmnopqrstuvwxy", "The keystrokes never all arrived.");
 
-            var changes = api.DescriptionBatches.SelectMany(FakeYelloApi.ChangesIn).ToList();
+            var changes = api.SyncFramesOfType(ChangesFrame).SelectMany(FakeYelloApi.ChangesInFrame).ToList();
 
-            Assert.InRange(api.DescriptionBatches.Count, 1, 3);
+            Assert.InRange(api.SyncFramesOfType(ChangesFrame).Count, 1, 3);
             Assert.Equal(changes.Count, changes.Distinct(StringComparer.Ordinal).Count());
         }
     }
@@ -180,7 +181,7 @@ public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
             await editor.PressSequentiallyAsync(" refused");
             await editor.BlurAsync();
 
-            await WaitUntilAsync(() => api.DescriptionBatches.Count == 1, "The refused batch was never sent.");
+            await WaitUntilAsync(() => api.SyncFramesOfType(ChangesFrame).Count == 1, "The refused batch was never sent.");
             await Assertions.Expect(editor).ToHaveValueAsync("kept", new LocatorAssertionsToHaveValueOptions { Timeout = Timeout });
         }
     }
@@ -205,19 +206,19 @@ public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
             var editor = page.Locator($"{Dialog} {Editor}");
             var before = await page.Locator(Dialog).InnerTextAsync();
 
-            api.FailTheNextBatch = true;
+            api.DropTheNextChangesFrame = true;
             await editor.PressSequentiallyAsync("first");
             await editor.BlurAsync();
-            await WaitUntilAsync(() => api.DescriptionBatches.Count == 1, "The first batch was never sent.");
+            await WaitUntilAsync(() => api.SyncFramesOfType(ChangesFrame).Count == 1, "The first batch was never sent.");
 
             await editor.FocusAsync();
             await editor.PressAsync("End");
             await editor.PressSequentiallyAsync(" second");
             await editor.BlurAsync();
-            await WaitUntilAsync(() => api.DescriptionBatches.Count == 2, "The second batch was never sent.");
+            await WaitUntilAsync(() => api.SyncFramesOfType(ChangesFrame).Count == 2, "The second batch was never sent.");
 
-            var first = FakeYelloApi.ChangesIn(api.DescriptionBatches[0]);
-            var second = FakeYelloApi.ChangesIn(api.DescriptionBatches[1]);
+            var first = FakeYelloApi.ChangesInFrame(api.SyncFramesOfType(ChangesFrame)[0]);
+            var second = FakeYelloApi.ChangesInFrame(api.SyncFramesOfType(ChangesFrame)[1]);
 
             Assert.NotEmpty(first);
             Assert.All(first, change => Assert.Contains(change, second));
@@ -251,7 +252,7 @@ public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
             Assert.Equal(1, await page.Locator(Dialog).CountAsync());
             Assert.False(await editor.EvaluateAsync<bool>("e => e === document.activeElement"), "The first Esc did not leave the editor.");
             Assert.True(await page.Locator(Dialog).EvaluateAsync<bool>("d => d.contains(document.activeElement)"), "Focus left the panel.");
-            await WaitUntilAsync(() => api.DescriptionBatches.Count >= 1, "Esc did not send what was pending.");
+            await WaitUntilAsync(() => api.SyncFramesOfType(ChangesFrame).Count >= 1, "Esc did not send what was pending.");
 
             await page.Keyboard.PressAsync("Escape");
             await page.Locator(Dialog).WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached, Timeout = Timeout });
@@ -413,7 +414,7 @@ public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
 
     private async Task OpenPanelAsync(FakeYelloApi api, IPage page, Guid taskId)
     {
-        await api.InstallAsync(page);
+        await api.InstallWithSyncAsync(page);
         await page.GotoAsync(new Uri(surface.BaseAddress, ClientBoard().TrimStart('/')).ToString());
         await page.Locator(RoleChip).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
         await page.Locator($"{Card} button[data-task-id='{taskId:D}']").ClickAsync();
