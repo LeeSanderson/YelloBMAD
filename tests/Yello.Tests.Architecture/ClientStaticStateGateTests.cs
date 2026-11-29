@@ -29,7 +29,7 @@ namespace Yello.Tests.Architecture;
 [Trait("Priority", "P0")]
 [Trait("Requirement", "UX-DR31")]
 [Trait("Requirement", "NFR-1")]
-public sealed class ClientStaticStateGateTests
+public sealed partial class ClientStaticStateGateTests
 {
     /// <summary>
     /// Q7 (a): <c>static readonly</c> fields of these types are immutable once built, or (for

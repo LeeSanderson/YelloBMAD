@@ -42,7 +42,7 @@ namespace Yello.Tests.Slices.Boards;
 [Trait("Requirement", "NFR-5")]
 [Trait("Requirement", "NFR-8")]
 [Collection(nameof(BoardScaleCollection))]
-public sealed class EnvelopeLoadTests(MigratedDatabaseFixture fixture) : IClassFixture<MigratedDatabaseFixture>
+public sealed partial class EnvelopeLoadTests(MigratedDatabaseFixture fixture) : IClassFixture<MigratedDatabaseFixture>
 {
     private const int Scale = 5_000;
     private const int Sessions = 50;

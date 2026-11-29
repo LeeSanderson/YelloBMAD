@@ -24,7 +24,7 @@ namespace Yello.Tests.Client;
 [Trait("Priority", "P0")]
 [Trait("Requirement", "UX-DR10")]
 [Trait("Requirement", "FR-31")]
-public sealed class DescriptionEditorTests(ClientSurfaceFixture surface)
+public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
 {
     private const float Timeout = 30_000;
     private const string EnglishLocale = "en-GB";

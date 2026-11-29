@@ -306,6 +306,47 @@ Each has a recommendation, which is the default. The dev phase decides each as a
 - **Review:** one final full run including the browser suite.
 - Reuse `MigratedDatabaseFixture`, `HostPool`, the isolation and revocation worlds and `ClientSurfaceFixture`. Add no container-backed fixture (CLAUDE.md "Test memory budget"). No `Task.Delay` as synchronisation in a test; the idle case lowers the limit through configuration (`Sync__IdleLimit`) rather than waiting 75 s.
 
+### ATDD artifacts - red-phase scaffolds already in the tree
+
+Checklist: `_bmad-output/test-artifacts/atdd-checklist-7-3-the-sync-channel-that-carries-no-authority.md`.
+
+| Scaffold file | Cases | ACs | Today |
+|---|---|---|---|
+| `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.SyncOrdering.cs` | 5 | AC9 (with AC3) | all skipped (red) |
+| `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.Sync.cs` | 20 methods, 30 rows | AC1-AC7, AC11 (I-17 log case) | all skipped (red) |
+| `tests/Yello.Tests.Slices/Boards/EnvelopeLoadTests.Locality.cs` | 1 | AC13 | `Explicit` Weekly measurement, can pass today |
+| `tests/Yello.Tests.Merge/Conformance/IdentityConformanceTests.cs` (+ `MergeCases.Identity.cs`) | 2 | AC8 | skipped (red) |
+| `tests/Yello.Tests.Architecture/SyncChannelGateTests.cs` | 8 | AC3, AC4, AC6, AC7, AC14 | 2 green and active (backplane ban and its plant oracle), 6 skipped |
+| `tests/Yello.Tests.Architecture/ClientStaticStateGateTests.Sync.cs` | 3 | AC12 | skipped (red) |
+| `tests/Yello.Tests.Isolation/SyncSurfaceTests.cs` | 3 | AC10 | skipped (red) |
+| `tests/Yello.Tests.Client/DescriptionEditorTests.Sync.cs` | 7 | AC5, AC6, AC11, AC12 | skipped (red) |
+
+Supporting: `tests/Yello.Tests.Shared/SyncWire.cs` (stand-in route, subprotocol, close codes, problem types, frame builders,
+`ClientWebSocket` helper; swap to the contract and delete), `tests/Yello.Tests.Client/FakeYelloApi.Sync.cs` (inert controls
+until routed with `RouteWebSocketAsync`). `ClientStaticStateGateTests`, `DescriptionEditorTests` and `EnvelopeLoadTests` were
+made `partial`. The Slices scaffolds live in `ActiveSpaceEndpointTests` (not `Slices/Sync/`) to reuse its database and
+Memberships helpers; filter with `--filter-method "*<name>"`. Not scaffolded, and why, is listed in the checklist
+(`IsolationCases.Sync.cs` rows and the `Both` split, the Revocation Sync step, the registry's two-joins race unit test,
+routing the browser fake). Finding: the frame discriminator `type` collides with the refusal's problem `type`; the scaffolds
+read it from `problem` (or `reason`), so record the chosen name and correct them in one place.
+
+Green today: the backplane ban and its oracle (standing regression gates); the locality case is a measurement.
+
+Activation order, riskiest assumption first:
+1. `A_REST_append_queued_behind_the_removal_of_its_author_is_the_boundary_404_and_writes_nothing`, then
+   `A_REST_append_queued_behind_the_demotion_of_its_author_is_403_recorded_and_writes_nothing` (the lock seam, no socket).
+2. `IdentityConformanceTests` (2).
+3. The upgrade: welcome, no transaction held, the `400`s, foreign-Space `404`, the `401`s, the Origin `403`.
+4. The per-frame check: Viewer refusals, bad frames, protocol-error, the log case.
+5. Editing: join, changes through the slice, foreign Task, broadcast, the 11th editor, the moved Task.
+6. The two socket orderings and the retry (AC9), then their 100x burn-in (`[Trait("BurnIn", "100x")]`).
+7. Push: the Membership-change theory, sign-out and Account deletion, ping/idle, restart.
+8. Gates: `SyncChannelGateTests`, the static-state plants, `SyncSurfaceTests`, then the isolation rows and the Revocation step.
+9. Client: route the fake, the 7 browser cases, and move 7.2's REST-batch browser cases onto the channel.
+10. The locality measurement, once.
+
+Activate one at a time, confirm it fails for the stated reason, then implement. A scaffold that is wrong is corrected and the correction recorded in the Debug Log, not deleted.
+
 ### Previous story intelligence (7.2)
 
 - The slice, the store and the client session were shaped for this story: the handler's remarks already say frames will reach it, and `DescriptionSession` separates replica and exchange from the component's timing, so only the exchange changes transport.
