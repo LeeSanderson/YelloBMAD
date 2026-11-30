@@ -1,4 +1,4 @@
-using Yello.Application.Tasks.ViewTaskDescription;
+using Yello.Application.Tasks.JoinTaskDescription;
 using Yello.Contracts;
 using Yello.Contracts.Sync;
 using Yello.Domain;
@@ -77,8 +77,9 @@ internal sealed partial class SyncFrameDispatcher
 
                 await using (unitOfWork.ConfigureAwait(false))
                 {
-                    var read = await scope.ServiceProvider.GetRequiredService<ViewTaskDescriptionHandler>()
-                        .HandleAsync(taskId, CancellationToken.None)
+                    var replicaId = scope.ServiceProvider.GetRequiredService<IIdentifierGenerator>().Next();
+                    var read = await scope.ServiceProvider.GetRequiredService<JoinTaskDescriptionHandler>()
+                        .HandleAsync(unitOfWork.Context, taskId, replicaId, CancellationToken.None)
                         .ConfigureAwait(false);
 
                     if (read is null)
@@ -88,7 +89,8 @@ internal sealed partial class SyncFrameDispatcher
                         return false;
                     }
 
-                    var replicaId = scope.ServiceProvider.GetRequiredService<IIdentifierGenerator>().Next();
+                    // The identity is bound before the editor can write under it.
+                    await unitOfWork.CompleteAsync(CancellationToken.None).ConfigureAwait(false);
 
                     connection.Edits(taskId, replicaId);
                     connection.Send(new JoinedFrame(taskId, replicaId, read.State, read.Version));

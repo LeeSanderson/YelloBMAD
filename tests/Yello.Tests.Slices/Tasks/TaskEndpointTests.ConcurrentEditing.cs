@@ -1,7 +1,6 @@
 using System.Net;
 using Xunit;
 using Yello.Contracts;
-using Yello.Contracts.Tasks;
 using Yello.Merge;
 using Yello.Tests.Shared;
 using static Yello.Tests.Slices.Tasks.TaskDescriptionSliceWire;
@@ -15,10 +14,6 @@ namespace Yello.Tests.Slices.Tasks;
 /// state an editor bootstraps from is on its own route behind the edit capability.
 /// </summary>
 /// <remarks>
-/// <para>
-/// <b>Stand-ins.</b> The state route is <see cref="StateOf"/>, the plain read's path with <c>/state</c> appended, until
-/// <c>TaskRoutes.DescriptionState</c> exists; then forward to it.
-/// </para>
 /// <para>
 /// <b>Seed constraints:</b> every Account, Space, Project and Task is made through the product; Members are added once per
 /// Space by <see cref="TaskWire.AddMemberAsync"/> for Accounts the product registered
@@ -38,7 +33,7 @@ public sealed partial class TaskEndpointTests
     /// answered <c>200</c> with both refused, and nothing is appended.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - the server holds a change it cannot place instead of refusing it and its dependents")]
+    [Fact]
     [Trait("Requirement", "AR-20")]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "AD-12")]
@@ -76,7 +71,7 @@ public sealed partial class TaskEndpointTests
     /// that position and writes nothing; the origin's own author's next change is admitted.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - no origin is bound to an Account, so the forged change is admitted and the real one collides")]
+    [Fact]
     [Trait("Requirement", "AR-20")]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "AD-13")]
@@ -127,7 +122,7 @@ public sealed partial class TaskEndpointTests
     /// <c>{ state, version }</c> an editor loads.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC8 - the plain read still carries state and version, and the state route does not exist")]
+    [Fact]
     [Trait("Requirement", "FR-31")]
     [Trait("Requirement", "AR-20")]
     [Trait("Requirement", "AD-20")]
@@ -157,8 +152,8 @@ public sealed partial class TaskEndpointTests
             AssertAnswered(await SendChangesAsync(owner, owner.SpaceId, taskId, BatchOf(editor, typed, editor.Delete(4, 12))), refused: 0);
 
             plain = await ReadAsync(viewer, owner.SpaceId, taskId);
-            refused = await viewer.Session.GetAsync(StateOf(owner.SpaceId, taskId));
-            state = await member.Session.GetAsync(StateOf(owner.SpaceId, taskId));
+            refused = await viewer.Session.GetAsync(TaskDescriptionWire.StateOf(owner.SpaceId, taskId));
+            state = await member.Session.GetAsync(TaskDescriptionWire.StateOf(owner.SpaceId, taskId));
         });
 
         Assert.NotNull(owner);
@@ -187,7 +182,7 @@ public sealed partial class TaskEndpointTests
     /// predicate and BLOCK predicates after insert and after update.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - the TaskDescriptionOrigin table and its migration do not exist yet")]
+    [Fact]
     [Trait("Requirement", "AD-2")]
     [Trait("Requirement", "AR-5")]
     [Trait("Requirement", "AR-8")]
@@ -234,11 +229,6 @@ public sealed partial class TaskEndpointTests
                 ORDER BY 1
                 """));
     }
-
-    /// <summary>
-    /// The state route's path, until the contract declares <c>TaskRoutes.DescriptionStateOf</c>.
-    /// </summary>
-    private static string StateOf(Guid spaceId, Guid taskId) => TaskRoutes.DescriptionOf(spaceId, taskId) + "/state";
 
     private static T Port<T>(Decoded<T> decoded)
         where T : class

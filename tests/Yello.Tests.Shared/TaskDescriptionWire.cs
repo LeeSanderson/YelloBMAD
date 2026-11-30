@@ -8,8 +8,8 @@ namespace Yello.Tests.Shared;
 
 /// <summary>
 /// A Task's description as every suite reads it on the wire: the change route takes a batch of encoded merge changes and
-/// the client's encoded version, never text; the read route answers the projection's text and the encoded state an editor
-/// bootstraps from. Bytes travel as base64 strings.
+/// the client's encoded version, never text; the read route answers the projection's text, and the state route the encoded
+/// state an editor bootstraps from. Bytes travel as base64 strings.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -45,9 +45,14 @@ public static class TaskDescriptionWire
     public static string ChangesRoute => TaskRoutes.DescriptionChanges;
 
     /// <summary>
-    /// <c>GET</c> the projection and the encoded state here.
+    /// <c>GET</c> the projection's text here.
     /// </summary>
     public static string Route => TaskRoutes.Description;
+
+    /// <summary>
+    /// <c>GET</c> the encoded state and version an editor bootstraps from here.
+    /// </summary>
+    public static string StateRoute => TaskRoutes.DescriptionState;
 
     /// <summary>
     /// The problem type for a change batch that does not parse.
@@ -79,6 +84,14 @@ public static class TaskDescriptionWire
     /// <param name="taskId">The Task.</param>
     /// <returns>The path.</returns>
     public static string Of(Guid spaceId, Guid taskId) => TaskRoutes.DescriptionOf(spaceId, taskId);
+
+    /// <summary>
+    /// The state path of one Task.
+    /// </summary>
+    /// <param name="spaceId">The Space.</param>
+    /// <param name="taskId">The Task.</param>
+    /// <returns>The path.</returns>
+    public static string StateOf(Guid spaceId, Guid taskId) => TaskRoutes.DescriptionStateOf(spaceId, taskId);
 
     /// <summary>
     /// A change batch: each encoded change and the client replica's encoded version.

@@ -44,7 +44,7 @@ architecture edit; it should be taken deliberately, by a story that needs it, no
 ## Trait vocabulary
 
 CI tiering selects on these filters, so they exist from story 1.1 rather than being
-retrofitted. Five names, and only these five (`Tier` added by story 2.9, open question 13 (a)):
+retrofitted. Six names, and only these six (`Tier` added by story 2.9, open question 13 (a); `BurnIn` used by story 7.3):
 
 | Trait | Values | Meaning |
 |---|---|---|
@@ -53,6 +53,7 @@ retrofitted. Five names, and only these five (`Tier` added by story 2.9, open qu
 | `Requirement` | e.g. `AR-1`, `AR-2`, `AR-4`, `NFR-1`, `FR-34` | the requirement the case traces to |
 | `Assumption` | e.g. `PRD-12-2` — source document, then location within it | the assumption the case hardens into an assertion |
 | `Tier` | `Nightly`, `Weekly` | the scheduled stage that runs the case; absent for the PR stage. A tiered case is also `Explicit = true` |
+| `BurnIn` | e.g. `100x` | an ordering case to be repeated that many times before it is trusted (story 7.3); it selects nothing on its own |
 
 `Assumption` was unused until story 1.3, which carries the first one: `PRD-12-1`, on
 `RegisterAccountHandlerTests.The_Space_is_named_through_the_naming_port_from_the_display_name`.
@@ -987,7 +988,7 @@ needs no container and runs in seconds.
   states the two HTTP surfaces and the channel separately; a loop that sends a request on every surface loops over
   `IsolationSurfaces.Http`. `ProductActor`'s body-carrying `SendAsync` and `GetDetachedAsync` throw for `Sync`. The
   contract's `SyncFrameCatalogue` names the REST route each inbound frame is equivalent to (`join` to the description
-  read, `changes` to the change route): a row on one of those routes runs a real socket (`SyncFrameRefused`,
+  state route since story 7.4, `changes` to the change route): a row on one of those routes runs a real socket (`SyncFrameRefused`,
   `SyncFrameServed`), and every other row's channel expectation is `NoFrameReaches`, checked against the catalogue and
   sending nothing. `Every_route_a_frame_reaches_is_mapped_and_its_rows_run_a_socket` keeps the two in step. A revocation
   row's Sync step holds two connections across its event (`SyncWatch`): the next `changes` frame is not persisted and
@@ -996,6 +997,28 @@ needs no container and runs in seconds.
   `FakeYelloApi.InstallWithSyncAsync` where a case needs it (a page load that unloads a routed socket breaks Playwright
   1.62's connection, so it is not installed for every case), and backs `join`, `changes` and `arrived` with the same per-Task replica
   of the real strategy the REST description routes use. Each fake socket serves its frames one at a time, in order.
+
+## Several editors of one description - added by story 7.4
+
+- **Two pages share one channel through `FakeSyncHub`.** A case makes one hub, installs each page's `FakeYelloApi` with
+  `InstallAsync` (not `InstallWithSyncAsync`) and routes each page's socket to the hub with `hub.ConnectAsync(api, page)`.
+  The hub holds one real-strategy replica per Task (seeded from the first API's `Descriptions`), editing leases per socket,
+  admits strictly as the Host does and relays only what it appended. `Insert` and `Delete` play a third editor anywhere in
+  the text, relayed or (`relay: false`) left for the next answer's `missing`; `EndTask` sends `task-deleted`;
+  `HoldEveryChangesFrame` holds every `changes` frame until it is cleared. Single-page cases keep `FakeYelloApi`'s own
+  channel.
+- **Latency is injected by the hub, never by the test.** `Upstream` and `Downstream` delay each frame by its own due time
+  (sent time plus the delay), keeping each socket's order both ways; a case never sleeps to make time pass.
+- **The two NFR-3 budgets are measured on the page.** The local budget is a frame count (Lee's decision, 2026-11-30): a
+  frame loop counts animation frames, and at p95 the first `requestAnimationFrame` after the `input` handlers must be the
+  first frame after the `keydown`, over 100 keystrokes at 20,000 visible plus 20,000 deleted characters with every frame
+  held. Milliseconds are printed beside the same keystrokes into a plain and an empty textarea, but not asserted: the wait
+  for the next frame alone is ~16 ms at p95. The remote budget (300 ms at p95) is composed: the browser half is page
+  to page on the hub with 25 ms each way (`timeOrigin + now()` on both pages), and the server half is `changes` sent to
+  `arrived` received over the real Host in `DescriptionConvergenceTimingTests`. All are `Tier` Nightly and `Explicit`, in a
+  `DisableParallelization` collection, and print their figures.
+- **A refusal is planted, not timed.** Strict admission's refusals are reached by building a change on one the server
+  never held; the origin binding by an exact copy of another editor's replica. Neither waits for anything.
 ## CI: the PR stage - built by story 1.10
 
 `.github/workflows/ci.yml` runs on every push and pull request to `main`. Its `test` job runs these

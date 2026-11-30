@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
 
 namespace Yello.Client.Components;
@@ -10,20 +9,25 @@ namespace Yello.Client.Components;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Batched, never one request per keystroke.</b> Pending changes go when typing pauses for <see cref="IdlePause"/>, or
-/// once the oldest has waited <see cref="OldestWait"/>, and on blur, Esc and close; a batch typed while one is out goes once
-/// it is answered. Local edits render at once and never wait for the network.
+/// <b>The field and the replica never disagree.</b> The field is read and written only through an in-process module, so
+/// each step is synchronous: a keystroke is recorded by comparing the field with the text last written to it, and before
+/// anything else changes the replica - another editor's change, an answer's missing changes, a withdrawal - whatever the
+/// field holds that was not yet recorded is recorded first, the change is applied, and the field is written back with the
+/// caret mapped through it. No input can land in between.
 /// </para>
 /// <para>
-/// <b>The caret keeps its place.</b> When an answer, or another editor's arrived change, changes the text under the person,
-/// the caret is read before and mapped through the change, or it would jump to the end.
+/// <b>Typing renders without .NET.</b> The browser paints a keystroke; it is recorded after that frame, and nothing
+/// re-renders the component for it.
+/// </para>
+/// <para>
+/// <b>Batched, never one frame per keystroke.</b> Pending changes go once the oldest has waited <see cref="FlushWindow"/>
+/// with no batch out, and as soon as the batch out is answered; blur, Esc and close send at once. One batch is out at a
+/// time.
 /// </para>
 /// </remarks>
 public sealed partial class DescriptionEditor : IAsyncDisposable
 {
-    private static readonly TimeSpan IdlePause = TimeSpan.FromMilliseconds(250);
-
-    private static readonly TimeSpan OldestWait = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan FlushWindow = TimeSpan.FromMilliseconds(50);
 
     private readonly string _id = Guid.NewGuid().ToString("N");
 
@@ -33,15 +37,15 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
     private ElementReference _heading;
     private ElementReference _editor;
     private DescriptionSession? _session;
-    private string _text = string.Empty;
     private bool _loaded;
     private bool _disposed;
-    private CancellationTokenSource? _idle;
-    private CancellationTokenSource? _oldest;
-    private bool _oldestWaiting;
-    private bool _flushWhenAnswered;
-    private (int Start, int End)? _caret;
-    private IJSObjectReference? _module;
+    private bool _windowOpen;
+    private bool _attached;
+
+    // What the field showed when it was last written or recorded: the text a keystroke is compared with.
+    private string _written = string.Empty;
+    private IJSInProcessObjectReference? _field;
+    private DotNetObjectReference<DescriptionEditor>? _self;
 
     /// <summary>
     /// Gets or sets the Space the Task is in.
@@ -73,7 +77,32 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
 
     private string Shown => _session?.Replica?.Text ?? _session?.ReadText ?? string.Empty;
 
-    private bool Editing => CanEdit && _session?.Replica is not null;
+    private bool Editing => CanEdit && _session is { Replica: not null, Deleted: false };
+
+    private bool Deleted => _session is { Deleted: true };
+
+    /// <summary>
+    /// The field changed under the person's hands: records what it now holds. Called by the module after the frame that
+    /// painted the change.
+    /// </summary>
+    [JSInvokable]
+    public void Absorb()
+    {
+        if (_disposed || !Editing)
+        {
+            return;
+        }
+
+        Record();
+        Schedule();
+    }
+
+    /// <summary>
+    /// An Esc in the editor: taken to leave it for the region's heading, sending what is pending. Called by the module
+    /// before the panel's own Esc handler runs.
+    /// </summary>
+    [JSInvokable]
+    public void Escape() => _ = EscapeAsync();
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -83,8 +112,12 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
             return;
         }
 
+        if (Editing)
+        {
+            Record();
+        }
+
         _disposed = true;
-        await StopWaitingAsync();
 
         // Closing the panel sends what is pending, as blur and Esc do, including what was typed while a batch was out.
         if (CanEdit && _session is not null)
@@ -93,13 +126,12 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
         }
 
         _session?.Leave();
+        Detach();
+        _self?.Dispose();
 
-        _idle?.Dispose();
-        _oldest?.Dispose();
-
-        if (_module is not null)
+        if (_field is not null)
         {
-            await CallAsync(() => _module.DisposeAsync().AsTask());
+            await QuietlyAsync(() => _field.DisposeAsync().AsTask());
         }
     }
 
@@ -108,227 +140,267 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
     {
         _session = new DescriptionSession(Http, Merge, Sync, SpaceId, TaskId);
 
-        await _session.LoadAsync(CanEdit, ArrivedAsync, ActiveSpace.Token);
+        await _session.LoadAsync(CanEdit, ArrivedAsync, DeletedAsync, ActiveSpace.Token);
 
-        _text = Shown;
         _loaded = true;
     }
 
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_caret is not { } caret || !Editing)
+        if (!Editing)
+        {
+            _attached = false;
+
+            return;
+        }
+
+        if (_attached)
         {
             return;
         }
 
-        _caret = null;
+        await QuietlyAsync(async () => _field ??= await JS.InvokeAsync<IJSInProcessObjectReference>("import", "./js/description-editor.js"));
 
-        if (await ModuleAsync() is { } module)
+        if (_field is null || _disposed || !Editing)
         {
-            await CallAsync(() => module.InvokeVoidAsync("select", _editor, caret.Start, caret.End).AsTask());
+            return;
         }
+
+        _self ??= DotNetObjectReference.Create(this);
+        _written = Shown;
+        _attached = true;
+        Call(field => field.InvokeVoid("attach", _editor, _self, _written));
     }
 
     /// <summary>
-    /// Another editor's committed changes: applied to the replica, and the field follows with the caret mapped through them.
+    /// Another editor's committed changes: applied between reading the field and writing it back.
     /// </summary>
     private Task ArrivedAsync(Yello.Contracts.Sync.ArrivedFrame arrived) =>
-        InvokeAsync(async () =>
+        InvokeAsync(() =>
         {
-            if (_disposed || _session is null)
+            if (!_disposed && _session is not null)
+            {
+                Around(() => _session.ApplyArrived(arrived));
+            }
+        });
+
+    /// <summary>
+    /// The Task was deleted while it was being edited: what the field holds is kept in the replica, and the region states
+    /// the deletion over the text.
+    /// </summary>
+    private Task DeletedAsync() =>
+        InvokeAsync(() =>
+        {
+            if (_disposed)
             {
                 return;
             }
 
-            var before = _text;
-            var selection = await SelectionAsync();
+            if (_attached)
+            {
+                Record();
+            }
 
-            _session.ApplyArrived(arrived);
-            Follow(before, selection);
+            Detach();
+            StateHasChanged();
         });
 
-    private void Input(ChangeEventArgs args)
+    private async Task EscapeAsync()
     {
-        if (_session?.Replica is not { } replica)
-        {
-            return;
-        }
-
-        try
-        {
-            _session.Record(_text, args.Value?.ToString() ?? string.Empty);
-        }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
-        {
-            // An input the replica cannot take (an unpaired surrogate mid-composition, or a replica out of identities) is
-            // dropped rather than left to break the page.
-        }
-
-        _text = replica.Text;
-        Schedule();
-    }
-
-    private async Task KeyDownAsync(KeyboardEventArgs args)
-    {
-        if (args.Key != "Escape")
-        {
-            return;
-        }
-
         // First, before anything is awaited: the panel's own Esc handler runs next and must see this one was taken.
         await OnEscape.InvokeAsync();
-        await _heading.FocusAsync();
+        await QuietlyAsync(() => _heading.FocusAsync().AsTask());
         await FlushAsync();
     }
 
     /// <summary>
-    /// Restarts the pause timer, and starts the oldest-change timer if none is running.
+    /// Opens the flush window if nothing is out and none is open: the oldest pending change then waits it out.
     /// </summary>
     private void Schedule()
     {
-        if (_disposed || _session is not { HasPending: true })
+        if (_disposed || _windowOpen || _session is not { HasPending: true, InFlight: false })
         {
             return;
         }
 
-        // Disposing alone would not cancel the previous pause's delay, and every keystroke would flush.
-        _idle?.Cancel();
-        _idle?.Dispose();
-        _idle = new CancellationTokenSource();
-        _ = FlushAfterAsync(IdlePause, _idle.Token);
-
-        if (!_oldestWaiting)
-        {
-            _oldestWaiting = true;
-            _oldest?.Dispose();
-            _oldest = new CancellationTokenSource();
-            _ = FlushAfterAsync(OldestWait, _oldest.Token);
-        }
+        _windowOpen = true;
+        _ = FlushAfterWindowAsync();
     }
 
-    private async Task FlushAfterAsync(TimeSpan delay, CancellationToken cancellationToken)
+    private async Task FlushAfterWindowAsync()
     {
         try
         {
-            await Task.Delay(delay, cancellationToken);
+            await Task.Delay(FlushWindow, ActiveSpace.Token);
         }
         catch (OperationCanceledException)
         {
             return;
         }
+        finally
+        {
+            _windowOpen = false;
+        }
 
         await InvokeAsync(FlushAsync);
     }
 
-    private async Task StopWaitingAsync()
-    {
-        if (_idle is not null)
-        {
-            await _idle.CancelAsync();
-        }
-
-        if (_oldest is not null)
-        {
-            await _oldest.CancelAsync();
-        }
-
-        _oldestWaiting = false;
-    }
-
     /// <summary>
-    /// Sends what is pending, one batch at a time. A batch that fails stays pending and goes with the next flush; nothing
-    /// new is said here.
+    /// Sends what is pending, one batch at a time, each as soon as the one before is answered. A batch that gets no answer
+    /// stays pending and goes with the next flush; nothing new is said here.
     /// </summary>
     private async Task FlushAsync()
     {
-        if (!CanEdit || _disposed || _session is not { HasPending: true })
+        if (_disposed || !Editing)
         {
             return;
         }
 
-        // A flush that falls due while a batch is out is owed as soon as that batch is answered. Dropping it would leave
-        // steady typing unsent until a pause, because the oldest change's timer has already fired.
-        if (_session.InFlight)
-        {
-            _flushWhenAnswered = true;
-            return;
-        }
+        Record();
 
-        _flushWhenAnswered = false;
-        await StopWaitingAsync();
-
-        var before = _text;
-        var selection = await SelectionAsync();
-
-        if (await _session.SendAsync(ActiveSpace.Token) != DescriptionSession.Sent.Settled || _disposed)
+        // A batch is out: what is pending goes the moment it is answered.
+        if (_session is not { HasPending: true, InFlight: false } session)
         {
             return;
         }
 
-        Follow(before, selection);
-
-        if (_flushWhenAnswered)
+        if (await session.SendAsync(ActiveSpace.Token) is not { } batch || _disposed || session.Deleted)
         {
-            await FlushAsync();
+            return;
         }
-        else
+
+        Around(() => session.Settle(batch));
+
+        await FlushAsync();
+    }
+
+    /// <summary>
+    /// Records what the field holds that the replica has not: compared with the text last written there. A change the
+    /// replica cannot take (an unpaired surrogate mid-composition, a replica out of identities) is dropped, and the field is
+    /// written back to the replica's text.
+    /// </summary>
+    private void Record()
+    {
+        if (!_attached || _session?.Replica is not { } replica)
         {
-            Schedule();
+            return;
+        }
+
+        // An unpaired surrogate is never read: the field goes back to what it last showed.
+        if (ReadValue() is not { } value)
+        {
+            Write(_written, _written);
+            return;
+        }
+
+        if (string.Equals(value, _written, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        try
+        {
+            _session.Record(_written, value);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            // See above: the field is written back below.
+        }
+
+        var recorded = replica.Text;
+
+        if (!string.Equals(recorded, value, StringComparison.Ordinal))
+        {
+            Write(value, recorded);
+        }
+
+        _written = recorded;
+    }
+
+    /// <summary>
+    /// Runs a change to the replica that does not come from the field: the field's own edits are recorded first, and the
+    /// field is written back afterwards with the caret mapped through the change.
+    /// </summary>
+    private void Around(Action change)
+    {
+        Record();
+
+        var before = _written;
+
+        change();
+
+        var after = _session?.Replica?.Text ?? before;
+
+        if (_attached && !string.Equals(after, before, StringComparison.Ordinal))
+        {
+            Write(before, after);
+            _written = after;
+        }
+
+        Schedule();
+    }
+
+    /// <summary>
+    /// Writes <paramref name="after"/> into the field, which shows <paramref name="before"/>, with the selection mapped from
+    /// one to the other.
+    /// </summary>
+    private void Write(string before, string after)
+    {
+        var selection = ReadSelection() is [var start, var end] ? (start, end) : (after.Length, after.Length);
+
+        Call(field => field.InvokeVoid("write", _editor, after, TextDiff.Map(before, after, selection.Item1), TextDiff.Map(before, after, selection.Item2)));
+    }
+
+    private string? ReadValue()
+    {
+        string? value = null;
+
+        Call(field => value = field.Invoke<string>("valueOf", _editor));
+
+        return value;
+    }
+
+    private int[]? ReadSelection()
+    {
+        int[]? selection = null;
+
+        Call(field => selection = field.Invoke<int[]>("selectionOf", _editor));
+
+        return selection;
+    }
+
+    private void Detach()
+    {
+        if (_attached)
+        {
+            _attached = false;
+            Call(field => field.InvokeVoid("detach", _editor));
         }
     }
 
     /// <summary>
-    /// The field follows the replica after an answer changed it, with the caret mapped through the change.
+    /// A synchronous call into the field module. A module that cannot load, or a page that is going, leaves the field as the
+    /// browser has it.
     /// </summary>
-    private void Follow(string before, (int Start, int End)? selection)
+    private void Call(Action<IJSInProcessObjectReference> invocation)
     {
-        // Typed while the batch was out: the replica already holds it, so only an answer's change is mapped.
-        var current = _session?.Replica?.Text ?? before;
-
-        if (string.Equals(current, _text, StringComparison.Ordinal))
+        if (_field is null)
         {
             return;
         }
 
-        var shown = _text;
-
-        _text = current;
-        _caret = selection is { } caret && string.Equals(shown, before, StringComparison.Ordinal)
-            ? (TextDiff.Map(before, current, caret.Start), TextDiff.Map(before, current, caret.End))
-            : null;
-        StateHasChanged();
-    }
-
-    private async Task<(int Start, int End)?> SelectionAsync()
-    {
-        if (!Editing || await ModuleAsync() is not { } module)
+        try
         {
-            return null;
+            invocation(_field);
         }
-
-        int[] selection = [];
-
-        await CallAsync(async () => selection = await module.InvokeAsync<int[]>("selectionOf", _editor));
-
-        return selection is [var start, var end] ? (start, end) : null;
-    }
-
-    private async Task<IJSObjectReference?> ModuleAsync()
-    {
-        if (_module is null)
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException)
         {
-            await CallAsync(async () => _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/description-editor.js"));
+            // See above.
         }
-
-        return _module;
     }
 
-    /// <summary>
-    /// A call into the caret module. A module that cannot load, or a page that is going, leaves the caret where the browser
-    /// puts it.
-    /// </summary>
-    private static async Task CallAsync(Func<Task> call)
+    private static async Task QuietlyAsync(Func<Task> call)
     {
         try
         {
@@ -336,7 +408,7 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
         }
         catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
         {
-            // See above.
+            // A page that is going.
         }
     }
 }

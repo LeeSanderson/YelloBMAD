@@ -69,13 +69,29 @@ internal static class SyncInbound
             return ArrivedAsync(frame, link);
         }
 
+        if (type == SyncFrameTypes.TaskDeleted)
+        {
+            return DeletedAsync(frame, link);
+        }
+
         Answer(type, frame, link);
 
         return Task.CompletedTask;
     }
 
     private static Task ArrivedAsync(JsonElement frame, SyncEditorLink link) =>
-        frame.Deserialize<ArrivedFrame>(JsonOptions) is { } arrived ? link.Arrived(arrived) : Task.CompletedTask;
+        frame.Deserialize<ArrivedFrame>(JsonOptions) is { } arrived ? link.Editor.Arrived(arrived) : Task.CompletedTask;
+
+    /// <summary>
+    /// The Task was deleted: a batch out is answered by it, since the server answers a batch for a gone Task this way, and
+    /// the editor is told.
+    /// </summary>
+    private static Task DeletedAsync(JsonElement frame, SyncEditorLink link)
+    {
+        link.Settle(frame);
+
+        return link.Editor.Deleted();
+    }
 
     private static void Answer(string? type, JsonElement frame, SyncEditorLink link)
     {

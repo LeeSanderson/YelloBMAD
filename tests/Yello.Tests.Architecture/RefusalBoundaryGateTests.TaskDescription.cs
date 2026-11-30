@@ -39,6 +39,10 @@ public sealed partial class RefusalBoundaryGateTests
 
     private const string ReadsADescription = "Yello.Application.Tasks.ViewTaskDescription.ViewTaskDescriptionHandler";
 
+    private const string ReadsADescriptionState = "Yello.Application.Tasks.ViewTaskDescriptionState.ViewTaskDescriptionStateHandler";
+
+    private const string JoinsADescription = "Yello.Application.Tasks.JoinTaskDescription.JoinTaskDescriptionHandler";
+
     private const string DescriptionProperty = "Description";
 
     /// <summary>
@@ -110,6 +114,7 @@ public sealed partial class RefusalBoundaryGateTests
         {
             ("Description", "DescriptionOf", DescriptionPattern, "/description"),
             ("DescriptionChanges", "DescriptionChangesOf", DescriptionChangesPattern, "/description/changes"),
+            ("DescriptionState", "DescriptionStateOf", DescriptionPattern + "/state", "/description/state"),
         })
         {
             var property = routes.GetProperty(template, BindingFlags.Public | BindingFlags.Static);
@@ -156,29 +161,52 @@ public sealed partial class RefusalBoundaryGateTests
     }
 
     /// <summary>
-    /// The read answer carries the projection as text, the encoded state an editor bootstraps from and the server's version,
-    /// and no Space.
+    /// The read answer carries the projection as text and nothing else; the state answer carries the encoded state an editor
+    /// bootstraps from and the server's version, and no text. Neither carries a Space.
     /// </summary>
     [Fact]
     [Trait("Requirement", "AR-19")]
     [Trait("Requirement", "AD-3")]
-    public void The_read_answer_carries_the_projection_a_state_and_a_version()
+    [Trait("Requirement", "FR-31")]
+    public void The_read_answer_carries_the_projection_and_the_state_answer_a_state_and_a_version()
     {
         var response = ContractNamed("TaskDescriptionResponse");
 
-        Assert.Equal(["State", "Text", "Version"], PropertyNames(response));
+        Assert.Equal(["Text"], PropertyNames(response));
         Assert.Equal(typeof(string), response.GetProperty("Text")?.PropertyType);
-        Assert.Equal(typeof(ReadOnlyMemory<byte>), response.GetProperty("State")?.PropertyType);
+
+        var state = ContractNamed("TaskDescriptionStateResponse");
+
+        Assert.Equal(["State", "Version"], PropertyNames(state));
+        Assert.Equal(typeof(ReadOnlyMemory<byte>), state.GetProperty("State")?.PropertyType);
     }
 
     /// <summary>
-    /// The write and the read are one slice each, sealed classes with a <c>HandleAsync</c>, beside the other Task slices.
+    /// <c>GET</c> on the state route requires <c>EditTaskDescriptionCollaboratively</c>, so a Viewer is refused by the
+    /// pipeline before any handler, and serves both surfaces.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "FR-31")]
+    [Trait("Requirement", "AR-20")]
+    [Trait("Requirement", "AD-1")]
+    public void The_description_state_route_requires_the_collaborative_edit_capability_on_both_surfaces()
+    {
+        var route = Assert.Single(RouteTable(), endpoint => endpoint.RoutePattern.RawText == DescriptionPattern + "/state");
+
+        Assert.Equal(["GET"], route.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []);
+        Assert.Equal(Capability.EditTaskDescriptionCollaboratively, route.Metadata.GetMetadata<RequiredCapability>()?.Capability);
+        Assert.DoesNotContain(route.Metadata, metadata => metadata.GetType().FullName == SessionOnlyMarkerName);
+    }
+
+    /// <summary>
+    /// The write, the read, the state read and the channel's join are one slice each, sealed classes with a
+    /// <c>HandleAsync</c>, beside the other Task slices.
     /// </summary>
     [Fact]
     [Trait("Requirement", "AR-3")]
     public void The_description_write_and_read_are_one_slice_each()
     {
-        foreach (var name in new[] { EditsADescription, ReadsADescription })
+        foreach (var name in new[] { EditsADescription, ReadsADescription, ReadsADescriptionState, JoinsADescription })
         {
             var handler = ProductionAssemblies.Application.GetType(name);
 

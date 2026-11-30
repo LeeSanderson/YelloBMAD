@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Yello.Application.Tasks;
 using Yello.Domain;
 using Yello.Domain.Projects;
 using Yello.Domain.Statuses;
@@ -42,7 +43,8 @@ namespace Yello.Infrastructure.Persistence;
 /// <param name="dbContext">The request's unit of work.</param>
 /// <param name="identifiers">Produces the Project's identity (AC6).</param>
 /// <param name="clock">Stamps the creation instant.</param>
-internal sealed class ProjectStore(YelloDbContext dbContext, IIdentifierGenerator identifiers, TimeProvider clock)
+/// <param name="deletions">Collects each Task a deletion takes, to tell its editors once the deletion commits.</param>
+internal sealed class ProjectStore(YelloDbContext dbContext, IIdentifierGenerator identifiers, TimeProvider clock, ITaskDeletions? deletions = null)
     : IProjectStore
 {
     /// <inheritdoc />
@@ -131,6 +133,15 @@ internal sealed class ProjectStore(YelloDbContext dbContext, IIdentifierGenerato
         // 2.9: a lock of its own, where a range scan's last key reached another Space).
         await ApplicationLocks.TakeProjectTasksAsync(dbContext, projectId, cancellationToken).ConfigureAwait(false);
 
+        // Read under the Project's Tasks lock, so no Task can join the Project before the delete; bounded by the
+        // Tasks-per-Project bound. Their editors are told once the deletion commits.
+        var tasks = await dbContext.Tasks
+            .AsNoTracking()
+            .Where(task => task.ProjectId == projectId)
+            .Select(task => task.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
         // In key order: a Task and a delta operation each reference a Status the Project owns, and an owned Status
         // references the Project, all NO ACTION, so each goes before what it references.
         await dbContext.Tasks
@@ -153,7 +164,17 @@ internal sealed class ProjectStore(YelloDbContext dbContext, IIdentifierGenerato
             .ExecuteDeleteAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return deleted == 0 ? ProjectDeletion.NotFound : ProjectDeletion.Deleted;
+        if (deleted == 0)
+        {
+            return ProjectDeletion.NotFound;
+        }
+
+        foreach (var taskId in tasks)
+        {
+            deletions?.Record(taskId);
+        }
+
+        return ProjectDeletion.Deleted;
     }
 
     /// <inheritdoc />

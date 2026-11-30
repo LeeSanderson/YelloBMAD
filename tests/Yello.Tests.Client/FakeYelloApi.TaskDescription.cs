@@ -8,7 +8,7 @@ using Yello.Tests.Shared;
 namespace Yello.Tests.Client;
 
 /// <summary>
-/// A Task's description on the fake: the read answers <c>{ text, state, version }</c> and the change route takes a batch of
+/// A Task's description on the fake: the read answers <c>{ text }</c> and the change route takes a batch of
 /// encoded changes and answers <c>{ refused, version, missing }</c>, as the Host answers them. A case seeds a Task's text,
 /// holds the next batch, refuses every change in it, or fails it, and reads every batch the page sent.
 /// </summary>
@@ -157,7 +157,7 @@ internal sealed partial class FakeYelloApi
         {
             var replica = ReplicaOf(taskId);
 
-            return (200, JsonSerializer.Serialize(new TaskDescriptionResponse(replica.Text, replica.EncodeState(), replica.Version.Encoded), JsonOptions));
+            return (200, JsonSerializer.Serialize(new TaskDescriptionResponse(replica.Text), JsonOptions));
         }
     }
 
@@ -180,7 +180,7 @@ internal sealed partial class FakeYelloApi
             {
                 if (refuseAll
                     || TextMerge.CreateStrategy().DecodeChange(sent[position]) is not { Admission: ChangeAdmission.Admitted, Value: { } change }
-                    || replica.Apply(change) != ChangeAdmission.Admitted)
+                    || replica.Admit(change) != ChangeAdmission.Admitted)
                 {
                     refused.Add(position);
                 }

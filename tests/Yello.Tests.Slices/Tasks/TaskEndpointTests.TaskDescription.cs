@@ -32,7 +32,9 @@ public sealed partial class TaskEndpointTests
 {
     private static readonly string[] ChangeAnswerMembers = ["missing", "refused", "version"];
 
-    private static readonly string[] ReadAnswerMembers = ["state", "text", "version"];
+    private static readonly string[] ReadAnswerMembers = ["text"];
+
+    private static readonly string[] StateAnswerMembers = ["state", "version"];
 
     // The product's own level writes no request-finished line, so the anchor needs the level the isolation Hosts run at.
     private static readonly Dictionary<string, string> RequestsLogged = new(Configured, StringComparer.Ordinal)
@@ -352,6 +354,7 @@ public sealed partial class TaskEndpointTests
     [Trait("Requirement", "FR-16")]
     [Trait("Requirement", "FR-31")]
     [Trait("Requirement", "AD-1")]
+    [Trait("Requirement", "AR-20")]
     public async Task A_Viewer_is_refused_on_both_surfaces_and_writes_nothing_and_still_reads_the_description()
     {
         var database = Available();
@@ -433,8 +436,9 @@ public sealed partial class TaskEndpointTests
     }
 
     /// <summary>
-    /// The read answers the projection read as a column and a state that loads to the same text, with the server's version:
-    /// exactly <c>{ state, text, version }</c>. A Task never described reads as the empty text with a state that loads empty.
+    /// The read answers the projection read as a column, exactly <c>{ text }</c>; the state route answers a state that loads
+    /// to the same text, with the server's version, exactly <c>{ state, version }</c>. A Task never described reads as the
+    /// empty text with a state that loads empty.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -444,7 +448,9 @@ public sealed partial class TaskEndpointTests
     {
         var database = Available();
         WireResponse? described = null;
+        WireResponse? describedState = null;
         WireResponse? blank = null;
+        WireResponse? blankState = null;
 
         await fixture.Hosts.RunAsync(fixture.ConnectionString!, Configured, async client =>
         {
@@ -455,17 +461,22 @@ public sealed partial class TaskEndpointTests
 
             AssertAnswered(await SendChangesAsync(owner, owner.SpaceId, taskId, BatchOf(editor, editor.Insert(0, "line one\nline two 😀"))), refused: 0);
             described = await ReadAsync(owner, owner.SpaceId, taskId);
+            describedState = await ReadStateAsync(owner, owner.SpaceId, taskId);
             blank = await ReadAsync(owner, owner.SpaceId, untouched);
+            blankState = await ReadStateAsync(owner, owner.SpaceId, untouched);
         });
 
         Assert.Equal(HttpStatusCode.OK, described?.StatusCode);
         Assert.Equal(ReadAnswerMembers, TaskDescriptionWire.MembersOf(described!.Body));
         Assert.Equal("line one\nline two 😀", TaskDescriptionWire.TextIn(described.Body));
-        Assert.Equal("line one\nline two 😀", EditorFrom(described).Text);
+        Assert.Equal(HttpStatusCode.OK, describedState?.StatusCode);
+        Assert.Equal(StateAnswerMembers, TaskDescriptionWire.MembersOf(describedState!.Body));
+        Assert.Equal("line one\nline two 😀", EditorFrom(describedState).Text);
 
         Assert.Equal(HttpStatusCode.OK, blank?.StatusCode);
         Assert.Equal(string.Empty, TaskDescriptionWire.TextIn(blank!.Body));
-        Assert.Equal(string.Empty, EditorFrom(blank).Text);
+        Assert.Equal(HttpStatusCode.OK, blankState?.StatusCode);
+        Assert.Equal(string.Empty, EditorFrom(blankState!).Text);
     }
 
     /// <summary>

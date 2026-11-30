@@ -370,7 +370,7 @@ surfaces).
 | **P-1** | NFR-5 — read p95 ≤ 300 ms, write p95 ≤ 500 ms server-side | LOAD | **R3** | Blocked on B4 |
 | **P-2** | FR-28, AD-29 — Board at 5,000: first paint one bounded seek per column; last page no slower than the first | LOAD | **R4** | Measured after paging to the end |
 | **P-6** | NFR-3 — remote edit renders ≤ 300 ms p95 at 50 ms RTT | LOAD | — | RTT method unknown |
-| **P-7** | NFR-3, AD-11 — local edit renders ≤ 16 ms without a network round trip | E2E | **R15** | Measure early in story 7.4 |
+| **P-7** | NFR-3, AD-11 — local edit renders ≤ 16 ms without a network round trip. *Note (2026-11-30, story 7.4, additive; Lee's decision on Q2, option (a)):* asserted as a frame count - the typed character is painted in the first animation frame after its `keydown` at p95 - not in milliseconds, because the wait for the next frame alone measured ~16 ms at p95 (editor p95 21.6-24.1 ms, plain textarea of the same text 18.9-20.4 ms, empty textarea 15.8-16.2 ms). Milliseconds are still printed. | E2E | **R15** | Measure early in story 7.4 |
 | **P-8** | NFR-3 — presence appears ≤ 2 s, disappears ≤ 10 s | INT | — | |
 | **P-9** | FR-38, AD-18 — rate limiting per Token with `Retry-After`; one Space cannot exhaust another | INT | — | Values unknown |
 | **C-3** | AD-19 — at most two versions served concurrently; a named version gets its own shape | INT | — | |

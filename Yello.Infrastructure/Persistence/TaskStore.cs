@@ -203,9 +203,7 @@ internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator i
         task.StatusId = statusId;
         task.PositionKey = PositionKey.After(last);
 
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        return task;
+        return await dbContext.SaveUnlessGoneAsync(cancellationToken).ConfigureAwait(false) ? task : null;
     }
 
     /// <inheritdoc />
@@ -243,9 +241,9 @@ internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator i
         // A locking read (story 2.9, AC13, open question 18): under READ_COMMITTED_SNAPSHOT a plain read would see the last
         // committed row while a deletion that has already deleted it is uncommitted, and the edit would go on to a 400 or a
         // 0-row UPDATE (a 500). READCOMMITTEDLOCK waits for that writer, as every read did before RCSI, and releases its
-        // shared lock at the statement's end, so it adds no lock to the order the key placers keep. It does not close the
-        // earlier half - a deletion that has locked the row (UPDLOCK, compatible with this read) but not yet deleted it -
-        // which was open before RCSI too (deferred-work.md, story 2.9 code review, owner story 7.4).
+        // shared lock at the statement's end, so it adds no lock to the order the key placers keep. A deletion that has
+        // locked the row (UPDLOCK, compatible with this read) but not yet deleted it leaves the UPDATE touching no row; the
+        // save answers that as not found.
         var task = await dbContext.Tasks
             .FromSql($"SELECT * FROM dbo.[Task] WITH (READCOMMITTEDLOCK) WHERE Id = {taskId}")
             .SingleOrDefaultAsync(cancellationToken)
@@ -288,9 +286,7 @@ internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator i
             task.DueDate = edit.DueDate;
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        return task;
+        return await dbContext.SaveUnlessGoneAsync(cancellationToken).ConfigureAwait(false) ? task : null;
     }
 
     /// <inheritdoc />
@@ -540,9 +536,7 @@ internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator i
         task.StatusId = statusId;
         task.PositionKey = key;
 
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        return TaskMove.Moved(task);
+        return await dbContext.SaveUnlessGoneAsync(cancellationToken).ConfigureAwait(false) ? TaskMove.Moved(task) : TaskMove.NotFound;
     }
 
     private static bool SortsBetween(string? lower, string key, string? upper) =>

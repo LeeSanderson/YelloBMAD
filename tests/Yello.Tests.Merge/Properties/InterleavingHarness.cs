@@ -160,7 +160,7 @@ internal static class InterleavingHarness
     private static SessionStep NextStep(Random random, int replicas)
     {
         var replica = random.Next(replicas);
-        var roll = random.Next(100);
+        var roll = random.Next(105);
 
         return roll switch
         {
@@ -171,7 +171,8 @@ internal static class InterleavingHarness
             < 87 => new DuplicateStep(replica, random.NextDouble()),
             < 92 => new IsolateStep(replica),
             < 97 => new ReconnectStep(replica),
-            _ => new ReloadStep(replica),
+            < 100 => new ReloadStep(replica),
+            _ => new WithdrawStep(replica, random.NextDouble(), random.Next(1, 4), Delete: random.Next(2) == 0),
         };
     }
 }

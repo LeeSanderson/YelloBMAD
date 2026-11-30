@@ -275,6 +275,8 @@ public sealed partial class ActiveSpaceEndpointTests
     [Trait("Requirement", "AD-8")]
     [Trait("Requirement", "AD-20")]
     [Trait("Requirement", "NFR-2")]
+    [Trait("Requirement", "FR-31")]
+    [Trait("Requirement", "AR-20")]
     public async Task A_Viewers_join_and_changes_are_refused_recorded_and_the_connection_stays()
     {
         var database = Available();

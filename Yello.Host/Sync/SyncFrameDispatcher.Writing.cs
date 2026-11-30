@@ -97,28 +97,26 @@ internal sealed partial class SyncFrameDispatcher
                     break;
 
                 default:
-                    // Not recorded: an in-Space not-found crossed no boundary, and the answer is a Task that exists nowhere's.
+                    // The connection held an editing lease on the Task, so it already knew the Task: saying it was deleted
+                    // discloses nothing. Not recorded: an in-Space not-found crossed no boundary.
                     registry.Leave(connection, taskId);
-                    connection.StopsEditing(taskId);
-                    Judge.Refuse(connection, logger, SyncFrameTypes.Changes, taskId, ProblemTypes.NotAvailable);
+                    connection.TellTaskEnded(taskId);
                     break;
             }
         }
 
         /// <summary>
-        /// The batch's admitted changes, to every other editor of the Task, after the commit.
+        /// The changes the batch appended, to every other editor of the Task, after the commit. A change admitted as already
+        /// held was relayed when it was appended, so a resend reaches nobody.
         /// </summary>
         private void Relay(SyncConnection sender, ChangesFrame frame, DescriptionAppend append)
         {
-            var changes = frame.Changes ?? [];
-            var admitted = changes.Where((_, position) => !append.Refused.Contains(position)).ToList();
-
-            if (admitted.Count == 0)
+            if (append.Appended.Count == 0)
             {
                 return;
             }
 
-            var arrived = new ArrivedFrame(frame.TaskId, admitted);
+            var arrived = new ArrivedFrame(frame.TaskId, [.. append.Appended]);
 
             foreach (var editor in registry.OtherEditorsOf(sender, frame.TaskId))
             {

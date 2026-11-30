@@ -214,6 +214,31 @@ internal sealed class SyncLeaseRegistry(IServiceScopeFactory scopes, ILogger<Syn
     }
 
     /// <summary>
+    /// Ends every editing lease on a deleted Task: the places are freed at once, and each connection is told
+    /// <c>task-deleted</c> off the caller's thread, after any frame it is serving. The connections stay open: a Task's end
+    /// is per Task, not per connection.
+    /// </summary>
+    /// <param name="spaceId">The Space.</param>
+    /// <param name="taskId">The deleted Task.</param>
+    internal void EndTask(Guid spaceId, Guid taskId)
+    {
+        List<SyncConnection> editors = [];
+
+        Guarded(() =>
+        {
+            if (_editors.Remove((spaceId, taskId), out var held))
+            {
+                editors.AddRange(held);
+            }
+        });
+
+        foreach (var connection in editors)
+        {
+            connection.TaskEnded(taskId);
+        }
+    }
+
+    /// <summary>
     /// Ends every connection <c>restarting</c>, when the process is stopping: leases never outlive it, and each client
     /// reconnects to the next process and is authorised again.
     /// </summary>

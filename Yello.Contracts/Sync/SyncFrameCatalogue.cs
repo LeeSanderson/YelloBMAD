@@ -18,7 +18,7 @@ public static class SyncFrameCatalogue
     /// </summary>
     public static IReadOnlyDictionary<string, string> Equivalents { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        [SyncFrameTypes.Join] = TaskRoutes.Description,
+        [SyncFrameTypes.Join] = TaskRoutes.DescriptionState,
         [SyncFrameTypes.Changes] = TaskRoutes.DescriptionChanges,
     }.ToFrozenDictionary(StringComparer.Ordinal);
 }

@@ -132,6 +132,33 @@ public sealed class YelloDbContext(
     /// </summary>
     internal Guid? ScopedAccountId => _accountScope.AccountId;
 
+    /// <summary>
+    /// Saves the tracked changes, unless a row they update was deleted after it was read: then nothing is saved, the
+    /// changes are dropped, and the caller answers not found rather than a <c>500</c>.
+    /// </summary>
+    /// <remarks>
+    /// An attribute edit reads its Task without the row lock a deletion takes, so a deletion that locked the row first and
+    /// commits while the edit waits at its <c>UPDATE</c> leaves that statement touching no row.
+    /// </remarks>
+    /// <param name="cancellationToken">The request's cancellation token.</param>
+    /// <returns>Whether the changes were saved.</returns>
+    internal async Task<bool> SaveUnlessGoneAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Nothing tracked may be saved later on the strength of a row that is gone.
+            ChangeTracker.Clear();
+
+            return false;
+        }
+    }
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

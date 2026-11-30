@@ -101,8 +101,8 @@ public static class TaskRoutes
     public static string AssigneeOf(Guid spaceId, Guid taskId) => $"/api/v1/spaces/{spaceId:D}/tasks/{taskId:D}/assignee";
 
     /// <summary>
-    /// <c>GET</c> one Task's description here: <c>200</c> with a <see cref="TaskDescriptionResponse"/>, the projection as text
-    /// and the encoded state an editor starts from. Every Role reads it; both surfaces.
+    /// <c>GET</c> one Task's description here: <c>200</c> with a <see cref="TaskDescriptionResponse"/>, the projection as
+    /// text. Every Role reads it; both surfaces.
     /// </summary>
     public static string Description => "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/description";
 
@@ -113,6 +113,21 @@ public static class TaskRoutes
     /// <param name="taskId">The Task.</param>
     /// <returns>The path.</returns>
     public static string DescriptionOf(Guid spaceId, Guid taskId) => $"/api/v1/spaces/{spaceId:D}/tasks/{taskId:D}/description";
+
+    /// <summary>
+    /// <c>GET</c> the state an editor of one Task's description bootstraps from here: <c>200</c> with a
+    /// <see cref="TaskDescriptionStateResponse"/>; <c>403</c> for a Role that may not edit the description; the boundary's
+    /// <c>404</c> for a Task that is not there. Both surfaces.
+    /// </summary>
+    public static string DescriptionState => "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/description/state";
+
+    /// <summary>
+    /// One Task's description state path, as a client calls it.
+    /// </summary>
+    /// <param name="spaceId">The Space.</param>
+    /// <param name="taskId">The Task.</param>
+    /// <returns>The path.</returns>
+    public static string DescriptionStateOf(Guid spaceId, Guid taskId) => $"/api/v1/spaces/{spaceId:D}/tasks/{taskId:D}/description/state";
 
     /// <summary>
     /// <c>POST</c> a <see cref="TaskDescriptionChangesRequest"/> here: <c>200</c> with a

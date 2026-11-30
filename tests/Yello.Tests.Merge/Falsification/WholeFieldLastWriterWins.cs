@@ -273,6 +273,12 @@ internal sealed class WholeFieldLastWriterWins : ITextMergeStrategy
             return ChangeAdmission.Admitted;
         }
 
+        // A whole-text overwrite builds on nothing, so the only thing strict admission can refuse is a runaway clock.
+        public ChangeAdmission Admit(TextChange change) =>
+            TryDecode(change.Encoded.Span, out var decoded) == ChangeAdmission.Admitted && decoded!.Clock - _clock > ITextReplica.IdentityAllowance
+                ? ChangeAdmission.ImplausibleIdentity
+                : Apply(change);
+
         public IReadOnlyList<TextChange> ChangesMissingFrom(ReplicaVersion version)
         {
             if (!TryReadIds(version.Encoded.Span, out var held))

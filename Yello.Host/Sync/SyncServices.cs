@@ -1,4 +1,5 @@
 using Yello.Application.Memberships;
+using Yello.Application.Tasks;
 
 namespace Yello.Host.Sync;
 
@@ -8,8 +9,8 @@ namespace Yello.Host.Sync;
 internal static class SyncServices
 {
     /// <summary>
-    /// The registry and dispatcher (one per process), the <c>MembershipChanged</c> subscriber, the Account-wide end and the
-    /// settings.
+    /// The registry and dispatcher (one per process), the <c>MembershipChanged</c> and Task deletion subscribers, the
+    /// Account-wide end and the settings.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The configuration the settings are read from.</param>
@@ -21,6 +22,7 @@ internal static class SyncServices
         services.AddSingleton<SyncFrameDispatcher>();
         services.AddSingleton<ISyncSessions, SyncSessions>();
         services.AddScoped<IMembershipChangeSubscriber, SyncLeaseInvalidation>();
+        services.AddScoped<ITaskDeletionSubscriber, SyncTaskEnd>();
 
         return services;
     }

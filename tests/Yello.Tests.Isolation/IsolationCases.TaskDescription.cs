@@ -8,11 +8,12 @@ using Yello.Tests.Shared;
 namespace Yello.Tests.Isolation;
 
 /// <summary>
-/// A Task's description, on both surfaces and both routes. The change route and the read route are reached from another
+/// A Task's description, on every surface and all three routes. The change, read and state routes are reached from another
 /// Space (the boundary <c>404</c>, recorded) and with another Space's Task under the caller's own Space path (the in-Space
-/// <c>404</c>, byte-identical to a random id). A Viewer is the Role refusal on the change route and is served on the read
-/// route, and a Token bound to an Account's other Space is refused as a non-member's would be. No refused row leaves a
-/// description behind.
+/// <c>404</c>, byte-identical to a random id). A Viewer is the Role refusal on the change and state routes and is served
+/// the text alone on the read route, and a Token bound to an Account's other Space is refused as a non-member's would be.
+/// The channel's <c>join</c> is the state route's equivalent, so the plain read is reached by no frame. No refused row
+/// leaves a description behind.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -61,7 +62,7 @@ internal static partial class IsolationCases
                     foreign.SpaceId,
                     Other: foreign);
             },
-            Http(new BoundaryNotFound(), new SyncFrameRefused(SyncFrameTypes.Join, ProblemTypes.NotAvailable))),
+            Http(new BoundaryNotFound(), NoFrame)),
 
         // Another Space's Task under the caller's own Space path is a Task that never existed there: the unrecorded in-Space
         // not-found, byte-identical to a random Task id. A leak would write into the foreign Task's log.
@@ -104,7 +105,7 @@ internal static partial class IsolationCases
                     TargetSpaceId: null,
                     Other: foreign);
             },
-            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), new SyncFrameRefused(SyncFrameTypes.Join, ProblemTypes.NotAvailable))),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
 
         new IsolationCase(
             "ISO-RECORD-KIND-DESCRIPTION-CHANGES-VIEWER", "V-1, C-6, FR-16, X-9", IsolationVector.RecordKind, HttpMethod.Post, TaskDescriptionWire.ChangesRoute,
@@ -129,13 +130,63 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(viewer, HttpMethod.Get, [new(path, path)], TargetSpaceId: null);
             },
-            Http(new Served(HttpStatusCode.OK, ServedAnEmptyDescriptionAsync, "200, the empty projection and a state; a Viewer reads the description"), new SyncFrameRefused(SyncFrameTypes.Join, ProblemTypes.InsufficientRole))),
+            Http(new Served(HttpStatusCode.OK, ServedAnEmptyDescriptionAsync, "200, the empty projection and nothing else; a Viewer reads the text"), NoFrame)),
 
         // One row per Space-scoped route a Token reaches. By Session the Account writes to and reads a Task of its second
         // Space; by the first Space's Token each is a non-member's.
         TokenOwnOtherSpace("DESCRIPTION-CHANGES", HttpMethod.Post, TaskDescriptionWire.ChangesRoute, HttpStatusCode.OK, sa2 => TaskDescriptionWire.ChangesOf(sa2.SpaceId, sa2.TaskIds[0]), OneInsert, HoldsTheDescription).WithSync(new SyncFrameServed(SyncFrameTypes.Changes)),
 
-        TokenOwnOtherSpace("DESCRIPTION", HttpMethod.Get, TaskDescriptionWire.Route, HttpStatusCode.OK, sa2 => TaskDescriptionWire.Of(sa2.SpaceId, sa2.TaskIds[0])).WithSync(new SyncFrameServed(SyncFrameTypes.Join)),
+        TokenOwnOtherSpace("DESCRIPTION", HttpMethod.Get, TaskDescriptionWire.Route, HttpStatusCode.OK, sa2 => TaskDescriptionWire.Of(sa2.SpaceId, sa2.TaskIds[0])),
+
+        TokenOwnOtherSpace("DESCRIPTION-STATE", HttpMethod.Get, TaskDescriptionWire.StateRoute, HttpStatusCode.OK, sa2 => TaskDescriptionWire.StateOf(sa2.SpaceId, sa2.TaskIds[0])).WithSync(new SyncFrameServed(SyncFrameTypes.Join)),
+
+        new IsolationCase(
+            "ISO-DESCRIPTION-STATE-FOREIGN-SPACE", "I-1", IsolationVector.DirectIdentifier, HttpMethod.Get, TaskDescriptionWire.StateRoute,
+            async world =>
+            {
+                var foreign = await world.NewActorAsync("Ds");
+                var (_, taskId) = await SeedProjectWithTaskAsync(foreign);
+
+                return new CaseRequest(
+                    world.A,
+                    HttpMethod.Get,
+                    [new(TaskDescriptionWire.StateOf(foreign.SpaceId, taskId), TaskDescriptionWire.StateOf(Guid.NewGuid(), taskId))],
+                    foreign.SpaceId,
+                    Other: foreign);
+            },
+            Http(new BoundaryNotFound(), new SyncFrameRefused(SyncFrameTypes.Join, ProblemTypes.NotAvailable))),
+
+        new IsolationCase(
+            "ISO-DESCRIPTION-STATE-FOREIGN-TASK-IN-OWN-SPACE", "I-1, I-4, I-13", IsolationVector.DeepLink, HttpMethod.Get, TaskDescriptionWire.StateRoute,
+            async world =>
+            {
+                var own = await world.NewActorAsync("Du");
+                var foreign = await world.NewActorAsync("Dx");
+                var (_, foreignTask) = await SeedProjectWithTaskAsync(foreign);
+
+                _ = await SeedProjectWithTaskAsync(own);
+
+                return new CaseRequest(
+                    own,
+                    HttpMethod.Get,
+                    [new(TaskDescriptionWire.StateOf(own.SpaceId, foreignTask), TaskDescriptionWire.StateOf(own.SpaceId, Guid.NewGuid()))],
+                    TargetSpaceId: null,
+                    Other: foreign);
+            },
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), new SyncFrameRefused(SyncFrameTypes.Join, ProblemTypes.NotAvailable))),
+
+        // The state carries every deleted character, so it declares the edit capability: a Viewer is the Role refusal,
+        // recorded, before any handler, and its join is refused the same way.
+        new IsolationCase(
+            "ISO-RECORD-KIND-DESCRIPTION-STATE-VIEWER", "V-1, C-6, FR-31, X-9", IsolationVector.RecordKind, HttpMethod.Get, TaskDescriptionWire.StateRoute,
+            async world =>
+            {
+                var (viewer, taskId) = await ViewerWithATaskAsync(world, "Dz");
+                var path = TaskDescriptionWire.StateOf(viewer.SpaceId, taskId);
+
+                return new CaseRequest(viewer, HttpMethod.Get, [new(path, path)], viewer.SpaceId);
+            },
+            Http(new RoleRefused(TaskDescriptionWire.EditCapabilityCode), new SyncFrameRefused(SyncFrameTypes.Join, ProblemTypes.InsufficientRole))),
     ];
 
     /// <summary>
@@ -185,8 +236,8 @@ internal static partial class IsolationCases
 
     private static Task ServedAnEmptyDescriptionAsync(IsolationWorld world, CaseRequest request, WireResponse answer)
     {
+        Assert.Equal(["text"], TaskDescriptionWire.MembersOf(answer.Body));
         Assert.Equal(string.Empty, TaskDescriptionWire.TextIn(answer.Body));
-        Assert.NotNull(TaskDescriptionWire.StateIn(answer.Body));
 
         return Task.CompletedTask;
     }

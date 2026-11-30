@@ -7,15 +7,21 @@ namespace Yello.Client.Components;
 /// </summary>
 /// <remarks>
 /// <b>The changed span is what lies between the common prefix and the common suffix</b> of the text before and after, so a
-/// keystroke, a paste over a selection and an undo each become at most one delete and one insert. Neither boundary may fall
-/// between the halves of a surrogate pair: the merge refuses an index that splits one, and a character is never half
-/// changed.
+/// keystroke, a paste over a selection and an undo each become at most one delete and one insert, the insert split only
+/// when it is very long. Neither boundary may fall between the halves of a surrogate pair: the merge refuses an index that
+/// splits one, and a character is never half changed.
 /// </remarks>
 internal static class TextDiff
 {
     /// <summary>
+    /// The most scalars one insert carries. A paste longer than this travels as several inserts, each after the last, so no
+    /// single change outgrows a batch and is refused for its size.
+    /// </summary>
+    internal const int MostScalarsPerInsert = 16_384;
+
+    /// <summary>
     /// Applies the edit from <paramref name="before"/> to <paramref name="after"/> to the replica and adds its changes to
-    /// <paramref name="changes"/>: a delete, an insert, both in that order, or none.
+    /// <paramref name="changes"/>: a delete, then the inserted text as one insert or, when it is long, several chained ones.
     /// </summary>
     /// <remarks>
     /// Each change is added as soon as the replica has made it, so a delete the replica holds is never lost to an insert
@@ -36,9 +42,12 @@ internal static class TextDiff
             changes.Add(replica.Delete(prefix, removed));
         }
 
-        if (inserted > 0)
+        var at = prefix;
+
+        foreach (var piece in Pieces(after.AsSpan(prefix, inserted)))
         {
-            changes.Add(replica.Insert(prefix, after.Substring(prefix, inserted)));
+            changes.Add(replica.Insert(at, piece));
+            at += piece.Length;
         }
     }
 
@@ -98,6 +107,32 @@ internal static class TextDiff
         }
 
         return suffix > 0 && (SplitsAPair(before, before.Length - suffix) || SplitsAPair(after, after.Length - suffix)) ? suffix - 1 : suffix;
+    }
+
+    /// <summary>
+    /// The inserted text in pieces of at most <see cref="MostScalarsPerInsert"/> scalars, never splitting a surrogate pair;
+    /// an unpaired surrogate is left in its piece for the replica to refuse.
+    /// </summary>
+    private static List<string> Pieces(ReadOnlySpan<char> text)
+    {
+        var pieces = new List<string>();
+        var start = 0;
+
+        while (start < text.Length)
+        {
+            var end = start;
+
+            for (var scalars = 0; end < text.Length && scalars < MostScalarsPerInsert; scalars++)
+            {
+                _ = System.Text.Rune.DecodeFromUtf16(text[end..], out _, out var consumed);
+                end += consumed;
+            }
+
+            pieces.Add(text[start..end].ToString());
+            start = end;
+        }
+
+        return pieces;
     }
 
     private static bool SplitsAPair(string text, int index) =>

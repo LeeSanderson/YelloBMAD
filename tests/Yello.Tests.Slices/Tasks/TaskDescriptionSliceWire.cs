@@ -47,13 +47,13 @@ internal static class TaskDescriptionSliceWire
     public static ITextReplica NewEditor() => Strategy.CreateReplica(new ReplicaId(Guid.NewGuid()));
 
     /// <summary>
-    /// An editor bootstrapped from a read answer's state, under a fresh identity.
+    /// An editor bootstrapped from a state answer, under a fresh identity.
     /// </summary>
     public static ITextReplica EditorFrom(WireResponse read)
     {
         var state = TaskDescriptionWire.StateIn(read.Body);
 
-        Assert.True(state is not null, $"The read answer carries no state: {read.Body}");
+        Assert.True(state is not null, $"The state answer carries no state: {read.Body}");
 
         var loaded = Strategy.LoadReplica(new ReplicaId(Guid.NewGuid()), state);
 
@@ -81,6 +81,9 @@ internal static class TaskDescriptionSliceWire
 
     public static Task<WireResponse> ReadAsync(Actor actor, Guid spaceId, Guid taskId) =>
         actor.Session.GetAsync(TaskDescriptionWire.Of(spaceId, taskId));
+
+    public static Task<WireResponse> ReadStateAsync(Actor actor, Guid spaceId, Guid taskId) =>
+        actor.Session.GetAsync(TaskDescriptionWire.StateOf(spaceId, taskId));
 
     public static Task<WireResponse> ReadWithTokenAsync(Actor actor, string token, Guid spaceId, Guid taskId) =>
         actor.Session.GetWithTokenAsync(TaskDescriptionWire.Of(spaceId, taskId), token);

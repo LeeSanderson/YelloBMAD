@@ -35,7 +35,7 @@ public sealed partial class TaskEndpointTests
     /// </summary>
     /// <param name="attribute">The attribute the edit changes.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC9 - the attribute edit's UPDATE finds no row and throws DbUpdateConcurrencyException, a 500")]
+    [Theory]
     [InlineData("title")]
     [InlineData("dueDate")]
     [Trait("Requirement", "AR-34")]

@@ -86,26 +86,34 @@ internal sealed class TaskDescriptionStore(
         return new DescriptionRead(task.Description, replica.EncodeState(), replica.Version.Encoded);
     }
 
-    private async Task<DescriptionAppend> AppendAsync(Append append, CancellationToken cancellationToken)
-    {
-        await ApplicationLocks.TakeMembershipsSharedAsync(dbContext, cancellationToken).ConfigureAwait(false);
-
-        // A plain read after the lock is granted: under READ_COMMITTED_SNAPSHOT it sees whatever the holder committed.
-        var authorRole = await dbContext.Memberships
+    /// <inheritdoc />
+    public Task<string?> ReadTextAsync(Guid taskId, CancellationToken cancellationToken) =>
+        dbContext.Tasks
             .AsNoTracking()
-            .Where(membership => membership.AccountId == append.AuthorAccountId)
-            .Select(membership => new { membership.Role })
-            .SingleOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
+            .Where(candidate => candidate.Id == taskId)
+            .Select(candidate => candidate.Description)
+            .SingleOrDefaultAsync(cancellationToken);
 
-        if (authorRole is null)
+    /// <inheritdoc />
+    public async Task<DescriptionRead?> JoinAsync(Guid spaceId, Guid taskId, Guid origin, Guid accountId, CancellationToken cancellationToken)
+    {
+        var read = await ReadAsync(taskId, cancellationToken).ConfigureAwait(false);
+
+        if (read is null)
         {
-            return DescriptionAppend.MembershipLost;
+            return null;
         }
 
-        if (!append.AuthorHeldBy.Contains(authorRole.Role))
+        return await DescriptionAdmission.BindAsync(dbContext, spaceId, taskId, origin, accountId, cancellationToken).ConfigureAwait(false)
+            ? read
+            : null;
+    }
+
+    private async Task<DescriptionAppend> AppendAsync(Append append, CancellationToken cancellationToken)
+    {
+        if (await DescriptionAdmission.AuthorLostAsync(dbContext, append.AuthorAccountId, append.AuthorHeldBy, cancellationToken).ConfigureAwait(false) is { } lost)
         {
-            return DescriptionAppend.AuthorityLost;
+            return lost;
         }
 
         if (!await LockAsync(append.TaskId, cancellationToken).ConfigureAwait(false))
@@ -114,7 +122,13 @@ internal sealed class TaskDescriptionStore(
         }
 
         var log = await RebuildAsync(append.TaskId, cancellationToken).ConfigureAwait(false);
-        var (refused, appended) = DescriptionReplica.Admit(merge, log.Replica, append.Batch);
+        var (refused, appended) = await DescriptionAdmission.AdmitAsync(
+            dbContext,
+            merge,
+            log.Replica,
+            (append.SpaceId, append.TaskId, append.AuthorAccountId),
+            append.Batch,
+            cancellationToken).ConfigureAwait(false);
 
         if (appended.Count > 0)
         {
@@ -126,8 +140,10 @@ internal sealed class TaskDescriptionStore(
             DescriptionAppendOutcome.Applied,
             refused,
             log.Replica.Version.Encoded,
-            [.. log.Replica.ChangesMissingFrom(append.Client).Select(change => change.Encoded)]);
+            [.. log.Replica.ChangesMissingFrom(append.Client).Select(change => change.Encoded)],
+            [.. appended.Select(payload => new ReadOnlyMemory<byte>(payload))]);
     }
+
 
     /// <summary>
     /// Whether the Task is visible, and if so its row, taken under the lock every Task row locker takes.

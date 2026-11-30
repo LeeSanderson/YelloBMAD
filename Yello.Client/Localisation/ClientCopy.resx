@@ -2163,4 +2163,8 @@
     <value>No description.</value>
     <comment>What a Role that may not edit the description reads when the Task has none.</comment>
   </data>
+  <data name="TaskDeletedWhileEditing" xml:space="preserve">
+    <value>This Task was deleted. Your text below was not saved.</value>
+    <comment>Stated in the description region when the Task is deleted while it is being edited; the person's text stays below it as text.</comment>
+  </data>
 </root>

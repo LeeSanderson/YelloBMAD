@@ -48,7 +48,7 @@ public sealed class SyncChannelGateTests
 
     private static readonly string[] FrameTypes =
     [
-        "answer", "arrived", "changes", "edit-refused", "join", "joined", "leave", "ping", "pong", "refused", "welcome",
+        "answer", "arrived", "changes", "edit-refused", "join", "joined", "leave", "ping", "pong", "refused", "task-deleted", "welcome",
     ];
 
     /// <summary>
@@ -177,6 +177,7 @@ public sealed class SyncChannelGateTests
             (new Yello.Contracts.Sync.RefusedFrame(null, "urn:p"), """{"problem":"urn:p","type":"refused"}"""),
             (new Yello.Contracts.Sync.PingFrame(), """{"type":"ping"}"""),
             (new Yello.Contracts.Sync.PongFrame(), """{"type":"pong"}"""),
+            (new Yello.Contracts.Sync.TaskDeletedFrame(task), """{"taskId":"11111111-1111-1111-1111-111111111111","type":"task-deleted"}"""),
         ];
 
         Assert.Equal(

@@ -122,6 +122,40 @@ internal sealed record ReconnectStep(int Replica) : SessionStep
 }
 
 /// <summary>
+/// A replica's latest edit refused by the server and withdrawn: an insert, or a delete of visible text. Nothing builds on
+/// it, because the replica withdraws it before it edits again, as a client does on the refusal.
+/// </summary>
+internal sealed record WithdrawStep(int Replica, double Position, int Length, bool Delete) : SessionStep
+{
+    public override void Run(Network network, Glyphs glyphs)
+    {
+        var text = network[Replica].Text;
+
+        if (Delete)
+        {
+            if (text.Length == 0)
+            {
+                return;
+            }
+
+            var index = Utf16.IndexOf(text, ScalarAt(text, Position, endAllowed: false));
+            var length = Utf16.LengthOf(text, index, Length);
+
+            network.Refused(Replica, replica => replica.Delete(index, length), string.Empty);
+
+            return;
+        }
+
+        var at = Utf16.IndexOf(text, ScalarAt(text, Position, endAllowed: true));
+        var typed = glyphs.Take(Length);
+
+        network.Refused(Replica, replica => replica.Insert(at, typed), typed);
+    }
+
+    public override string ToString() => $"replica {Replica} has its {(Delete ? "delete" : "insert")} of {Length} at {Format(Position)} refused and withdrawn";
+}
+
+/// <summary>
 /// A replica replaced by a reload of its own encoded state, as the server rebuilds a description from its snapshot.
 /// </summary>
 internal sealed record ReloadStep(int Replica) : SessionStep

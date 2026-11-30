@@ -60,4 +60,9 @@ public static class SyncFrameTypes
     /// Outbound: the answer to <see cref="Ping"/>.
     /// </summary>
     public static string Pong => "pong";
+
+    /// <summary>
+    /// Outbound: a joined Task was deleted and its editing lease has ended; the connection stays.
+    /// </summary>
+    public static string TaskDeleted => "task-deleted";
 }

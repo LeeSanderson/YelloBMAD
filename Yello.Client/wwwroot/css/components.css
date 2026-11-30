@@ -1367,6 +1367,10 @@
     color: var(--text-muted);
 }
 
+.task-detail__description-deleted {
+    margin-block: 0;
+}
+
 /* An empty live region stays in the accessibility tree, so its next text is announced, but takes no room. */
 .task-detail__refusal:empty,
 .task-detail__sentinel {

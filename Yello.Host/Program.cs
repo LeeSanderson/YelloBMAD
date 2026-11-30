@@ -59,11 +59,13 @@ using Yello.Application.Tasks.CreateTask;
 using Yello.Application.Tasks.DeleteTask;
 using Yello.Application.Tasks.EditTaskAttributes;
 using Yello.Application.Tasks.EditTaskDescription;
+using Yello.Application.Tasks.JoinTaskDescription;
 using Yello.Application.Tasks.MoveTask;
 using Yello.Application.Tasks.MoveStatusTasksToProject;
 using Yello.Application.Tasks.MoveTaskToProject;
 using Yello.Application.Tasks.ViewTask;
 using Yello.Application.Tasks.ViewTaskDescription;
+using Yello.Application.Tasks.ViewTaskDescriptionState;
 using Yello.Contracts.Accounts;
 using Yello.Contracts.Localisation;
 using Yello.Host;
@@ -165,6 +167,8 @@ builder.Services.AddScoped<EditTaskAttributesHandler>();
 builder.Services.AddScoped<DeleteTaskHandler>();
 builder.Services.AddScoped<EditTaskDescriptionHandler>();
 builder.Services.AddScoped<ViewTaskDescriptionHandler>();
+builder.Services.AddScoped<ViewTaskDescriptionStateHandler>();
+builder.Services.AddScoped<JoinTaskDescriptionHandler>();
 builder.Services.AddScoped<MoveTaskHandler>();
 builder.Services.AddScoped<MoveTaskToProjectHandler>();
 builder.Services.AddScoped<MoveStatusTasksToProjectHandler>();
@@ -593,6 +597,7 @@ api.MapDeleteTask();
 // changes, never text, under EditTaskDescriptionCollaboratively, so a Viewer is refused before the handler. Both surfaces;
 // no bound.
 api.MapViewTaskDescription();
+api.MapViewTaskDescriptionState();
 api.MapEditTaskDescription();
 
 // Task move (story 2.6). POST /api/v1/spaces/{spaceId}/tasks/{taskId}/move places the Task in a Status after a named

@@ -14,7 +14,7 @@ namespace Yello.Tests.Merge.Properties;
 [Trait("Requirement", "AD-12")]
 public sealed class WithdrawStepHarnessTests
 {
-    [Fact(Skip = "red: AC5 - InterleavingHarness generates no WithdrawStep yet")]
+    [Fact]
     public void The_sessions_the_PR_run_explores_include_withdrawals()
     {
         var kinds = Enumerable.Range(InterleavingPropertyTests.PrFirstSeed, InterleavingPropertyTests.PrBudget)

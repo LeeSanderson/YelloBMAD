@@ -78,17 +78,17 @@ internal sealed class SyncConnection : IDisposable
     /// </summary>
     /// <param name="spaceId">The Space the Task is in.</param>
     /// <param name="join">The join, naming the Task.</param>
-    /// <param name="arrived">What runs when another editor's committed changes arrive for the Task.</param>
+    /// <param name="editor">What runs when another editor's committed changes arrive for the Task, or the Task is deleted.</param>
     /// <param name="cancellationToken">The Space's token.</param>
     /// <returns>The <c>joined</c> or refusing frame, or <c>null</c> when the channel could not answer.</returns>
-    internal async Task<JsonElement?> JoinAsync(Guid spaceId, JoinFrame join, Func<ArrivedFrame, Task> arrived, CancellationToken cancellationToken)
+    internal async Task<JsonElement?> JoinAsync(Guid spaceId, JoinFrame join, SyncEditorLink.Callbacks editor, CancellationToken cancellationToken)
     {
         if (_spaceId != spaceId || !await SyncSockets.WaitAsync(_opened.Task, cancellationToken).ConfigureAwait(false))
         {
             return null;
         }
 
-        var link = new SyncEditorLink(arrived);
+        var link = new SyncEditorLink(editor);
 
         // A panel reopened on the same Task before the last one let go: the newer editor owns the Task's lease now.
         if (_editors.Remove(join.TaskId, out var earlier))
@@ -141,10 +141,10 @@ internal sealed class SyncConnection : IDisposable
     /// Releases the editing lease on a Task, when the editor asking still holds it.
     /// </summary>
     /// <param name="taskId">The Task.</param>
-    /// <param name="arrived">The editor's own callback, which names its hold.</param>
-    internal void Leave(Guid taskId, Func<ArrivedFrame, Task> arrived)
+    /// <param name="editor">The editor's own callbacks, which name its hold.</param>
+    internal void Leave(Guid taskId, SyncEditorLink.Callbacks editor)
     {
-        if (_editors.TryGetValue(taskId, out var held) && held.Arrived == arrived && _editors.Remove(taskId, out var link))
+        if (_editors.TryGetValue(taskId, out var held) && ReferenceEquals(held.Editor, editor) && _editors.Remove(taskId, out var link))
         {
             link.Abandon();
             _ = SendAsync(new LeaveFrame(taskId));

@@ -18,13 +18,13 @@ internal static partial class MergeCases
         var text = server.Text;
         var version = server.Version.Encoded.ToArray();
 
-        Assert.Equal(StrictAdmission.MissingDependency, StrictAdmission.Admit(server, anchored));
+        Assert.Equal(ChangeAdmission.MissingDependency, server.Admit(anchored));
         Assert.Equal(text, server.Text);
         Assert.Equal(version, server.Version.Encoded.ToArray());
 
         // The refusal is about order, not the change: once what it builds on is admitted, the same bytes are placeable.
-        Assert.Equal(ChangeAdmission.Admitted, StrictAdmission.Admit(server, unseen));
-        Assert.Equal(ChangeAdmission.Admitted, StrictAdmission.Admit(server, anchored));
+        Assert.Equal(ChangeAdmission.Admitted, server.Admit(unseen));
+        Assert.Equal(ChangeAdmission.Admitted, server.Admit(anchored));
         Assert.Equal("abc", server.Text);
     }
 
@@ -39,7 +39,7 @@ internal static partial class MergeCases
         var delete = builder.Delete(1, 1);
         var version = server.Version.Encoded.ToArray();
 
-        Assert.Equal(StrictAdmission.MissingDependency, StrictAdmission.Admit(server, delete));
+        Assert.Equal(ChangeAdmission.MissingDependency, server.Admit(delete));
         Assert.Equal(string.Empty, server.Text);
         Assert.Equal(version, server.Version.Encoded.ToArray());
     }
@@ -56,8 +56,8 @@ internal static partial class MergeCases
         var second = builder.Insert(2, "z");
         var version = server.Version.Encoded.ToArray();
 
-        Assert.Equal(StrictAdmission.MissingDependency, StrictAdmission.Admit(server, first));
-        Assert.Equal(StrictAdmission.MissingDependency, StrictAdmission.Admit(server, second));
+        Assert.Equal(ChangeAdmission.MissingDependency, server.Admit(first));
+        Assert.Equal(ChangeAdmission.MissingDependency, server.Admit(second));
         Assert.Equal(string.Empty, server.Text);
         Assert.Equal(version, server.Version.Encoded.ToArray());
     }
@@ -68,12 +68,12 @@ internal static partial class MergeCases
 
         // Withdrawn inserts still advance the sender's identities, which is how an honest client jumps at all; one character
         // more than the allowance takes the next insert past it.
-        sender.Withdraw(sender.Insert(4, new string('w', StrictAdmission.IdentityAllowance)).Id);
+        sender.Withdraw(sender.Insert(4, new string('w', ITextReplica.IdentityAllowance)).Id);
 
         var jump = sender.Insert(4, "!");
         var version = server.Version.Encoded.ToArray();
 
-        Assert.Equal(StrictAdmission.ImplausibleIdentity, StrictAdmission.Admit(server, jump));
+        Assert.Equal(ChangeAdmission.ImplausibleIdentity, server.Admit(jump));
         Assert.Equal("base", server.Text);
         Assert.Equal(version, server.Version.Encoded.ToArray());
     }
@@ -82,9 +82,9 @@ internal static partial class MergeCases
     {
         var (sender, server) = SeededPair(strategy, "base");
 
-        sender.Withdraw(sender.Insert(4, new string('w', StrictAdmission.IdentityAllowance - 1)).Id);
+        sender.Withdraw(sender.Insert(4, new string('w', ITextReplica.IdentityAllowance - 1)).Id);
 
-        Assert.Equal(ChangeAdmission.Admitted, StrictAdmission.Admit(server, sender.Insert(4, "!")));
+        Assert.Equal(ChangeAdmission.Admitted, server.Admit(sender.Insert(4, "!")));
         Assert.Equal("base!", server.Text);
         Assert.Equal(server.Text, sender.Text);
     }
@@ -101,13 +101,13 @@ internal static partial class MergeCases
         var first = sender.Insert(1, "R");
         var second = sender.Insert(2, "S");
 
-        Assert.Equal(StrictAdmission.MissingDependency, StrictAdmission.Admit(server, first));
-        Assert.Equal(StrictAdmission.MissingDependency, StrictAdmission.Admit(server, second));
+        Assert.Equal(ChangeAdmission.MissingDependency, server.Admit(first));
+        Assert.Equal(ChangeAdmission.MissingDependency, server.Admit(second));
 
         sender.Withdraw(second.Id);
         sender.Withdraw(first.Id);
 
-        Assert.Equal(ChangeAdmission.Admitted, StrictAdmission.Admit(server, unseen));
+        Assert.Equal(ChangeAdmission.Admitted, server.Admit(unseen));
 
         // An echo of a withdrawn change is admitted as already settled and changes nothing.
         Assert.Equal(ChangeAdmission.Admitted, sender.Apply(first));

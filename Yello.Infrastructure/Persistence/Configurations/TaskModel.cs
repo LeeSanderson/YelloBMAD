@@ -20,5 +20,6 @@ internal static class TaskModel
         modelBuilder.ApplyConfiguration(new LabelConfiguration(context));
         modelBuilder.ApplyConfiguration(new TaskLabelConfiguration(context));
         modelBuilder.ApplyConfiguration(new TaskDescriptionChangeConfiguration(context));
+        modelBuilder.ApplyConfiguration(new TaskDescriptionOriginConfiguration(context));
     }
 }

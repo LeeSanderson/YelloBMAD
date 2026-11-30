@@ -39,6 +39,13 @@ internal static class SyncFrames
             ? refused.Limit
             : null;
 
+    /// <summary>
+    /// Whether the frame says the Task was deleted.
+    /// </summary>
+    /// <param name="frame">The frame.</param>
+    /// <returns>Whether it is <c>task-deleted</c>.</returns>
+    internal static bool TaskDeleted(JsonElement frame) => Is(frame, SyncFrameTypes.TaskDeleted);
+
     private static bool Is(JsonElement frame, string type) =>
         frame.TryGetProperty("type", out var typed) && string.Equals(typed.GetString(), type, StringComparison.Ordinal);
 }

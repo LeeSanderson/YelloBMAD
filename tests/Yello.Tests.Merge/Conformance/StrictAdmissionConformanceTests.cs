@@ -15,27 +15,27 @@ namespace Yello.Tests.Merge.Conformance;
 [Trait("Requirement", "AD-12")]
 public sealed class StrictAdmissionConformanceTests
 {
-    [Fact(Skip = "red: AC5 - ITextReplica.Admit and ChangeAdmission.MissingDependency do not exist yet")]
+    [Fact]
     public void A_change_anchored_on_a_character_the_replica_does_not_hold_is_refused_and_leaves_it_unchanged() =>
         MergeCases.A_change_anchored_on_a_character_the_replica_does_not_hold_is_refused_and_leaves_it_unchanged(Candidate.Strategy);
 
-    [Fact(Skip = "red: AC5 - ITextReplica.Admit and ChangeAdmission.MissingDependency do not exist yet")]
+    [Fact]
     public void A_delete_of_characters_the_replica_does_not_hold_is_refused() =>
         MergeCases.A_delete_of_characters_the_replica_does_not_hold_is_refused(Candidate.Strategy);
 
-    [Fact(Skip = "red: AC5 - strict admission does not exist yet, so a dependent of a refused change is held")]
+    [Fact]
     public void A_change_built_on_a_refused_change_is_refused_too() =>
         MergeCases.A_change_built_on_a_refused_change_is_refused_too(Candidate.Strategy);
 
-    [Fact(Skip = "red: AC5 - ChangeAdmission.ImplausibleIdentity and the identity allowance do not exist yet")]
+    [Fact]
     public void A_change_whose_identities_jump_beyond_the_allowance_is_refused() =>
         MergeCases.A_change_whose_identities_jump_beyond_the_allowance_is_refused(Candidate.Strategy);
 
-    [Fact(Skip = "red: AC5 - ITextReplica.Admit does not exist yet; the boundary of the allowance is admitted")]
+    [Fact]
     public void A_change_whose_identities_advance_by_exactly_the_allowance_is_admitted() =>
         MergeCases.A_change_whose_identities_advance_by_exactly_the_allowance_is_admitted(Candidate.Strategy);
 
-    [Fact(Skip = "red: AC5 - ITextReplica.Admit does not exist yet")]
+    [Fact]
     public void Refused_changes_withdrawn_by_their_author_are_never_resurrected() =>
         MergeCases.Refused_changes_withdrawn_by_their_author_are_never_resurrected(Candidate.Strategy);
 
@@ -43,7 +43,7 @@ public sealed class StrictAdmissionConformanceTests
     public void Apply_still_holds_a_change_until_what_it_builds_on_arrives() =>
         MergeCases.Apply_still_holds_a_change_until_what_it_builds_on_arrives(Candidate.Strategy);
 
-    [Fact(Skip = "red: AC5 - Withdraw ignores an own change that is held but waiting and records nothing withdrawn")]
+    [Fact]
     public void A_waiting_own_change_can_be_withdrawn_and_stays_withdrawn() =>
         MergeCases.A_waiting_own_change_can_be_withdrawn_and_stays_withdrawn(Candidate.Strategy);
 }

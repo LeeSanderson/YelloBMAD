@@ -5,10 +5,10 @@ namespace Yello.Client.Sync;
 
 /// <summary>
 /// One editor's hold on the channel: the answer to its join, the answer to the batch it has out (one at a time), and what
-/// runs when another editor's changes arrive.
+/// runs when another editor's changes arrive or the Task is deleted.
 /// </summary>
-/// <param name="arrived">What runs for another editor's committed changes.</param>
-internal sealed class SyncEditorLink(Func<ArrivedFrame, Task> arrived)
+/// <param name="callbacks">What runs for another editor's committed changes, and for the Task's deletion.</param>
+internal sealed class SyncEditorLink(SyncEditorLink.Callbacks callbacks)
 {
     private TaskCompletionSource<JsonElement?>? _answer;
 
@@ -18,9 +18,9 @@ internal sealed class SyncEditorLink(Func<ArrivedFrame, Task> arrived)
     internal TaskCompletionSource<JsonElement?> Join { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
-    /// Gets what runs for another editor's committed changes.
+    /// Gets what runs for the editor's events; it also names the editor's hold.
     /// </summary>
-    internal Func<ArrivedFrame, Task> Arrived => arrived;
+    internal Callbacks Editor => callbacks;
 
     /// <summary>
     /// Waits for the answer to the batch about to be sent.
@@ -47,4 +47,11 @@ internal sealed class SyncEditorLink(Func<ArrivedFrame, Task> arrived)
         Join.TrySetResult(null);
         Settle(null);
     }
+
+    /// <summary>
+    /// What an editor is told about its Task.
+    /// </summary>
+    /// <param name="Arrived">Another editor's committed changes.</param>
+    /// <param name="Deleted">The Task was deleted, so the editing lease has ended.</param>
+    internal sealed record Callbacks(Func<ArrivedFrame, Task> Arrived, Func<Task> Deleted);
 }

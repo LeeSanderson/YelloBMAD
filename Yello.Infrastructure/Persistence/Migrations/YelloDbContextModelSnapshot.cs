@@ -496,6 +496,28 @@ namespace Yello.Infrastructure.Persistence.Migrations
                     b.ToTable("TaskDescriptionChange", (string)null);
                 });
 
+            modelBuilder.Entity("Yello.Domain.Tasks.TaskDescriptionOrigin", b =>
+                {
+                    b.Property<Guid>("SpaceId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("SpaceId");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Origin")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("SpaceId", "TaskId", "Origin");
+
+                    b.HasIndex("AccountId");
+
+                    b.ToTable("TaskDescriptionOrigin", (string)null);
+                });
+
             modelBuilder.Entity("Yello.Domain.Tasks.TaskItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -920,6 +942,22 @@ namespace Yello.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("AuthorAccountId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Yello.Domain.Tasks.TaskItem", null)
+                        .WithMany()
+                        .HasForeignKey("SpaceId", "TaskId")
+                        .HasPrincipalKey("SpaceId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Yello.Domain.Tasks.TaskDescriptionOrigin", b =>
+                {
+                    b.HasOne("Yello.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.HasOne("Yello.Domain.Tasks.TaskItem", null)
                         .WithMany()

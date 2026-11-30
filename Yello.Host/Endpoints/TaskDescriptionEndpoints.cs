@@ -1,6 +1,7 @@
 using Yello.Application.Spaces;
 using Yello.Application.Tasks.EditTaskDescription;
 using Yello.Application.Tasks.ViewTaskDescription;
+using Yello.Application.Tasks.ViewTaskDescriptionState;
 using Yello.Contracts.Tasks;
 using Yello.Domain.Memberships;
 using Yello.Domain.Tasks;
@@ -36,6 +37,19 @@ public static class TaskDescriptionEndpoints
             .RequiresCapability(Capability.ReadProjectsAndTasks);
 
     /// <summary>
+    /// Registers <c>GET /api/v1/spaces/{spaceId}/tasks/{taskId}/description/state</c>.
+    /// </summary>
+    /// <remarks>
+    /// <b>Behind the edit capability</b>: the state carries every deleted character, which a Role that only reads is never
+    /// served. The pipeline refuses such a Role before the handler.
+    /// </remarks>
+    /// <param name="endpoints">The route builder.</param>
+    /// <returns>The registered route, for further configuration.</returns>
+    public static RouteHandlerBuilder MapViewTaskDescriptionState(this IEndpointRouteBuilder endpoints) =>
+        endpoints.MapGet(TaskRoutes.DescriptionState, ViewStateAsync)
+            .RequiresCapability(Capability.EditTaskDescriptionCollaboratively);
+
+    /// <summary>
     /// Registers <c>POST /api/v1/spaces/{spaceId}/tasks/{taskId}/description/changes</c>.
     /// </summary>
     /// <remarks>
@@ -59,11 +73,30 @@ public static class TaskDescriptionEndpoints
     /// </returns>
     public static async Task<IResult> ViewAsync(Guid taskId, ViewTaskDescriptionHandler handler, CancellationToken cancellationToken)
     {
+        var text = await handler.HandleAsync(taskId, cancellationToken).ConfigureAwait(false);
+
+        return text is null
+            ? BoundaryProblems.NotAvailable()
+            : Results.Ok(new TaskDescriptionResponse(text));
+    }
+
+    /// <summary>
+    /// Reads the state an editor of one Task's description bootstraps from.
+    /// </summary>
+    /// <param name="taskId">The Task, from the route.</param>
+    /// <param name="handler">The slice.</param>
+    /// <param name="cancellationToken">The request's cancellation token.</param>
+    /// <returns>
+    /// <c>200</c> with the state and version, or the boundary's <c>404 not-available</c>, not recorded, for an id that matches
+    /// nothing in the active Space.
+    /// </returns>
+    public static async Task<IResult> ViewStateAsync(Guid taskId, ViewTaskDescriptionStateHandler handler, CancellationToken cancellationToken)
+    {
         var read = await handler.HandleAsync(taskId, cancellationToken).ConfigureAwait(false);
 
         return read is null
             ? BoundaryProblems.NotAvailable()
-            : Results.Ok(new TaskDescriptionResponse(read.Text, read.State, read.Version));
+            : Results.Ok(new TaskDescriptionStateResponse(read.State, read.Version));
     }
 
     /// <summary>

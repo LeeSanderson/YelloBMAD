@@ -1,4 +1,5 @@
 using Yello.Application.Memberships;
+using Yello.Application.Tasks;
 
 namespace Yello.Host.Sync;
 
@@ -20,6 +21,24 @@ internal sealed class SyncLeaseInvalidation(SyncLeaseRegistry registry) : IMembe
         ArgumentNullException.ThrowIfNull(change);
 
         registry.Invalidate(change);
+    }
+}
+
+/// <summary>
+/// Forwards each committed Task deletion to the lease registry, which ends that Task's editing leases.
+/// </summary>
+/// <remarks>
+/// Scoped, as the publisher is. It runs on the deleting request's thread after commit, so it only marks and returns.
+/// </remarks>
+/// <param name="registry">The process's lease registry.</param>
+internal sealed class SyncTaskEnd(SyncLeaseRegistry registry) : ITaskDeletionSubscriber
+{
+    /// <inheritdoc />
+    public void OnTaskDeleted(TaskDeleted deleted)
+    {
+        ArgumentNullException.ThrowIfNull(deleted);
+
+        registry.EndTask(deleted.SpaceId, deleted.TaskId);
     }
 }
 

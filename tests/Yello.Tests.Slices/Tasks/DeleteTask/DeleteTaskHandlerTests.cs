@@ -1,4 +1,5 @@
 using Xunit;
+using Yello.Application.Tasks;
 using Yello.Application.Tasks.DeleteTask;
 using Yello.Domain.Tasks;
 
@@ -28,10 +29,21 @@ public sealed class DeleteTaskHandlerTests
     public async Task The_store_decides_and_the_slice_answers_it(TaskDeletion outcome)
     {
         var store = new FixedStore(outcome);
+        var deletions = new RecordedDeletions();
         var taskId = Guid.NewGuid();
 
-        Assert.Equal(outcome, await new DeleteTaskHandler(store).HandleAsync(taskId, TestContext.Current.CancellationToken));
+        Assert.Equal(outcome, await new DeleteTaskHandler(store, deletions).HandleAsync(taskId, TestContext.Current.CancellationToken));
         Assert.Equal(taskId, Assert.Single(store.Deleted));
+
+        // Only a deletion that happened is recorded for the Task's editors; a not-found tells nobody.
+        Assert.Equal(outcome == TaskDeletion.Deleted ? [taskId] : [], deletions.Recorded);
+    }
+
+    private sealed class RecordedDeletions : ITaskDeletions
+    {
+        public List<Guid> Recorded { get; } = [];
+
+        public void Record(Guid taskId) => Recorded.Add(taskId);
     }
 
     private sealed class FixedStore(TaskDeletion outcome) : ITaskStore

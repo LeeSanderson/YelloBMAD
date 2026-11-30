@@ -27,10 +27,6 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// identical and holds each glyph, never where it landed.
 /// </para>
 /// <para>
-/// <b>Stand-ins.</b> The <c>task-deleted</c> frame's type is written here as the story recommends it until
-/// <c>SyncFrameTypes.TaskDeleted</c> exists; then read it from the contract.
-/// </para>
-/// <para>
 /// <b>Seed constraints:</b> as <c>ActiveSpaceEndpointTests.Sync.cs</c>. The third Member is an Account the product
 /// registered, added once to the Space (<c>AK_Membership_SpaceId_AccountId</c>). Every Task, Project and description row is
 /// written by the product; the race case's one SQL statement is the product's Task row lock, taken and released, never a
@@ -39,7 +35,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// </remarks>
 public sealed partial class ActiveSpaceEndpointTests
 {
-    private const string TaskDeletedFrame = "task-deleted";
+    private static readonly string TaskDeletedFrame = Yello.Contracts.Sync.SyncFrameTypes.TaskDeleted;
 
     /// <summary>
     /// Two editors send batches to different regions, each built before either saw the other's. After both answers and
@@ -135,7 +131,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// and the listener receives no <c>arrived</c> for it (fenced by a ping answered after the resend's answer).
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC2 - DescriptionAppend has no Appended, so the relay re-broadcasts changes already held")]
+    [Fact]
     [Trait("Requirement", "AR-20")]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "AD-13")]
@@ -180,7 +176,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// then admitted.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - a join binds no origin to its Account, so the forged change is admitted and the real one collides")]
+    [Fact]
     [Trait("Requirement", "AR-20")]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "AD-8")]
@@ -232,7 +228,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// </summary>
     /// <param name="deleted">What is deleted: the Task, or its Project.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC6 - no Task deletion is published to the channel and no task-deleted frame exists")]
+    [Theory]
     [InlineData("task")]
     [InlineData("project")]
     [Trait("Requirement", "FR-23")]
@@ -287,7 +283,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// only then does <c>task-deleted</c> arrive.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - no task-deleted frame exists")]
+    [Fact]
     [Trait("Requirement", "FR-23")]
     [Trait("Requirement", "AD-8")]
     [Trait("Requirement", "AD-14")]
@@ -344,7 +340,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// knew the Task, so nothing is disclosed. Nothing is written.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - the not-found arm answers refused not-available and no task-deleted frame exists")]
+    [Fact]
     [Trait("Requirement", "FR-23")]
     [Trait("Requirement", "AD-8")]
     [Trait("Priority", "P1")]
@@ -435,12 +431,14 @@ public sealed partial class ActiveSpaceEndpointTests
     }
 
     /// <summary>
-    /// A Task title edit queued at its <c>UPDATE</c> behind the deletion of its Space answers the boundary <c>404</c>,
-    /// recorded <c>CrossSpace</c>, never a <c>500</c>: the test holds the Task row as an attribute writer meets it, the edit
-    /// reads and queues, and the test deletes the Space in the same transaction, the cascade taking the Task.
+    /// A Task title edit queued at its <c>UPDATE</c> behind the deletion of its Space answers the <c>404</c>, never a
+    /// <c>500</c>: the test holds the Task row as an attribute writer meets it, the edit reads and queues, and the test
+    /// deletes the Space in the same transaction, the cascade taking the Task. The edit meets its row gone, which it answers
+    /// as the in-Space not-found, unrecorded and byte-identical to the boundary's; the member's next request meets the Space
+    /// gone and is recorded <c>CrossSpace</c>.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - the edit's empty UPDATE throws DbUpdateConcurrencyException, which the lost-Space path does not classify")]
+    [Fact]
     [Trait("Requirement", "AD-3")]
     [Trait("Requirement", "AD-1")]
     [Trait("Requirement", "AR-34")]
@@ -453,6 +451,7 @@ public sealed partial class ActiveSpaceEndpointTests
         var spaceId = Guid.Empty;
         var refusalsBefore = 0;
         WireResponse? answer = null;
+        WireResponse? next = null;
 
         await fixture.Hosts.RunAsync(fixture.ConnectionString!, Configured, async client =>
         {
@@ -485,10 +484,19 @@ public sealed partial class ActiveSpaceEndpointTests
             await held.CommitAsync(cancellationToken);
 
             answer = await racing;
+
+            // The edit found its row gone, an in-Space not-found it answers unrecorded; the next request finds the Space gone.
+            Assert.Empty((await RefusalsOfAsync(database, memberId)).Skip(refusalsBefore));
+            next = await member.Session.SendWithHeadersAsync(
+                HttpMethod.Patch,
+                TaskRoutes.TaskOf(spaceId, taskId),
+                System.Net.Http.Json.JsonContent.Create(new { title = "Never written" }, options: JsonOptions),
+                NoKey);
         });
 
         Assert.True(answer?.StatusCode == HttpStatusCode.NotFound, Described(answer));
         Assert.Equal(ProblemTypes.NotAvailable, ProblemType(answer));
+        Assert.Equal(answer.Body, next?.Body);
 
         var refusal = Assert.Single((await RefusalsOfAsync(database, memberId)).Skip(refusalsBefore));
 

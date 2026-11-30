@@ -135,6 +135,7 @@ public sealed partial class RefusalBoundaryGateTests
                 $"DELETE {TaskItemPattern}",
                 $"GET {TaskItemPattern}",
                 $"GET {TaskItemPattern}/description",
+                $"GET {TaskItemPattern}/description/state",
                 $"PATCH {TaskItemPattern}",
                 $"POST {TaskItemPattern}/description/changes",
                 $"POST {TaskMovePattern}",

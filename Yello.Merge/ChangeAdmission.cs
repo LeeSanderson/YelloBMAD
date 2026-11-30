@@ -20,4 +20,14 @@ public enum ChangeAdmission
     /// The leading format byte names an encoding this build does not know.
     /// </summary>
     UnsupportedVersion = 2,
+
+    /// <summary>
+    /// Well formed, but it builds on something the admitting replica does not hold, so it could not be placed now.
+    /// </summary>
+    MissingDependency = 3,
+
+    /// <summary>
+    /// Well formed, but its identities run further ahead of what the admitting replica holds than any honest editor's do.
+    /// </summary>
+    ImplausibleIdentity = 4,
 }

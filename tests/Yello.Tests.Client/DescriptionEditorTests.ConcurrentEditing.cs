@@ -14,7 +14,7 @@ namespace Yello.Tests.Client;
 /// <remarks>
 /// <para>
 /// <b>Two pages share one channel through <see cref="FakeSyncHub"/></b>; a single page uses <see cref="FakeYelloApi"/>'s
-/// own channel. The hub's cases are red until the hub is built.
+/// own channel.
 /// </para>
 /// <para>
 /// <b>The deletion copy</b> is the client's <c>TaskDeletedWhileEditing</c>: "This Task was deleted. Your text below was not
@@ -40,7 +40,7 @@ public sealed partial class DescriptionEditorTests
     /// are kept and the caret stays after the typed character.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - an arrival is applied without first recording the edit the field holds, so the typed character is lost")]
+    [Fact]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "AR-20")]
     public async Task An_edit_the_field_holds_when_a_change_arrives_is_kept_and_the_caret_stays_after_it()
@@ -78,7 +78,7 @@ public sealed partial class DescriptionEditorTests
     /// character does not stay, and the next keystroke is recorded normally.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - after a rejected input the field keeps the rejected character")]
+    [Fact]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "AR-20")]
     public async Task A_rejected_input_leaves_no_character_in_the_field()
@@ -112,7 +112,7 @@ public sealed partial class DescriptionEditorTests
     /// and the caret stays after the person's last character.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC10 - the shared hub is not built (and AC4: the caret is not mapped when the answer changes the text)")]
+    [Fact]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "AR-20")]
     public async Task Typing_while_a_batch_is_out_keeps_the_caret_on_its_character_when_the_answer_carries_another_editors_change()
@@ -147,7 +147,7 @@ public sealed partial class DescriptionEditorTests
     /// reaches the channel's message cap, and the server's text is the whole paste.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - one insert carries the whole paste, over the batch cap, so it is refused and withdrawn")]
+    [Fact]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "AR-20")]
     [Trait("Priority", "P1")]
@@ -213,7 +213,7 @@ public sealed partial class DescriptionEditorTests
     /// was not saved." and keeps that text as text; the panel stays open, nothing more is sent and no reconnect starts.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - the client has no task-deleted handling and no TaskDeletedWhileEditing copy")]
+    [Fact]
     [Trait("Requirement", "FR-23")]
     [Trait("Requirement", "AD-8")]
     [Trait("Priority", "P1")]
@@ -252,7 +252,7 @@ public sealed partial class DescriptionEditorTests
     /// with the same value holding every editor's text.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC10 - the shared hub that lets two pages edit one Task is not built")]
+    [Fact]
     [Trait("Requirement", "FR-31")]
     [Trait("Requirement", "AD-11")]
     public async Task Two_pages_editing_one_Task_at_once_end_with_the_same_text()
@@ -288,7 +288,7 @@ public sealed partial class DescriptionEditorTests
     /// detector is first proved against a planted alert, removed in a <c>finally</c>.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC10 - the shared hub that lets two pages edit one Task is not built")]
+    [Fact]
     [Trait("Requirement", "FR-31")]
     [Trait("Priority", "P1")]
     public async Task Two_people_editing_at_once_meet_no_prompt_lock_or_stale_warning()

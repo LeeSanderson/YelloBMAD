@@ -78,7 +78,11 @@ internal sealed class SequenceReplica(ReplicaId id) : ITextReplica
         return Commit(new DeleteBody(NextChangeId(), _document.VisibleRuns(index, length)));
     }
 
-    public ChangeAdmission Apply(TextChange change)
+    public ChangeAdmission Apply(TextChange change) => Receive(change, strict: false);
+
+    public ChangeAdmission Admit(TextChange change) => Receive(change, strict: true);
+
+    private ChangeAdmission Receive(TextChange change, bool strict)
     {
         ArgumentNullException.ThrowIfNull(change);
 
@@ -108,6 +112,11 @@ internal sealed class SequenceReplica(ReplicaId id) : ITextReplica
         if (CollidesWithHeldCharacters(body))
         {
             return ChangeAdmission.Malformed;
+        }
+
+        if (strict && Unplaceable(body) is { } refusal)
+        {
+            return refusal;
         }
 
         if (body.Id.Origin == Id)
@@ -144,21 +153,34 @@ internal sealed class SequenceReplica(ReplicaId id) : ITextReplica
         }
 
         var index = _applied.FindIndex(held => held.Change.Id == change);
+        var withdrawn = index >= 0 ? _applied[index] : _waiting.GetValueOrDefault(change);
 
-        if (index < 0)
+        if (withdrawn is null)
         {
             return;
         }
-
-        var withdrawn = _applied[index];
 
         if (HasDependents(withdrawn))
         {
             throw new InvalidOperationException("A later edit builds on this one's text. Withdraw the later edits first, the latest first.");
         }
 
-        withdrawn.Body.TakeBackFrom(_document);
-        _applied.RemoveAt(index);
+        if (index >= 0)
+        {
+            withdrawn.Body.TakeBackFrom(_document);
+            _applied.RemoveAt(index);
+        }
+        else
+        {
+            // Still waiting, so it never reached the document: it only has to stop waiting.
+            _waiting.Remove(change);
+
+            foreach (var waiters in _waitingOn.Values)
+            {
+                waiters.Remove(withdrawn);
+            }
+        }
+
         _held.Remove(change);
         _withdrawn.Add(change);
         _version = null;
@@ -258,6 +280,19 @@ internal sealed class SequenceReplica(ReplicaId id) : ITextReplica
                 waiters.ForEach(ready.Enqueue);
             }
         }
+    }
+
+    private ChangeAdmission? Unplaceable(ChangeBody body)
+    {
+        if (body.FirstMissing(_document.Elements) is not null)
+        {
+            return ChangeAdmission.MissingDependency;
+        }
+
+        // Measured from the first new identity, so a change that runs ahead by exactly the allowance is still admitted.
+        return body is InsertBody insert && insert.Clock - Clock > ITextReplica.IdentityAllowance
+            ? ChangeAdmission.ImplausibleIdentity
+            : null;
     }
 
     private bool CollidesWithHeldCharacters(ChangeBody body) =>

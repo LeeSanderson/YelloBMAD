@@ -96,6 +96,38 @@ public sealed class SyncLeaseRegistryTests
     }
 
     /// <summary>
+    /// Ending a deleted Task frees every editor's place at once: with the Task at the bound, after the end as many new
+    /// editors are admitted as the bound allows, and one more is refused. Over the wire the place cannot be observed, because
+    /// any join of a deleted Task is refused as not available.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "FR-23")]
+    [Trait("Requirement", "AD-8")]
+    [Trait("Requirement", "AD-25")]
+    public void Ending_a_deleted_Task_frees_every_editors_place()
+    {
+        var registry = Registry();
+        var taskId = Guid.NewGuid();
+        var limit = BoundRegistry.For(Bound.ConcurrentEditorsPerTask).Limit;
+
+        for (var index = 0; index < limit; index++)
+        {
+            Assert.True(registry.TryJoin(Connection(), taskId, out _));
+        }
+
+        Assert.False(registry.TryJoin(Connection(), taskId, out _));
+
+        registry.EndTask(SpaceId, taskId);
+
+        for (var index = 0; index < limit; index++)
+        {
+            Assert.True(registry.TryJoin(Connection(), taskId, out _), $"Join {index + 1} after the end was refused.");
+        }
+
+        Assert.False(registry.TryJoin(Connection(), taskId, out _));
+    }
+
+    /// <summary>
     /// When the process begins to stop, every open connection is closed <c>4503 restarting</c>.
     /// </summary>
     [Fact]

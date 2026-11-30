@@ -19,9 +19,13 @@ namespace Yello.Client.Components;
 /// replica's. A Role that may not edit reads the projection over REST.
 /// </para>
 /// <para>
-/// <b>One batch at a time.</b> A batch that gets no answer is kept, in order, for the next send; a batch the server answers
-/// has its refused changes withdrawn, latest first, and the changes this replica lacks applied. Other editors' admitted
-/// changes arrive and are applied the same way.
+/// <b>One batch at a time.</b> A batch that gets no answer is kept, in order, for the next send. A batch's answer is handed
+/// back to the editor, which settles it between reading and writing its field: refused changes are withdrawn, latest first,
+/// and the changes this replica lacks are applied.
+/// </para>
+/// <para>
+/// <b>A deleted Task ends the session where it stands.</b> Nothing more is sent and nothing pending is withdrawn: what the
+/// person typed stays in the replica, for the panel to keep on screen.
 /// </para>
 /// </remarks>
 /// <param name="http">The API client, for a Role that reads.</param>
@@ -40,34 +44,13 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
 
     private readonly List<TextChange> _pending = [];
 
-    private Task<Sent>? _flight;
+    private Task<Batch?>? _flight;
 
-    private Func<ArrivedFrame, Task>? _arrived;
+    private SyncEditorLink.Callbacks? _callbacks;
 
     // Another editor's change can be relayed between the server's read for the join and the joined frame itself, so it
     // is in neither; it is held until the replica loads, and applying it twice is harmless.
     private List<ArrivedFrame>? _early;
-
-    /// <summary>
-    /// What the outcome of one send was.
-    /// </summary>
-    internal enum Sent
-    {
-        /// <summary>
-        /// Nothing was pending, or a batch was already out.
-        /// </summary>
-        Nothing,
-
-        /// <summary>
-        /// The server answered, or refused the batch outright; the replica now reflects the answer.
-        /// </summary>
-        Settled,
-
-        /// <summary>
-        /// No answer: the batch is kept for the next send.
-        /// </summary>
-        Failed,
-    }
 
     /// <summary>
     /// Gets the local replica, or <c>null</c> until the editing lease has been granted.
@@ -85,6 +68,16 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     internal int? EditorsLimit { get; private set; }
 
     /// <summary>
+    /// Gets a value indicating whether the Task was deleted while this session edited it.
+    /// </summary>
+    internal bool Deleted { get; private set; }
+
+    /// <summary>
+    /// Gets how many changes the server sent that this replica refused.
+    /// </summary>
+    internal int Diverged { get; private set; }
+
+    /// <summary>
     /// Gets a value indicating whether changes are waiting to be admitted.
     /// </summary>
     internal bool HasPending => _pending.Count > 0;
@@ -100,16 +93,17 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     /// </summary>
     /// <param name="edit">Whether the Role held may edit.</param>
     /// <param name="arrived">What runs when another editor's committed changes arrive.</param>
+    /// <param name="deleted">What runs when the Task is deleted while it is being edited.</param>
     /// <param name="cancellationToken">The Space's token.</param>
     /// <returns>A task.</returns>
-    internal async Task LoadAsync(bool edit, Func<ArrivedFrame, Task> arrived, CancellationToken cancellationToken)
+    internal async Task LoadAsync(bool edit, Func<ArrivedFrame, Task> arrived, Func<Task> deleted, CancellationToken cancellationToken)
     {
         if (edit)
         {
-            _arrived = arrived;
+            _callbacks = new SyncEditorLink.Callbacks(arrived, () => TaskDeletedAsync(deleted));
             _early = [];
 
-            var answer = await sync.JoinAsync(spaceId, new JoinFrame(taskId), arrived, cancellationToken);
+            var answer = await sync.JoinAsync(spaceId, new JoinFrame(taskId), _callbacks, cancellationToken);
 
             if (answer is { } frame
                 && SyncFrames.Joined(frame) is { } joined
@@ -146,9 +140,9 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     /// </summary>
     internal void Leave()
     {
-        if (_arrived is { } arrived)
+        if (_callbacks is { } callbacks)
         {
-            sync.Leave(taskId, arrived);
+            sync.Leave(taskId, callbacks);
         }
     }
 
@@ -185,29 +179,48 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
         }
     }
 
-    private void Apply(ReadOnlyMemory<byte> bytes)
-    {
-        if (Replica is { } replica && merge.DecodeChange(bytes.Span) is { Admission: ChangeAdmission.Admitted, Value: { } change })
-        {
-            replica.Apply(change);
-        }
-    }
-
     /// <summary>
-    /// Sends the next batch of pending changes and settles the answer.
+    /// Sends the next batch of pending changes and waits for what it came to, without settling it.
     /// </summary>
     /// <param name="cancellationToken">The Space's token.</param>
-    /// <returns>What the send came to.</returns>
-    internal Task<Sent> SendAsync(CancellationToken cancellationToken)
+    /// <returns>The batch and its answer to settle, or <c>null</c> when nothing was sent or no answer came.</returns>
+    internal Task<Batch?> SendAsync(CancellationToken cancellationToken)
     {
-        if (Replica is null || InFlight || _pending.Count == 0)
+        if (Replica is null || Deleted || InFlight || _pending.Count == 0)
         {
-            return Task.FromResult(Sent.Nothing);
+            return Task.FromResult<Batch?>(null);
         }
 
         _flight = SendBatchAsync(Replica, cancellationToken);
 
         return _flight;
+    }
+
+    /// <summary>
+    /// Settles a batch's answer: the batch leaves the pending changes, the refused ones are withdrawn, and the changes this
+    /// replica lacks are applied. An answer that says the Task was deleted settles nothing.
+    /// </summary>
+    /// <param name="batch">The batch and its answer.</param>
+    internal void Settle(Batch batch)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+
+        if (Replica is not { } replica || Deleted)
+        {
+            return;
+        }
+
+        // A refused frame is the server's final word on the whole batch (not a batch, the Role lowered).
+        var answer = SyncFrames.Answered(batch.Answer) ?? new AnswerFrame(taskId, [.. Enumerable.Range(0, batch.Changes.Count)], ReadOnlyMemory<byte>.Empty, []);
+        var refused = answer.Refused.Where(position => position >= 0 && position < batch.Changes.Count).Select(position => batch.Changes[position]).ToList();
+
+        _pending.RemoveRange(0, batch.Changes.Count);
+        Withdraw(replica, batch.Changes, refused);
+
+        foreach (var bytes in answer.Missing)
+        {
+            Apply(bytes);
+        }
     }
 
     /// <summary>
@@ -218,16 +231,42 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     /// <returns>A task.</returns>
     internal async Task DrainAsync(CancellationToken cancellationToken)
     {
-        if (_flight is { IsCompleted: false } flight)
+        if (_flight is { IsCompleted: false } flight && await flight is { } outstanding)
         {
-            await flight;
+            Settle(outstanding);
         }
 
-        var sent = Sent.Settled;
-
-        while (sent == Sent.Settled)
+        while (await SendAsync(cancellationToken) is { } batch)
         {
-            sent = await SendAsync(cancellationToken);
+            Settle(batch);
+        }
+    }
+
+    private Task TaskDeletedAsync(Func<Task> deleted)
+    {
+        if (Deleted)
+        {
+            return Task.CompletedTask;
+        }
+
+        Deleted = true;
+        Leave();
+
+        return deleted();
+    }
+
+    private void Apply(ReadOnlyMemory<byte> bytes)
+    {
+        if (Replica is not { } replica)
+        {
+            return;
+        }
+
+        // A change the server admitted that this replica refuses means the two have diverged; re-bootstrapping is
+        // reconciliation's, so it is only counted here.
+        if (merge.DecodeChange(bytes.Span) is not { Admission: ChangeAdmission.Admitted, Value: { } change } || replica.Apply(change) != ChangeAdmission.Admitted)
+        {
+            Diverged++;
         }
     }
 
@@ -249,20 +288,13 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
         }
     }
 
-    private async Task<Sent> SendBatchAsync(ITextReplica replica, CancellationToken cancellationToken)
+    private async Task<Batch?> SendBatchAsync(ITextReplica replica, CancellationToken cancellationToken)
     {
         var batch = NextBatch();
         var answer = await sync.SendChangesAsync(new ChangesFrame(taskId, [.. batch.Select(change => change.Encoded)], replica.Version.Encoded), cancellationToken);
 
-        if (answer is not { } frame)
-        {
-            return Sent.Failed;
-        }
-
-        // A refused frame is the server's final word on the whole batch (not a batch, the Role lowered, the Task gone).
-        Settle(replica, batch, SyncFrames.Answered(frame) ?? new AnswerFrame(taskId, [.. Enumerable.Range(0, batch.Count)], ReadOnlyMemory<byte>.Empty, []));
-
-        return Sent.Settled;
+        // No answer keeps the batch for the next send. The Task deleted under it keeps it too: it was never refused.
+        return answer is not { } frame || SyncFrames.TaskDeleted(frame) ? null : new Batch(batch, frame);
     }
 
     /// <summary>
@@ -287,52 +319,44 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
         return batch;
     }
 
-    private void Settle(ITextReplica replica, List<TextChange> batch, AnswerFrame answer)
-    {
-        var refused = answer.Refused.Where(position => position >= 0 && position < batch.Count).Select(position => batch[position]).ToHashSet();
-
-        _pending.RemoveRange(0, batch.Count);
-        Withdraw(replica, batch, refused);
-        foreach (var bytes in answer.Missing)
-        {
-            Apply(bytes);
-        }
-    }
-
     /// <summary>
-    /// Takes back the refused changes, latest first, as the port requires. One that a later, still unsent change builds on
-    /// takes those later changes back with it: they were typed on text the server never accepted.
+    /// Takes back the refused changes, latest first, as the port requires. A refused change that a later, still unsent
+    /// change builds on cannot be taken back alone: the pending changes are taken back latest first only until it can, so
+    /// changes that do not build on it stay.
     /// </summary>
-    private void Withdraw(ITextReplica replica, List<TextChange> batch, HashSet<TextChange> refused)
+    private void Withdraw(ITextReplica replica, List<TextChange> batch, List<TextChange> refused)
     {
         foreach (var change in Enumerable.Reverse(batch).Where(refused.Contains))
         {
-            try
+            while (!TryWithdraw(replica, change) && _pending.Count > 0)
             {
-                replica.Withdraw(change.Id);
-            }
-            catch (InvalidOperationException)
-            {
-                foreach (var later in Enumerable.Reverse(_pending))
-                {
-                    TryWithdraw(replica, later);
-                }
+                var latest = _pending[^1];
 
-                _pending.Clear();
-                TryWithdraw(replica, change);
+                _pending.RemoveAt(_pending.Count - 1);
+                TryWithdraw(replica, latest);
             }
         }
     }
 
-    private static void TryWithdraw(ITextReplica replica, TextChange change)
+    private static bool TryWithdraw(ITextReplica replica, TextChange change)
     {
         try
         {
             replica.Withdraw(change.Id);
+
+            return true;
         }
         catch (InvalidOperationException)
         {
-            // Another change still builds on it; it stays, and the replica converges with the server through the merge.
+            // Another change still builds on it.
+            return false;
         }
     }
+
+    /// <summary>
+    /// A batch sent and the frame that answered it: an <c>answer</c>, or a <c>refused</c> that refuses it whole.
+    /// </summary>
+    /// <param name="Changes">The changes the batch carried, in order.</param>
+    /// <param name="Answer">The frame.</param>
+    internal sealed record Batch(List<TextChange> Changes, JsonElement Answer);
 }

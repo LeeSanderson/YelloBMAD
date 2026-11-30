@@ -94,6 +94,19 @@ internal sealed class Network
     }
 
     /// <summary>
+    /// An edit the server refused: made by the replica, sent to nobody, and withdrawn, as a client takes back a refused
+    /// change. A withdrawn insert's glyphs are recorded as deleted, so one coming back anywhere is caught.
+    /// </summary>
+    public void Refused(int replica, Func<ITextReplica, TextChange> edit, string inserted)
+    {
+        var change = edit(_replicas[replica]);
+
+        Ledger.RecordInsert(replica, inserted);
+        Ledger.RecordDelete(inserted);
+        _replicas[replica].Withdraw(change.Id);
+    }
+
+    /// <summary>
     /// A selection overwritten by typing: a delete, then an insert at the same place.
     /// </summary>
     public void Replace(int replica, int index, int length, string text)

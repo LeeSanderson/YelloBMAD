@@ -1,13 +1,12 @@
 namespace Yello.Contracts.Tasks;
 
 /// <summary>
-/// One Task's description: the text as the server projects it, and the encoded state an editor bootstraps its replica from.
+/// One Task's description as text: what every Role that reads is served.
 /// </summary>
 /// <remarks>
 /// Kept off <see cref="TaskResponse"/>, which every Board, List and Task view shares, so a page of Tasks carries no
-/// description.
+/// description. The state an editor bootstraps from is <see cref="TaskDescriptionStateResponse"/>, on its own route,
+/// because it carries every deleted character.
 /// </remarks>
 /// <param name="Text">The projection: the description as plain text, empty when there is none.</param>
-/// <param name="State">The encoded replica state the description's log rebuilds to.</param>
-/// <param name="Version">The server's encoded version.</param>
-public sealed record TaskDescriptionResponse(string Text, ReadOnlyMemory<byte> State, ReadOnlyMemory<byte> Version);
+public sealed record TaskDescriptionResponse(string Text);

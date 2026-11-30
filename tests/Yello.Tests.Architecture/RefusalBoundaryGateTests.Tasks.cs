@@ -147,10 +147,10 @@ public sealed partial class RefusalBoundaryGateTests
                 && type.Name.EndsWith("Response", StringComparison.Ordinal))
             .ToList();
 
-        // Vacuity guard: the four Board and Task answers, the column page, the bulk move's count, and the description's read
-        // and change answers.
+        // Vacuity guard: the four Board and Task answers, the column page, the bulk move's count, and the description's read,
+        // state and change answers.
         Assert.Equal(
-            ["BoardColumnPageResponse", "BoardColumnResponse", "BoardProjectResponse", "BoardResponse", "MoveStatusTasksToProjectResponse", "TaskDescriptionChangesResponse", "TaskDescriptionResponse", "TaskResponse"],
+            ["BoardColumnPageResponse", "BoardColumnResponse", "BoardProjectResponse", "BoardResponse", "MoveStatusTasksToProjectResponse", "TaskDescriptionChangesResponse", "TaskDescriptionResponse", "TaskDescriptionStateResponse", "TaskResponse"],
             responses.Select(type => type.Name).Order(StringComparer.Ordinal));
 
         Assert.All(responses, response => Assert.DoesNotContain(

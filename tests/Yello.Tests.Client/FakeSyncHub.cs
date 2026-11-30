@@ -1,4 +1,9 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
+using Yello.Contracts.Sync;
+using Yello.Merge;
 
 namespace Yello.Tests.Client;
 
@@ -9,17 +14,35 @@ namespace Yello.Tests.Client;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Not built yet.</b> Every member that would route or edit throws with that reason, so a case that uses the hub is red for
-/// it and never passes vacuously. Build it behind these members; a single page keeps using <see cref="FakeYelloApi"/>'s own
-/// channel unchanged.
+/// <b>It admits as the Host does</b>: strictly, change by change, answering the refused positions, the version and what the
+/// sender lacks, and relaying only what it newly appended. A single page keeps using <see cref="FakeYelloApi"/>'s own
+/// channel unchanged; a page opts in with <see cref="ConnectAsync"/>.
 /// </para>
 /// <para>
-/// <b>Latency is the hub's own awaited delay</b> before it forwards a frame, never a delay in the test.
+/// <b>Latency is the hub's own awaited delay</b>, never a delay in the test: a frame a page sends is served
+/// <see cref="Upstream"/> after it was sent, and a frame the hub sends reaches the page <see cref="Downstream"/> after it was
+/// sent. Each socket's frames keep their order both ways, and each is served one at a time, as the Host serves them.
 /// </para>
 /// </remarks>
 internal sealed class FakeSyncHub
 {
-    private readonly string _notBuilt = "The shared sync hub is not built yet.";
+    private static readonly Regex SyncAddress = new("/api/v1/spaces/[0-9a-fA-F-]{36}/sync$", RegexOptions.None, TimeSpan.FromSeconds(1));
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private readonly ITextMergeStrategy _merge = TextMerge.CreateStrategy();
+
+    private readonly Lock _gate = new();
+
+    private readonly Dictionary<Guid, ITextReplica> _replicas = [];
+
+    private readonly Dictionary<Guid, HashSet<Peer>> _editors = [];
+
+    private readonly ConcurrentDictionary<Guid, string> _seeds = new();
+
+    private TaskCompletionSource _released = Released();
+
+    private bool _holding;
 
     /// <summary>
     /// The delay before a frame a page sent reaches the hub.
@@ -35,15 +58,50 @@ internal sealed class FakeSyncHub
     /// When set, every <c>changes</c> frame is held unanswered until it is cleared, so a case can show typing renders without
     /// the network.
     /// </summary>
-    public bool HoldEveryChangesFrame { get; set; }
+    public bool HoldEveryChangesFrame
+    {
+        get => Volatile.Read(ref _holding);
+        set
+        {
+            lock (_gate)
+            {
+                _holding = value;
+
+                if (value)
+                {
+                    if (_released.Task.IsCompleted)
+                    {
+                        _released = Released();
+                    }
+                }
+                else
+                {
+                    _released.TrySetResult();
+                }
+            }
+        }
+    }
 
     /// <summary>
-    /// Routes <paramref name="page"/>'s sync channel to this hub, with <paramref name="api"/> serving its REST routes.
+    /// Routes <paramref name="page"/>'s sync channel to this hub, with <paramref name="api"/> serving its REST routes and
+    /// naming its Role. The Task's text in <paramref name="api"/>'s descriptions seeds the hub's replica the first time the
+    /// Task is joined.
     /// </summary>
     /// <param name="api">The page's fake API.</param>
     /// <param name="page">The page.</param>
     /// <returns>A task.</returns>
-    public Task ConnectAsync(FakeYelloApi api, IPage page) => throw new InvalidOperationException(_notBuilt);
+    public Task ConnectAsync(FakeYelloApi api, IPage page)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        ArgumentNullException.ThrowIfNull(page);
+
+        foreach (var (taskId, text) in api.Descriptions)
+        {
+            _seeds.TryAdd(taskId, text);
+        }
+
+        return page.RouteWebSocketAsync(SyncAddress, socket => Serve(api, socket));
+    }
 
     /// <summary>
     /// Another editor inserts <paramref name="text"/> at a UTF-16 index of the Task's text. Relayed, it reaches every page
@@ -53,7 +111,8 @@ internal sealed class FakeSyncHub
     /// <param name="index">Where in the hub's text.</param>
     /// <param name="text">The text.</param>
     /// <param name="relay">Whether to relay it now.</param>
-    public void Insert(Guid taskId, int index, string text, bool relay = true) => throw new InvalidOperationException(_notBuilt);
+    public void Insert(Guid taskId, int index, string text, bool relay = true) =>
+        AnotherEditor(taskId, other => other.Insert(index, text), relay);
 
     /// <summary>
     /// Another editor deletes a UTF-16 range of the Task's text, relayed to every page joined to the Task.
@@ -61,18 +120,278 @@ internal sealed class FakeSyncHub
     /// <param name="taskId">The Task.</param>
     /// <param name="index">Where the range starts.</param>
     /// <param name="length">How long it is.</param>
-    public void Delete(Guid taskId, int index, int length) => throw new InvalidOperationException(_notBuilt);
+    public void Delete(Guid taskId, int index, int length) =>
+        AnotherEditor(taskId, other => other.Delete(index, length), relay: true);
 
     /// <summary>
     /// Sends <c>task-deleted { taskId }</c> to every page joined to the Task and releases their leases.
     /// </summary>
     /// <param name="taskId">The Task.</param>
-    public void EndTask(Guid taskId) => throw new InvalidOperationException(_notBuilt);
+    public void EndTask(Guid taskId)
+    {
+        List<Peer> editors;
+
+        lock (_gate)
+        {
+            editors = _editors.Remove(taskId, out var held) ? [.. held] : [];
+        }
+
+        foreach (var editor in editors)
+        {
+            editor.Send(new TaskDeletedFrame(taskId));
+        }
+    }
 
     /// <summary>
     /// The Task's text in the hub's replica.
     /// </summary>
     /// <param name="taskId">The Task.</param>
     /// <returns>The text.</returns>
-    public string TextOf(Guid taskId) => throw new InvalidOperationException(_notBuilt);
+    public string TextOf(Guid taskId)
+    {
+        lock (_gate)
+        {
+            return ReplicaOf(taskId).Text;
+        }
+    }
+
+    private static TaskCompletionSource Released() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private void Serve(FakeYelloApi api, IWebSocketRoute socket)
+    {
+        var spaceId = Guid.Parse(socket.Url.Split('/')[^2]);
+        var peer = new Peer(socket, this);
+
+        socket.OnClose((_, _) =>
+        {
+            lock (_gate)
+            {
+                foreach (var editors in _editors.Values)
+                {
+                    editors.Remove(peer);
+                }
+            }
+        });
+
+        socket.OnMessage(frame => peer.Receive(frame.Text ?? string.Empty));
+
+        peer.Send(new WelcomeFrame(SyncProtocol.Current, api.Roles.TryGetValue(spaceId, out var role) ? role : "owner"));
+    }
+
+    private async Task ServeFrameAsync(Peer peer, string text)
+    {
+        using var document = JsonDocument.Parse(text);
+        var root = document.RootElement;
+        var type = root.GetProperty("type").GetString();
+        var taskId = root.TryGetProperty("taskId", out var named) ? named.GetGuid() : Guid.Empty;
+
+        if (type == SyncFrameTypes.Ping)
+        {
+            peer.Send(new PongFrame());
+        }
+        else if (type == SyncFrameTypes.Join)
+        {
+            Join(peer, taskId);
+        }
+        else if (type == SyncFrameTypes.Leave)
+        {
+            lock (_gate)
+            {
+                _editors.GetValueOrDefault(taskId)?.Remove(peer);
+            }
+        }
+        else if (type == SyncFrameTypes.Changes)
+        {
+            await ChangesAsync(peer, taskId, root).ConfigureAwait(false);
+        }
+        else
+        {
+            peer.Send(new RefusedFrame(null, Yello.Contracts.ProblemTypes.InvalidSyncFrame));
+        }
+    }
+
+    private void Join(Peer peer, Guid taskId)
+    {
+        lock (_gate)
+        {
+            var replica = ReplicaOf(taskId);
+
+            if (!_editors.TryGetValue(taskId, out var editors))
+            {
+                _editors[taskId] = editors = [];
+            }
+
+            editors.Add(peer);
+            peer.Send(new JoinedFrame(taskId, Guid.NewGuid(), replica.EncodeState(), replica.Version.Encoded));
+        }
+    }
+
+    private async Task ChangesAsync(Peer peer, Guid taskId, JsonElement root)
+    {
+        Task released;
+
+        lock (_gate)
+        {
+            released = _holding ? _released.Task : Task.CompletedTask;
+        }
+
+        await released.ConfigureAwait(false);
+
+        var sent = root.GetProperty("changes").EnumerateArray().Select(change => change.GetBytesFromBase64()).ToList();
+        var client = _merge.DecodeVersion(root.GetProperty("version").GetBytesFromBase64()).Value;
+
+        lock (_gate)
+        {
+            if (_editors.GetValueOrDefault(taskId)?.Contains(peer) != true)
+            {
+                peer.Send(new RefusedFrame(taskId, Yello.Contracts.ProblemTypes.SyncNotJoined));
+                return;
+            }
+
+            var replica = ReplicaOf(taskId);
+            var before = replica.Version;
+            var refused = new List<int>();
+            var admitted = new List<TextChange>();
+
+            for (var position = 0; position < sent.Count; position++)
+            {
+                if (_merge.DecodeChange(sent[position]) is { Admission: ChangeAdmission.Admitted, Value: { } change }
+                    && replica.Admit(change) == ChangeAdmission.Admitted)
+                {
+                    admitted.Add(change);
+                }
+                else
+                {
+                    refused.Add(position);
+                }
+            }
+
+            var fresh = replica.ChangesMissingFrom(before).Select(change => change.Id).ToHashSet();
+            var appended = admitted.Where(change => fresh.Remove(change.Id)).Select(change => change.Encoded).ToList();
+            IReadOnlyList<ReadOnlyMemory<byte>> missing = client is { } version ? [.. replica.ChangesMissingFrom(version).Select(change => change.Encoded)] : [];
+
+            peer.Send(new AnswerFrame(taskId, refused, replica.Version.Encoded, missing));
+
+            if (appended.Count > 0)
+            {
+                Relay(taskId, new ArrivedFrame(taskId, appended), except: peer);
+            }
+        }
+    }
+
+    private void AnotherEditor(Guid taskId, Func<ITextReplica, TextChange> edit, bool relay)
+    {
+        lock (_gate)
+        {
+            var replica = ReplicaOf(taskId);
+            var other = _merge.LoadReplica(new ReplicaId(Guid.NewGuid()), replica.EncodeState().Span).Value!;
+            var change = edit(other);
+
+            replica.Apply(_merge.DecodeChange(change.Encoded.Span).Value!);
+
+            if (relay)
+            {
+                Relay(taskId, new ArrivedFrame(taskId, [change.Encoded]), except: null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Under the gate.
+    /// </summary>
+    private void Relay(Guid taskId, ArrivedFrame arrived, Peer? except)
+    {
+        foreach (var editor in _editors.GetValueOrDefault(taskId) ?? [])
+        {
+            if (!ReferenceEquals(editor, except))
+            {
+                editor.Send(arrived);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Under the gate: the Task's replica, made the first time from the seeded text under the Task's own identity.
+    /// </summary>
+    private ITextReplica ReplicaOf(Guid taskId)
+    {
+        if (!_replicas.TryGetValue(taskId, out var replica))
+        {
+            replica = _merge.CreateReplica(new ReplicaId(taskId));
+
+            if (_seeds.TryGetValue(taskId, out var text) && text.Length > 0)
+            {
+                replica.Insert(0, text);
+            }
+
+            _replicas[taskId] = replica;
+        }
+
+        return replica;
+    }
+
+    /// <summary>
+    /// One page's socket: what it sent is served in order after the upstream delay, and what is sent to it arrives in order
+    /// after the downstream delay.
+    /// </summary>
+    private sealed class Peer(IWebSocketRoute socket, FakeSyncHub hub)
+    {
+        private readonly Lock _order = new();
+
+        private Task _inbound = Task.CompletedTask;
+
+        private Task _outbound = Task.CompletedTask;
+
+        internal void Receive(string text)
+        {
+            var due = DateTimeOffset.UtcNow + hub.Upstream;
+
+            lock (_order)
+            {
+                _inbound = _inbound.ContinueWith(
+                    async _ =>
+                    {
+                        await UntilAsync(due).ConfigureAwait(false);
+                        await hub.ServeFrameAsync(this, text).ConfigureAwait(false);
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default).Unwrap();
+            }
+        }
+
+        internal void Send(object frame)
+        {
+            var due = DateTimeOffset.UtcNow + hub.Downstream;
+            var json = JsonSerializer.Serialize(frame, frame.GetType(), JsonOptions);
+
+            lock (_order)
+            {
+                _outbound = _outbound.ContinueWith(
+                    async _ =>
+                    {
+                        await UntilAsync(due).ConfigureAwait(false);
+
+                        try
+                        {
+                            socket.Send(json);
+                        }
+                        catch (PlaywrightException)
+                        {
+                            // The page went while the frame was on its way.
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default).Unwrap();
+            }
+        }
+
+        private static Task UntilAsync(DateTimeOffset due)
+        {
+            var wait = due - DateTimeOffset.UtcNow;
+
+            return wait > TimeSpan.Zero ? Task.Delay(wait) : Task.CompletedTask;
+        }
+    }
 }

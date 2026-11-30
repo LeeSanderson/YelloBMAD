@@ -20,8 +20,9 @@ public interface ITaskDescriptionLog
     /// <summary>
     /// Takes the Space's Memberships lock Shared and re-reads that the author still holds one of
     /// <paramref name="authorHeldBy"/>, then locks the Task's row, rebuilds its description from the log, decodes and
-    /// applies each change on its own, appends one row per change not held before, and writes the projection, all in the
-    /// unit of work's transaction.
+    /// admits each change on its own, appends one row per change not held before, and writes the projection, all in the
+    /// unit of work's transaction. A change made under an editing identity bound to another Account is refused; one under an
+    /// unbound identity binds it to the author.
     /// </summary>
     /// <param name="spaceId">The resolved Space, stamped on each row.</param>
     /// <param name="taskId">The Task, from the route.</param>
@@ -45,6 +46,26 @@ public interface ITaskDescriptionLog
     /// <param name="cancellationToken">The request's cancellation token.</param>
     /// <returns>The description, or <c>null</c> when no Task with that id is visible.</returns>
     Task<DescriptionRead?> ReadAsync(Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads the projection as a column and nothing else: what a Role that may only read is served.
+    /// </summary>
+    /// <param name="taskId">The Task, from the route.</param>
+    /// <param name="cancellationToken">The request's cancellation token.</param>
+    /// <returns>The text, or <c>null</c> when no Task with that id is visible.</returns>
+    Task<string?> ReadTextAsync(Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads as <see cref="ReadAsync"/> does and binds <paramref name="origin"/>, an editing identity the caller allocated, to
+    /// <paramref name="accountId"/>, in the unit of work's transaction.
+    /// </summary>
+    /// <param name="spaceId">The resolved Space, stamped on the binding.</param>
+    /// <param name="taskId">The Task being joined.</param>
+    /// <param name="origin">The newly allocated editing identity.</param>
+    /// <param name="accountId">The Account joining.</param>
+    /// <param name="cancellationToken">The request's cancellation token.</param>
+    /// <returns>The description, or <c>null</c> when no Task with that id is visible, in which case nothing is bound.</returns>
+    Task<DescriptionRead?> JoinAsync(Guid spaceId, Guid taskId, Guid origin, Guid accountId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -61,31 +82,36 @@ public sealed record DescriptionBatch(IReadOnlyList<ReadOnlyMemory<byte>> Change
 /// <param name="Refused">The batch positions, from zero, of the changes refused; each is withdrawn by the client.</param>
 /// <param name="Version">The server's encoded version after the batch.</param>
 /// <param name="Missing">The encoded changes the client's version lacks.</param>
+/// <param name="Appended">
+/// The encoded changes this batch appended to the log, in batch order: what other editors have not seen. A resend appends
+/// nothing.
+/// </param>
 public sealed record DescriptionAppend(
     DescriptionAppendOutcome Outcome,
     IReadOnlyList<int> Refused,
     ReadOnlyMemory<byte> Version,
-    IReadOnlyList<ReadOnlyMemory<byte>> Missing)
+    IReadOnlyList<ReadOnlyMemory<byte>> Missing,
+    IReadOnlyList<ReadOnlyMemory<byte>> Appended)
 {
     /// <summary>
     /// No Task with the id is visible in the Space.
     /// </summary>
-    public static DescriptionAppend NotFound { get; } = new(DescriptionAppendOutcome.NotFound, [], ReadOnlyMemory<byte>.Empty, []);
+    public static DescriptionAppend NotFound { get; } = new(DescriptionAppendOutcome.NotFound, [], ReadOnlyMemory<byte>.Empty, [], []);
 
     /// <summary>
     /// The client's version is not one the merge can read, so nothing was applied.
     /// </summary>
-    public static DescriptionAppend InvalidVersion { get; } = new(DescriptionAppendOutcome.InvalidVersion, [], ReadOnlyMemory<byte>.Empty, []);
+    public static DescriptionAppend InvalidVersion { get; } = new(DescriptionAppendOutcome.InvalidVersion, [], ReadOnlyMemory<byte>.Empty, [], []);
 
     /// <summary>
     /// The author's Membership holds a Role that no longer has the capability, so nothing was written.
     /// </summary>
-    public static DescriptionAppend AuthorityLost { get; } = new(DescriptionAppendOutcome.AuthorityLost, [], ReadOnlyMemory<byte>.Empty, []);
+    public static DescriptionAppend AuthorityLost { get; } = new(DescriptionAppendOutcome.AuthorityLost, [], ReadOnlyMemory<byte>.Empty, [], []);
 
     /// <summary>
     /// The author's Membership is gone, so nothing was written.
     /// </summary>
-    public static DescriptionAppend MembershipLost { get; } = new(DescriptionAppendOutcome.MembershipLost, [], ReadOnlyMemory<byte>.Empty, []);
+    public static DescriptionAppend MembershipLost { get; } = new(DescriptionAppendOutcome.MembershipLost, [], ReadOnlyMemory<byte>.Empty, [], []);
 }
 
 /// <summary>

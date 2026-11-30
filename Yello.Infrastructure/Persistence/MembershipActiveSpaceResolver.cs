@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Yello.Application.Spaces;
 using Yello.Infrastructure.Memberships;
 using Yello.Infrastructure.Outbox;
+using Yello.Infrastructure.Tasks;
 
 namespace Yello.Infrastructure.Persistence;
 
@@ -53,11 +54,16 @@ namespace Yello.Infrastructure.Persistence;
 /// The request's <c>MembershipChanged</c> publisher, told once the unit of work has committed and never on a rollback (story
 /// 4.4, AC6, Q7 (a)). Optional for the same reason as <paramref name="outboxSignal"/>.
 /// </param>
+/// <param name="taskDeletions">
+/// The request's Task deletion publisher, told once the unit of work has committed and never on a rollback. Optional for
+/// the same reason as <paramref name="outboxSignal"/>.
+/// </param>
 internal sealed class MembershipActiveSpaceResolver(
     YelloDbContext dbContext,
     SpaceScope spaceScope,
     OutboxCommitSignal? outboxSignal = null,
-    MembershipChangePublisher? membershipChanges = null)
+    MembershipChangePublisher? membershipChanges = null,
+    TaskDeletionPublisher? taskDeletions = null)
     : IActiveSpaceResolver
 {
     /// <inheritdoc />
@@ -98,7 +104,7 @@ internal sealed class MembershipActiveSpaceResolver(
             var context = new ActiveSpaceContext(accountId, spaceId, membership.Role);
             spaceScope.Resolve(context);
 
-            return new UnitOfWork(transaction, context, spaceScope, new CommitHooks(outboxSignal, membershipChanges));
+            return new UnitOfWork(transaction, context, spaceScope, new CommitHooks(outboxSignal, membershipChanges, taskDeletions));
         }
         catch
         {

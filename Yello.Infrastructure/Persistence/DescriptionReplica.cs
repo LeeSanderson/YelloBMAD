@@ -24,13 +24,13 @@ internal static class DescriptionReplica
     internal static ITextReplica Rebuild(ITextMergeStrategy merge, Guid taskId, byte[]? snapshot, IEnumerable<byte[]> changes)
     {
         var identity = new ReplicaId(taskId);
-        var replica = snapshot is null ? merge.CreateReplica(identity) : Stored(merge.LoadReplica(identity, snapshot));
+        var replica = snapshot is null ? merge.CreateReplica(identity) : Stored(merge.LoadReplica(identity, snapshot), taskId);
 
         foreach (var payload in changes)
         {
-            if (replica.Apply(Stored(merge.DecodeChange(payload))) != ChangeAdmission.Admitted)
+            if (replica.Apply(Stored(merge.DecodeChange(payload), taskId)) != ChangeAdmission.Admitted)
             {
-                throw new InvalidOperationException("A stored description change no longer applies to the rebuilt description.");
+                throw Unreadable(taskId, "no longer applies");
             }
         }
 
@@ -38,17 +38,23 @@ internal static class DescriptionReplica
     }
 
     /// <summary>
-    /// Applies each change of the batch on its own: one that does not decode, or that the replica refuses, is refused by its
-    /// batch position and changes nothing.
+    /// Admits each change of the batch on its own, strictly: one that does not decode, that is made under an identity
+    /// <paramref name="mayWriteAs"/> refuses, or that the replica cannot place now, is refused by its batch position and
+    /// changes nothing. A later change built on a refused one cannot be placed either, so it is refused too.
     /// </summary>
     /// <param name="merge">The merge port.</param>
     /// <param name="replica">The rebuilt server replica.</param>
     /// <param name="batch">The batch.</param>
+    /// <param name="mayWriteAs">Whether the author may write under an editing identity.</param>
     /// <returns>
-    /// The refused positions, and the payloads to append: each change the replica did not hold before the batch, once, in
+    /// The refused positions, and the changes to append: each change the replica did not hold before the batch, once, in
     /// batch order. A change already held - a resend, a replayed key, a repeat in the batch - is admitted and appends nothing.
     /// </returns>
-    internal static (List<int> Refused, List<byte[]> Appended) Admit(ITextMergeStrategy merge, ITextReplica replica, DescriptionBatch batch)
+    internal static (List<int> Refused, List<TextChange> Appended) Admit(
+        ITextMergeStrategy merge,
+        ITextReplica replica,
+        DescriptionBatch batch,
+        Func<Guid, bool> mayWriteAs)
     {
         var before = replica.Version;
         var refused = new List<int>();
@@ -57,7 +63,8 @@ internal static class DescriptionReplica
         for (var position = 0; position < batch.Changes.Count; position++)
         {
             if (merge.DecodeChange(batch.Changes[position].Span) is { Admission: ChangeAdmission.Admitted, Value: { } change }
-                && replica.Apply(change) == ChangeAdmission.Admitted)
+                && mayWriteAs(change.Id.Origin.Value)
+                && replica.Admit(change) == ChangeAdmission.Admitted)
             {
                 admitted.Add(change);
             }
@@ -69,7 +76,7 @@ internal static class DescriptionReplica
 
         var fresh = replica.ChangesMissingFrom(before).Select(change => change.Id).ToHashSet();
 
-        return (refused, [.. admitted.Where(change => fresh.Remove(change.Id)).Select(change => change.Encoded.ToArray())]);
+        return (refused, [.. admitted.Where(change => fresh.Remove(change.Id))]);
     }
 
     /// <summary>
@@ -78,9 +85,16 @@ internal static class DescriptionReplica
     internal static ReplicaVersion? VersionOf(ITextMergeStrategy merge, ReadOnlyMemory<byte> encoded) =>
         merge.DecodeVersion(encoded.Span) is { Admission: ChangeAdmission.Admitted, Value: { } version } ? version : null;
 
-    private static T Stored<T>(Decoded<T> decoded)
+    private static T Stored<T>(Decoded<T> decoded, Guid taskId)
         where T : class =>
         decoded is { Admission: ChangeAdmission.Admitted, Value: { } value }
             ? value
-            : throw new InvalidOperationException($"A stored description row could not be read ({decoded.Admission}).");
+            : throw Unreadable(taskId, $"could not be read ({decoded.Admission})");
+
+    /// <summary>
+    /// A corrupt log is a defect, not a refusal, so it stays a <c>500</c>; the message leads with a name of its own and
+    /// carries the Task's id alone, so the failure line is findable and holds no description.
+    /// </summary>
+    private static InvalidOperationException Unreadable(Guid taskId, string how) =>
+        new($"DescriptionLogUnreadable: a stored row of Task {taskId}'s description log {how}.");
 }

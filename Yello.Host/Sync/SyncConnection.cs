@@ -34,6 +34,7 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
 
     private readonly SyncOutbox _outbox = new(socket, lease);
 
+    // Locked on every touch: the frame loop changes it, and a deleted Task's end reaches it from the deleting request.
     private readonly Dictionary<Guid, Guid> _editing = [];
 
     private readonly byte[] _buffer = new byte[ReceiveBufferBytes];
@@ -44,12 +45,23 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
 
     private long _closingSince;
 
+    private Task _serving = Task.CompletedTask;
+
     internal SyncLease Lease => lease;
 
     /// <summary>
     /// The Tasks this connection holds editing leases on.
     /// </summary>
-    internal IReadOnlyCollection<Guid> EditedTasks => _editing.Keys;
+    internal IReadOnlyCollection<Guid> EditedTasks
+    {
+        get
+        {
+            lock (_editing)
+            {
+                return [.. _editing.Keys];
+            }
+        }
+    }
 
     private bool IsClosing => Volatile.Read(ref _closing) == 1;
 
@@ -58,20 +70,66 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
     /// </summary>
     /// <param name="taskId">The Task.</param>
     /// <returns>Whether it does.</returns>
-    internal bool IsEditing(Guid taskId) => _editing.ContainsKey(taskId);
+    internal bool IsEditing(Guid taskId)
+    {
+        lock (_editing)
+        {
+            return _editing.ContainsKey(taskId);
+        }
+    }
 
     /// <summary>
     /// Records the editing lease the registry admitted, with the identity the server allocated for it.
     /// </summary>
     /// <param name="taskId">The Task.</param>
     /// <param name="replicaId">The editor's identity.</param>
-    internal void Edits(Guid taskId, Guid replicaId) => _editing[taskId] = replicaId;
+    internal void Edits(Guid taskId, Guid replicaId)
+    {
+        lock (_editing)
+        {
+            _editing[taskId] = replicaId;
+        }
+    }
 
     /// <summary>
     /// Forgets the editing lease on the Task.
     /// </summary>
     /// <param name="taskId">The Task.</param>
-    internal void StopsEditing(Guid taskId) => _editing.Remove(taskId);
+    internal void StopsEditing(Guid taskId)
+    {
+        lock (_editing)
+        {
+            _editing.Remove(taskId);
+        }
+    }
+
+    /// <summary>
+    /// A Task this connection may be editing was deleted: applied off the caller's thread, once any frame being served is
+    /// answered.
+    /// </summary>
+    /// <param name="taskId">The deleted Task.</param>
+    internal void TaskEnded(Guid taskId) => _ = EndTaskAsync(taskId);
+
+    /// <summary>
+    /// Forgets the editing lease on a deleted Task and tells the client <c>task-deleted</c>, once; nothing if the lease was
+    /// already gone, so the frame loop and the deletion's push never both tell it.
+    /// </summary>
+    /// <param name="taskId">The deleted Task.</param>
+    internal void TellTaskEnded(Guid taskId)
+    {
+        bool ended;
+
+        lock (_editing)
+        {
+            ended = _editing.Remove(taskId);
+        }
+
+        if (ended)
+        {
+            SyncLog.TaskEnded(logger, lease.SpaceId, taskId);
+            Send(new TaskDeletedFrame(taskId));
+        }
+    }
 
     /// <summary>
     /// Queues a frame to send.
@@ -199,7 +257,10 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
 
         try
         {
-            await dispatcher.DispatchAsync(this, text).ConfigureAwait(false);
+            var serving = dispatcher.DispatchAsync(this, text);
+
+            Volatile.Write(ref _serving, serving);
+            await serving.ConfigureAwait(false);
         }
         // A frame the server could not serve - the database unavailable, a defect - ends the connection rather than the
         // process, with the reason a client reconnects after; nothing of the frame was answered.
@@ -210,6 +271,15 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
             SyncLog.FrameFailed(logger, lease.SpaceId, exception);
             End(SyncEnds.Restarting);
         }
+    }
+
+    private async Task EndTaskAsync(Guid taskId)
+    {
+        // A change already being served committed before the deletion that queued behind it, so its answer goes first.
+        // WhenAny, because how that frame ended is its own loop's business.
+        await Task.WhenAny(Volatile.Read(ref _serving)).ConfigureAwait(false);
+
+        TellTaskEnded(taskId);
     }
 
     private async Task<Message> ReceiveMessageAsync()

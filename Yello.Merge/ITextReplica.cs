@@ -39,6 +39,25 @@ public interface ITextReplica
     ChangeAdmission Apply(TextChange change);
 
     /// <summary>
+    /// How far a change's identities may run ahead of the highest this replica holds before <see cref="Admit"/> refuses it.
+    /// </summary>
+    /// <remarks>
+    /// An honest editor runs ahead only by the characters it typed and then withdrew, so the allowance is generous; it
+    /// exists so that a single change cannot push the identities to their limit.
+    /// </remarks>
+    static int IdentityAllowance => 1 << IdentityAllowanceBits;
+
+    private const int IdentityAllowanceBits = 20;
+
+    /// <summary>
+    /// Applies another replica's change only if it can be placed now: as <see cref="Apply"/>, except that a change that
+    /// builds on something this replica does not hold is refused (<see cref="ChangeAdmission.MissingDependency"/>), never
+    /// held, and so is one whose identities run more than <see cref="IdentityAllowance"/> ahead of the highest this replica
+    /// holds (<see cref="ChangeAdmission.ImplausibleIdentity"/>). A refused change leaves the replica as it was.
+    /// </summary>
+    ChangeAdmission Admit(TextChange change);
+
+    /// <summary>
     /// The changes this replica holds that a replica at <paramref name="version"/> lacks: the reconnection exchange.
     /// </summary>
     /// <exception cref="ArgumentException">
