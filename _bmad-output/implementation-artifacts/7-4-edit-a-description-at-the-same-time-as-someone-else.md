@@ -307,6 +307,37 @@ Each has a recommendation, which is the default. The dev phase decides each as a
 - `_bmad-output/implementation-artifacts/7-2-a-task-has-a-description-stored-as-an-append-only-log.md` (Q5, Q7, review findings), `7-3-the-sync-channel-that-carries-no-authority.md` (Completion Notes, Review Findings)
 - `_bmad-output/implementation-artifacts/deferred-work.md:24`, `:587`, `:632`, `:729`, `:730`, `:1112`, `:1135`, `:1150`-`:1153`, `:1157`, `:1172`, `:1178`-`:1181`, `:1183`, `:1184`, `:1188`, `:1190`, `:1193`, `:1208`, `:1211`, `:1217`, `:1225`
 
+### ATDD artifacts - red-phase scaffolds already in the tree
+
+Checklist: `_bmad-output/test-artifacts/atdd-checklist-7-4-edit-a-description-at-the-same-time-as-someone-else.md` (stand-ins, seed constraints checked, findings, the gates the implementation turns red).
+
+| File | Cases | ACs | Green today (active) |
+|---|---|---|---|
+| `tests/Yello.Tests.Merge/Conformance/StrictAdmissionConformanceTests.cs` (+ `MergeCases.StrictAdmission.cs`; stand-ins in `StrictAdmission.cs`) | 8 | AC5 | `Apply_still_holds_a_change_until_what_it_builds_on_arrives` |
+| `tests/Yello.Tests.Merge/Properties/WithdrawStepHarnessTests.cs` | 1 | AC5 | - |
+| `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.ConcurrentEditing.cs` | 9 methods (10 rows) | AC1, AC2, AC5, AC6, AC7, AC9 | both AC1 region cases; AC7 bulk move |
+| `tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.ConcurrentEditing.cs` | 4 | AC5, AC8 | - |
+| `tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.EditDeleteRace.cs` | 1 method (2 rows) | AC9 | - |
+| `tests/Yello.Tests.Slices/Sync/DescriptionConvergenceTimingTests.cs` (+ `.Remote.cs`, Nightly, Explicit) | 2 | AC1 (NFR-4), AC3 (P-6 server half) | 10 editors within 2 s; the Explicit server half passed once (p95 53.5 ms) |
+| `tests/Yello.Tests.Architecture/DesignFoundationGateTests.DescriptionMotion.cs` | 2 | AC3 | both (the motion gate and its in-memory plant) |
+| `tests/Yello.Tests.Architecture/ConcurrentEditingContractGateTests.cs` | 2 | AC6, AC8 | - |
+| `tests/Yello.Tests.Client/DescriptionEditorTests.ConcurrentEditing.cs` | 8 | AC1, AC3, AC4, AC5, AC6, AC7, AC10 | `A_remote_arrival_changes_the_value_in_place_with_no_class_toggled` |
+| `tests/Yello.Tests.Client/DescriptionEditorBudgetTests.cs` (Nightly, Explicit) | 2 | AC3 (P-7, P-6 browser half), AC10 | - |
+
+Supporting: `tests/Yello.Tests.Client/FakeSyncHub.cs` (the hub's surface; every routing or editing member throws "not built yet") and `tests/Yello.Tests.Client/FakeYelloApi.TaskDeleted.cs` (`SendTaskDeleted`, working now).
+
+Activation order:
+1. P-7 local 16 ms, `DescriptionEditorBudgetTests.A_local_keystroke_paints_within_one_frame_at_the_working_size`, against today's editor before anything changes: the riskiest assumption (R15; a miss after the render-granularity lever is a [LEE] stop).
+2. Merge: the seven red `StrictAdmissionConformanceTests` cases, then `WithdrawStepHarnessTests`; delete `StrictAdmission.cs` once the port declares the members.
+3. Server admission and relay: REST dependents, resent batch relayed to nobody, origin table schema, both origin-binding cases.
+4. Deletion end: the `task-deleted` contract gate, the Task/Project theory, the queued-change and gone-Task races.
+5. Client single page: the two AC4 cases, the 200,000-character paste, the deletion statement.
+6. Viewer read and state route: the REST case, then the catalogue gate.
+7. Races: the attribute-edit theory, then the Space-deletion edit.
+8. Build `FakeSyncHub`, then the caret, two-page and M-10 cases, then P-6's browser half; run both P-6 halves once and record the figures.
+
+Activate one at a time, confirm it fails for the stated reason, then implement. A scaffold that is wrong is corrected and the correction recorded in the Debug Log, not deleted.
+
 ## Dev Agent Record
 
 ### Agent Model Used
