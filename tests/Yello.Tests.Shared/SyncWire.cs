@@ -232,21 +232,20 @@ public static class SyncWire
     public static string PresenceSilenceSetting => "Sync__PresenceSilence";
 
     /// <summary>
-    /// <c>present { taskId }</c>: this connection has the Task open. The type is a literal until the contract declares
-    /// <c>SyncFrameTypes.Present</c>.
+    /// <c>present { taskId }</c>: this connection has the Task open.
     /// </summary>
-    public static string Present(Guid taskId) => Serialize(new { type = "present", taskId });
+    public static string Present(Guid taskId) => Serialize(new { type = SyncFrameTypes.Present, taskId });
 
     /// <summary>
-    /// <c>absent { taskId }</c>: this connection closed the Task. A literal until <c>SyncFrameTypes.Absent</c> exists.
+    /// <c>absent { taskId }</c>: this connection closed the Task.
     /// </summary>
-    public static string Absent(Guid taskId) => Serialize(new { type = "absent", taskId });
+    public static string Absent(Guid taskId) => Serialize(new { type = SyncFrameTypes.Absent, taskId });
 
     /// <summary>
     /// Whether a frame is <c>presence</c> for <paramref name="taskId"/>.
     /// </summary>
     public static bool IsPresenceFor(JsonElement frame, Guid taskId) =>
-        StringIn(frame, "type") == "presence" && Guid.TryParse(StringIn(frame, "taskId"), out var named) && named == taskId;
+        StringIn(frame, "type") == SyncFrameTypes.Presence && Guid.TryParse(StringIn(frame, "taskId"), out var named) && named == taskId;
 
     /// <summary>
     /// The MembershipIds a <c>presence</c> frame names in <c>others</c>; empty when it names none.

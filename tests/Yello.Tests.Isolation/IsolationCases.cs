@@ -9,6 +9,7 @@ using Yello.Contracts.Labels;
 using Yello.Contracts.Lists;
 using Yello.Contracts.Projects;
 using Yello.Contracts.Spaces;
+using Yello.Contracts.Sync;
 using Yello.Contracts.Tasks;
 using Yello.Tests.Shared;
 
@@ -473,15 +474,19 @@ internal static partial class IsolationCases
             "ISO-DIRECT-TASK", "I-1, I-13", IsolationVector.DirectIdentifier, HttpMethod.Get, TaskRoutes.Task,
             async world =>
             {
-                var (_, foreign) = await SeedProjectWithTaskAsync(world.B);
+                // A fresh foreign Space rather than B's: the row runs on three surfaces, each seeding a Project, and B's
+                // Projects are shared by every row up to the Projects-per-Space bound.
+                var owner = await world.NewActorAsync("Dt");
+                var (_, foreign) = await SeedProjectWithTaskAsync(owner);
 
                 return new CaseRequest(
                     world.A,
                     HttpMethod.Get,
-                    [new(TaskRoutes.TaskOf(world.B.SpaceId, foreign), TaskRoutes.TaskOf(Guid.NewGuid(), foreign))],
-                    world.B.SpaceId);
+                    [new(TaskRoutes.TaskOf(owner.SpaceId, foreign), TaskRoutes.TaskOf(Guid.NewGuid(), foreign))],
+                    owner.SpaceId,
+                    Other: owner);
             },
-            Http(new BoundaryNotFound(), NoFrame)),
+            Http(new BoundaryNotFound(), new SyncFrameRefused(SyncFrameTypes.Present, ProblemTypes.NotAvailable))),
 
         new(
             "ISO-EDIT-TASK-FOREIGN-SPACE", "I-2", IsolationVector.Write, HttpMethod.Patch, TaskRoutes.Task,
@@ -501,7 +506,9 @@ internal static partial class IsolationCases
             "ISO-TASK-FOREIGN-ID-IN-OWN-SPACE", "I-4, I-5; deferred-work.md:485", IsolationVector.DeepLink, HttpMethod.Get, TaskRoutes.Task,
             async world =>
             {
-                var (_, foreign) = await SeedProjectWithTaskAsync(world.B);
+                // A fresh foreign Space rather than B's, for the reason given on ISO-DIRECT-TASK.
+                var owner = await world.NewActorAsync("Df");
+                var (_, foreign) = await SeedProjectWithTaskAsync(owner);
 
                 // The first read that is not narrowed by a Project (2.2 P3): only the Task's own query filter and
                 // FILTER predicate stand between A and B's Task. The dev phase plants the drop of both (Task 8).
@@ -509,9 +516,10 @@ internal static partial class IsolationCases
                     world.A,
                     HttpMethod.Get,
                     [new(TaskRoutes.TaskOf(world.A.SpaceId, foreign), TaskRoutes.TaskOf(world.A.SpaceId, Guid.NewGuid()))],
-                    TargetSpaceId: null);
+                    TargetSpaceId: null,
+                    Other: owner);
             },
-            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), NoFrame)),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), new SyncFrameRefused(SyncFrameTypes.Present, ProblemTypes.NotAvailable))),
 
         new(
             "ISO-EDIT-TASK-FOREIGN-ID-IN-OWN-SPACE", "I-4, I-5", IsolationVector.DeepLink, HttpMethod.Patch, TaskRoutes.Task,

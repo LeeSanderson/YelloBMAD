@@ -1,0 +1,53 @@
+@using System.Globalization
+@using Yello.Client.Spaces
+
+@inject IStringLocalizer<ClientCopy> Localizer
+
+@*
+    WHO ELSE HAS A TASK OPEN: the dot, hidden from assistive technology, always with the count it stands for, you
+    included when you have the Task open. Nothing at all for nobody - no empty dot and no "0".
+
+    In the panel's header it also lists the other people, by avatar and label only - never an address, never an id: at
+    most four, then "+N". Someone the tab holds no label for yet is counted and not drawn. On a card it is the count alone,
+    and it is never announced from here: the panel says the open Task's settled count itself.
+*@
+
+@if (Count > 0)
+{
+    <span class="presence-indicator">
+        <span class="presence-indicator__dot" aria-hidden="true"></span>
+        <span class="type-presence-count presence-indicator__count">@string.Format(CultureInfo.CurrentCulture, Localizer["PresenceCount"], Count)</span>
+
+        @if (People.Count > 0)
+        {
+            <ul class="presence-indicator__people" aria-label="@Localizer["PresenceListName"]">
+                @foreach (var person in People.Take(MostAvatars))
+                {
+                    <li @key="person.MembershipId"><AssigneeAvatar Choice="@person" Named="true" Name="@person.Label" /></li>
+                }
+
+                @if (More > 0)
+                {
+                    <li class="type-presence-count">
+                        <span aria-hidden="true">@string.Format(CultureInfo.CurrentCulture, Localizer["PresenceMore"], More)</span>
+                        <span class="visually-hidden">@(More == 1 ? Localizer["PresenceMoreNameOne"] : string.Format(CultureInfo.CurrentCulture, Localizer["PresenceMoreNameMany"], More))</span>
+                    </li>
+                }
+            </ul>
+        }
+    </span>
+}
+
+@code {
+    private const int MostAvatars = 4;
+
+    /// <summary>How many people have the Task open, you included when you do; zero draws nothing.</summary>
+    [Parameter]
+    public int Count { get; set; }
+
+    /// <summary>The other people the tab can name, in a stable order; empty on a card.</summary>
+    [Parameter]
+    public IReadOnlyList<AssigneeChoice> People { get; set; } = [];
+
+    private int More => Math.Max(0, People.Count - MostAvatars);
+}

@@ -66,6 +66,14 @@ internal sealed partial class SyncFrameDispatcher
                         .HandleAsync(unitOfWork.Context, taskId, new DescriptionBatch(frame.Changes ?? [], frame.Version), CancellationToken.None)
                         .ConfigureAwait(false);
 
+                    // An editor that only sends frames makes no request, so its frames keep its Account counted for the bound.
+                    if (append.Outcome == DescriptionAppendOutcome.Applied)
+                    {
+                        await services.GetRequiredService<ISpacePresenceRegister>()
+                            .RefreshAsync(unitOfWork.Context.AccountId, CancellationToken.None)
+                            .ConfigureAwait(false);
+                    }
+
                     await AnswerAsync(connection, unitOfWork, frame, append).ConfigureAwait(false);
                 }
             }

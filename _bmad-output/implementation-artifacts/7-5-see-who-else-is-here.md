@@ -1,6 +1,10 @@
+---
+baseline_commit: c5f6b8e588173d0619eaf00e20ee3cd19c9a9bd4
+---
+
 # Story 7.5: See who else is here
 
-Status: ready-for-dev
+Status: review
 
 Epic: 7 — Write the same Task at the same time, and lose access the moment access ends (the fifth of eight stories)
 Story key: `7-5-see-who-else-is-here`
@@ -133,30 +137,30 @@ So that I understand why the text is moving.
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Contracts** (AC1, AC3)
-  - [ ] `PresentFrame`, `AbsentFrame`, `PresenceFrame` in `Yello.Contracts/Sync/`; `SyncFrameTypes.Present`/`Absent`/`Presence`; catalogue `present` ⇔ `TaskRoutes.Task`; `SyncChannelGateTests` vocabulary and locked shapes; a contract gate that Presence frames carry only `taskId` and `others: Guid[]`.
-- [ ] **T2. Host registry and dispatcher** (AC1, AC2)
-  - [ ] Registry: presence by `(SpaceId, TaskId)` → connection → MembershipId, under `_gate`; one Task per connection; removal on `Remove`; per-recipient fan-out through `Relay`; snapshot after `ConfirmAsync`.
-  - [ ] Dispatcher: whitelist; the `present` unit of work (Task in Space, own MembershipId, refresh of `SpacePresence`); `absent`.
-  - [ ] `SyncOptions.PresenceSilence` (8 s) with a per-message `CancelAfter` that drops only Presence.
-- [ ] **T3. NFR-8 bound** (AC9): the newcomer lock, the refresh-only member, the gate admission, the RACE case.
-- [ ] **T4. Client** (AC4, AC5, AC6, AC8)
-  - [ ] Presence store (scoped, purge-registered); `SyncInbound` route; `SyncConnection` present/absent/resend; the 3 s heartbeat while present.
-  - [ ] `TaskCard` indicator and `CardInputs`; the `BoardColumn` parameter; the `TaskDetail` header indicator, avatars and "+N"; the `AssigneeAvatar` label parameter; the re-read of assignees for an unknown MembershipId.
-  - [ ] The panel's Presence `LiveAnnouncement`, the debounce, and typing suppression (`DescriptionEditor` records the last input instant in `Absorb` and exposes it).
-  - [ ] Copy in `ClientCopy.resx`: `PresenceCount`, `PresenceAnnouncement` (and its "only you" form), `PresenceListName`, `PresenceMore`.
-  - [ ] CSS: `.presence-indicator` and its dot, the `presence-arrive` keyframe, the header layout. Tokens only.
-- [ ] **T5. Gates** (AC7): sans-family gate, translucency widening, avatar size gate, each with a plant restored from saved content in a `finally`.
-- [ ] **T6. Tests**
-  - [ ] Slices `tests/Yello.Tests.Slices/Sync/` (or `ActiveSpaceEndpointTests.Presence.cs`): fan-out per recipient, own Account excluded, snapshot, one Task per connection, Viewer present, refused editor still present, foreign or unknown Task refused, log case; the P-8 timing class (`DisableParallelization`); the removal case; the RACE and refresh cases.
-  - [ ] Registry unit cases in `SyncLeaseRegistryTests`.
-  - [ ] Isolation: the `present` rows and the I-16 two-Space case with its plant.
-  - [ ] Client: `FakeSyncHub` Presence (present, absent and fan-out across pages, plus a control to inject a `presence` frame); the AC4, AC5 and AC6 cases. Include `*TaskDetailTests*` and `*BoardViewTests*`/card classes in the filtered runs.
-- [ ] **T7. Docs and ledger** (AC10).
-- [ ] **T8. Verify**
-  - [ ] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
-  - [ ] Architecture whole. Isolation whole (the catalogue changes). Slices filtered to `*Sync*`, `*Presence*`, `*ActiveSpaceEndpointTests*`, `*SpacePresence*`/`*BoardPagingTests*`. Client filtered to the new classes, `*DescriptionEditorTests*`, `*TaskDetailTests*` and the Board card classes.
-  - [ ] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background, logged to `artifacts/test-runs/7-5-see-who-else-is-here-develop.log`.
+- [x] **T1. Contracts** (AC1, AC3)
+  - [x] `PresentFrame`, `AbsentFrame`, `PresenceFrame` in `Yello.Contracts/Sync/`; `SyncFrameTypes.Present`/`Absent`/`Presence`; catalogue `present` ⇔ `TaskRoutes.Task`; `SyncChannelGateTests` vocabulary and locked shapes; a contract gate that Presence frames carry only `taskId` and `others: Guid[]`.
+- [x] **T2. Host registry and dispatcher** (AC1, AC2)
+  - [x] Registry: presence by `(SpaceId, TaskId)` → connection → MembershipId, under `_gate`; one Task per connection; removal on `Remove`; per-recipient fan-out through `Relay`; snapshot after `ConfirmAsync`.
+  - [x] Dispatcher: whitelist; the `present` unit of work (Task in Space, own MembershipId, refresh of `SpacePresence`); `absent`.
+  - [x] `SyncOptions.PresenceSilence` (8 s) with a per-message `CancelAfter` that drops only Presence.
+- [x] **T3. NFR-8 bound** (AC9): the newcomer lock, the refresh-only member, the gate admission, the RACE case.
+- [x] **T4. Client** (AC4, AC5, AC6, AC8)
+  - [x] Presence store (scoped, purge-registered); `SyncInbound` route; `SyncConnection` present/absent/resend; the 3 s heartbeat while present.
+  - [x] `TaskCard` indicator and `CardInputs`; the `BoardColumn` parameter; the `TaskDetail` header indicator, avatars and "+N"; the `AssigneeAvatar` label parameter; the re-read of assignees for an unknown MembershipId.
+  - [x] The panel's Presence `LiveAnnouncement`, the debounce, and typing suppression (`DescriptionEditor` records the last input instant in `Absorb` and exposes it).
+  - [x] Copy in `ClientCopy.resx`: `PresenceCount`, `PresenceAnnouncement` (and its "only you" form), `PresenceListName`, `PresenceMore`.
+  - [x] CSS: `.presence-indicator` and its dot, the `presence-arrive` keyframe, the header layout. Tokens only.
+- [x] **T5. Gates** (AC7): sans-family gate, translucency widening, avatar size gate, each with a plant restored from saved content in a `finally`.
+- [x] **T6. Tests**
+  - [x] Slices `tests/Yello.Tests.Slices/Sync/` (or `ActiveSpaceEndpointTests.Presence.cs`): fan-out per recipient, own Account excluded, snapshot, one Task per connection, Viewer present, refused editor still present, foreign or unknown Task refused, log case; the P-8 timing class (`DisableParallelization`); the removal case; the RACE and refresh cases.
+  - [x] Registry unit cases in `SyncLeaseRegistryTests`.
+  - [x] Isolation: the `present` rows and the I-16 two-Space case with its plant.
+  - [x] Client: `FakeSyncHub` Presence (present, absent and fan-out across pages, plus a control to inject a `presence` frame); the AC4, AC5 and AC6 cases. Include `*TaskDetailTests*` and `*BoardViewTests*`/card classes in the filtered runs.
+- [x] **T7. Docs and ledger** (AC10).
+- [x] **T8. Verify**
+  - [x] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
+  - [x] Architecture whole. Isolation whole (the catalogue changes). Slices filtered to `*Sync*`, `*Presence*`, `*ActiveSpaceEndpointTests*`, `*SpacePresence*`/`*BoardPagingTests*`. Client filtered to the new classes, `*DescriptionEditorTests*`, `*TaskDetailTests*` and the Board card classes.
+  - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background, logged to `artifacts/test-runs/7-5-see-who-else-is-here-develop.log`.
 
 ## Dev Notes
 
@@ -341,14 +345,111 @@ Activate one at a time, confirm it fails for the stated reason, then implement. 
 
 ### Agent Model Used
 
+Claude Opus 5.5 (dev-story, unattended cycle)
+
 ### Debug Log References
+
+- Red-green: the Host side was written before the Slices and Architecture scaffolds were activated; their red was confirmed by the ATDD phase (skipped, stand-ins). Each was activated, run, and is green: Slices Presence (15 rows), `PresenceTimingTests` with `SyncLeaseRegistryTests` (16), Architecture whole (630 + new cases). The client scaffolds were activated after the client code existed.
+- Scaffold corrections:
+  - `PresenceContractGateTests`: reflection stand-ins replaced by direct references to the frame records, `SyncFrameTypes` and the catalogue; asserts `Methods` and `Reaches` too.
+  - `SyncWire`, `FakeSyncHub`, `FakeYelloApi.Presence.cs`, `FakeYelloApi.Sync.cs`, `ActiveSpaceEndpointTests.Presence.cs`, `DescriptionEditorTests.Presence.cs`: literal frame types replaced by `SyncFrameTypes` and the frame records. `PresenceSilenceSetting` stays `Sync__PresenceSilence`, which is the real option path.
+  - `SpacePresenceLockOf` stand-in replaced by `ApplicationLocks.SpacePresenceOf` (the name is the stand-in's `Yello/SpacePresence/{id:D}`). Stale "today no lock" doc lines removed.
+  - Isolation: `IsolationCaseListTests.Every_route_a_frame_reaches_is_mapped_and_its_rows_run_a_socket` and `SyncCases.AssertNoFrameReaches` made method-aware; `SyncCases.Frame`, `SyncFrameRefused` and `SyncFrameServed` gained `present` branches; `SyncSurfaceTests.The_frame_catalogue_maps_join_and_changes_to_their_REST_routes` (reflection, counted 2 entries) rewritten as `..._join_changes_and_present_to_their_REST_requests` with direct references.
+  - Isolation: `ISO-DIRECT-TASK` and `ISO-TASK-FOREIGN-ID-IN-OWN-SPACE` now seed their foreign Task in a fresh actor. Gaining the Sync surface pushed the shared world.B past the 50 Projects-per-Space bound, failing two unrelated rows (`ISO-DELETE-TASK-FOREIGN-SPACE`, `ISO-BOARD-AGGREGATE-PAGED`) at seed time.
+  - Copy (Q5 a) matched the scaffold constants; no change.
+  - `DescriptionEditorTests.AssertTheRecorderHearsAPlantAsync`: putting the planted region's own text back ("Board loaded.") was recorded after the same script had cleared `window.__said`, so the cards case failed on the plant's restore. The record is now cleared in a later script.
+- Analyzer fixes on the way: S1200 on Host and client `SyncConnection` (welcome moved into the registry; heartbeat pace and the present/absent frame choice moved to `TaskPresence`/`SyncSockets`); S6354 (time via `TimeProvider.System`); CA1003/S3906 (plain `EventHandler`); design gates refused a fixed or sub-24px minimum height on the dot, so it is sized by padding.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
+- FR-32 Presence implemented end to end: `present`/`absent`/`presence` frames, per-recipient `others` (own Account excluded), snapshot after welcome, one Task per connection, an 8 s Presence-only silence deadline, a 3 s client heartbeat while present; NFR-8 newcomer lock and refresh-only `RefreshAsync`; panel header and card indicators; the debounced, typing-suppressed polite announcement; purge with the Space.
+- Decisions (each reversible; cut a line to revisit it):
+  - Q1 (a): `present`/`absent` in, full-state per-recipient `presence` out, snapshot after welcome, one Task per connection.
+  - Q2 (a): 3 s heartbeat while present, 8 s `SyncOptions.PresenceSilence` by a per-message `CancelAfter`; a silenced connection regains Presence when next heard.
+  - Q3 (a): MembershipIds only on the wire; the Board re-reads the assignees once per unknown MembershipId on the open panel only (cards show counts, not names).
+  - Q4 (a): count = distinct Memberships including you; panel shows only with someone else there, card whenever anyone is.
+  - Q5 (a): "{n} here", "{n} people here" / "Only you here"; list named "Also here"; "+N" named "N more people here" (singular "1 more person here").
+  - Q6 (a): one `presence-arrive` opacity keyframe admitted by name; removal is instant. The dot is round through `--radius-lg` on a 6px box (`--radius-full` stays the column count's alone) - a variance from no stated dot radius in DESIGN.md.
+  - Q7 (a): Exclusive app lock on the newcomer path only.
+  - Q8 (a): removal confirm copy kept; ledger entry accepted.
+  - Q9 (a): `AssigneeAvatar` with a `Name` parameter; tombstone entry re-owned to UX; size gate closes `:1023`.
+  - Q10 (a): `present` and applied `changes` refresh the row inside their units of work.
+  - Q11 (a): naming as recommended (`TaskPresence`, `PresenceIndicator`, `.presence-indicator*`).
+  - Q12 (a), refined: a count is passed over when the person typed in the description at any time from 2 s before the last change until the settle fires. With "within 2 s of the settle firing" alone, an arrival while typing would be said 5 s later, after the typing had stopped, which the scaffold (and the AC's intent) forbids.
 
 ### File List
 
+New:
+- Yello.Application/Tasks/BePresentOnTask/BePresentOnTaskHandler.cs
+- Yello.Contracts/Sync/PresentFrame.cs
+- Yello.Contracts/Sync/AbsentFrame.cs
+- Yello.Contracts/Sync/PresenceFrame.cs
+- Yello.Host/Sync/SyncLeaseRegistry.Presence.cs
+- Yello.Host/Sync/SyncFrameDispatcher.Presence.cs
+- Yello.Client/Sync/TaskPresence.cs
+- Yello.Client/Components/PresenceIndicator.razor
+- Yello.Client/Components/BoardView.Presence.cs
+- Yello.Client/Components/TaskDetail.Presence.cs
+
+Modified:
+- Yello.Application/Memberships/IMembershipStore.cs
+- Yello.Application/Spaces/ISpacePresenceRegister.cs
+- Yello.Contracts/Sync/SyncFrameTypes.cs
+- Yello.Contracts/Sync/SyncFrameCatalogue.cs
+- Yello.Host/Program.cs
+- Yello.Host/Sync/SyncConnection.cs
+- Yello.Host/Sync/SyncFrameDispatcher.cs
+- Yello.Host/Sync/SyncFrameDispatcher.Writing.cs
+- Yello.Host/Sync/SyncLeaseRegistry.cs
+- Yello.Host/Sync/SyncOptions.cs
+- Yello.Infrastructure/Persistence/ApplicationLocks.cs
+- Yello.Infrastructure/Persistence/MembershipStore.Assignees.cs
+- Yello.Infrastructure/Persistence/SpacePresenceRegister.cs
+- Yello.Client/Program.cs
+- Yello.Client/Sync/SyncConnection.cs
+- Yello.Client/Sync/SyncInbound.cs
+- Yello.Client/Sync/SyncSockets.cs
+- Yello.Client/Components/AssigneeAvatar.razor
+- Yello.Client/Components/BoardColumn.razor
+- Yello.Client/Components/BoardView.razor
+- Yello.Client/Components/DescriptionEditor.razor.cs
+- Yello.Client/Components/TaskCard.razor
+- Yello.Client/Components/TaskDetail.razor
+- Yello.Client/Localisation/ClientCopy.resx
+- Yello.Client/wwwroot/css/components.css
+- tests/TESTING-CONVENTIONS.md
+- tests/Yello.Tests.Architecture/ActiveSpaceStateTests.cs
+- tests/Yello.Tests.Architecture/DesignFoundationGateTests.Presence.cs
+- tests/Yello.Tests.Architecture/PresenceContractGateTests.cs
+- tests/Yello.Tests.Architecture/RefusalBoundaryGateTests.cs
+- tests/Yello.Tests.Architecture/SyncChannelGateTests.cs
+- tests/Yello.Tests.Client/DescriptionEditorTests.Presence.cs
+- tests/Yello.Tests.Client/FakeSyncHub.cs
+- tests/Yello.Tests.Client/FakeYelloApi.Presence.cs
+- tests/Yello.Tests.Client/FakeYelloApi.Sync.cs
+- tests/Yello.Tests.Isolation/CaseRun.cs
+- tests/Yello.Tests.Isolation/IsolationCaseListTests.cs
+- tests/Yello.Tests.Isolation/IsolationCases.cs
+- tests/Yello.Tests.Isolation/IsolationCases.SeveralSpaces.cs
+- tests/Yello.Tests.Isolation/IsolationCases.Sync.cs
+- tests/Yello.Tests.Isolation/SyncCases.cs
+- tests/Yello.Tests.Isolation/SyncSurfaceTests.cs
+- tests/Yello.Tests.Shared/SyncWire.cs
+- tests/Yello.Tests.Slices/Memberships/MembershipHandlerTests.cs
+- tests/Yello.Tests.Slices/Spaces/OfferOwnership/OfferOwnershipHandlerTests.cs
+- tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.Presence.cs
+- tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceUnitOfWorkTests.cs
+- tests/Yello.Tests.Slices/Sync/PresenceTimingTests.cs
+- tests/Yello.Tests.Slices/Sync/SyncLeaseRegistryTests.cs
+- tests/Yello.Tests.Slices/Tasks/AssignTask/AssignTaskHandlerTests.cs
+- _bmad-output/planning-artifacts/architecture/architecture-YelloBMAD-2026-08-17/ARCHITECTURE-SPINE.md
+- _bmad-output/implementation-artifacts/deferred-work.md
+- _bmad-output/implementation-artifacts/sprint-status.yaml
+- _bmad-output/implementation-artifacts/7-5-see-who-else-is-here.md
+
 ## Change Log
+
+- 2026-12-12: Developed (dev-story). FR-32 Presence over the sync channel (three frames, per-recipient fan-out, snapshot, one Task per connection, 8 s Presence-only silence deadline, 3 s heartbeat while present), the client store, card and panel indicators, the debounced and typing-suppressed announcement, the NFR-8 newcomer lock and refresh-only member, the method-aware frame catalogue and isolation gate, the design gates, spine notes, conventions and ledger outcomes. Q1-Q12 decided as (a), with Q12 refined (see Completion Notes). One full run without the browser suite: 3215 total, 3202 passed, 0 failed, 13 skipped (`artifacts/test-runs/7-5-see-who-else-is-here-develop.log`).
 
 - 2026-12-12: Story created (create-story). Dominant finding: NFR-3's "disappears within 10 s" cannot be met for a silent drop with the 30 s heartbeat and the 75 s idle close, so Presence gets a 3 s heartbeat while held and an 8 s Presence-only silence deadline, both in memory. 12 open questions with recommendations, none [LEE]. Ledger entries decided: `:59`, `:315`, `:842`, `:1002`, `:1023`, `:1202`. No migration expected.

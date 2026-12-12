@@ -228,7 +228,7 @@ internal sealed partial class FakeYelloApi
         {
             await ChangesAsync(socket, taskId, text).ConfigureAwait(false);
         }
-        else if (type is "present" or "absent")
+        else if (type == SyncFrameTypes.Present || type == SyncFrameTypes.Absent)
         {
             // Recorded with every frame; who else is present is the case's to say, through SendPresence.
         }

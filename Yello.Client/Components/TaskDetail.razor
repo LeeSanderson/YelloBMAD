@@ -1,10 +1,15 @@
 @using System.Globalization
 @using Yello.Client.Spaces
+@using Yello.Client.Sync
 @using Yello.Contracts.Labels
 @using Yello.Contracts.Tasks
 
+@implements IDisposable
+
 @inject IStringLocalizer<ClientCopy> Localizer
 @inject IJSRuntime JS
+@inject SyncConnection Sync
+@inject ActiveSpaceState ActiveSpace
 
 @*
     THE TASK DETAIL PANEL - story 2.3. AC1-AC3, AC5-AC7, AC12-AC14; UX-DR10, UX-DR11, UX-DR12, UX-DR26,
@@ -83,6 +88,7 @@
         {
             <div class="task-detail__head">
                 <h2 class="type-dialog-title task-detail__title" id="@HeadingId">@Item.Title</h2>
+                <PresenceIndicator Count="@PresenceCount" People="@PresencePeople" />
                 <button type="button" class="button-secondary task-detail__close" @onclick="CloseAsync" @ref="_close">@Localizer["TaskDetailClose"]</button>
             </div>
         }
@@ -317,7 +323,7 @@
 
         @if (!_confirming)
         {
-            <DescriptionEditor SpaceId="@SpaceId" TaskId="@Item.Id" CanEdit="@CanEditDescription" OnEscape="EscapeHandled" />
+            <DescriptionEditor SpaceId="@SpaceId" TaskId="@Item.Id" CanEdit="@CanEditDescription" OnEscape="EscapeHandled" @ref="_description" />
         }
 
         @if (!_confirming && CanManage)
@@ -332,6 +338,9 @@
             @* Present from the start, so a refusal's words are announced when they arrive. *@
             <p class="task-detail__refusal" role="status">@Refusal</p>
         }
+
+        @* The open Task's settled Presence, said politely; present from the start, so its first sentence is heard. *@
+        <LiveAnnouncement Text="@_presenceSaid" Sequence="@_presenceSayings" />
 
         <div class="task-detail__sentinel" tabindex="0" @onfocus="FocusFirstAsync"></div>
     </div>
@@ -542,6 +551,8 @@
         {
             _assigneePickerOpen = false;
         }
+
+        PresenceChanged();
     }
 
     /// <inheritdoc />

@@ -1,6 +1,5 @@
 using System.Net.WebSockets;
 using Yello.Contracts.Sync;
-using Yello.Domain;
 
 namespace Yello.Host.Sync;
 
@@ -46,6 +45,10 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
     private long _closingSince;
 
     private Task _serving = Task.CompletedTask;
+
+    private SyncLeaseRegistry? _registry;
+
+    private int _silenced;
 
     internal SyncLease Lease => lease;
 
@@ -157,12 +160,22 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
     {
         var standing = lease.End(reason);
 
+        // At the end, not at the close's answer: a peer that never answers the close must not stay present meanwhile.
+        Volatile.Read(ref _registry)?.Depart(this);
+
         if (BeginClosing())
         {
             SyncLog.ConnectionClosed(logger, lease.SpaceId, standing.Reason);
             _outbox.Close(standing.Status, standing.Reason);
         }
     }
+
+    /// <summary>
+    /// Records whether the registry dropped this connection's Presence for silence, so the next message brings it back
+    /// without taking the registry's gate on every frame.
+    /// </summary>
+    /// <param name="silenced">Whether it is silenced.</param>
+    internal void MarkSilenced(bool silenced) => Volatile.Write(ref _silenced, silenced ? 1 : 0);
 
     /// <summary>
     /// Runs the connection until it closes: the welcome, then one frame at a time through <paramref name="dispatcher"/>.
@@ -173,8 +186,15 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
     internal async Task RunAsync(SyncFrameDispatcher dispatcher, TimeProvider clock)
     {
         var sending = Task.Run(_outbox.RunAsync);
+        var registry = dispatcher.Registry;
 
-        Send(new WelcomeFrame(SyncProtocol.Current, StableCode.Of(lease.Role)));
+        Volatile.Write(ref _registry, registry);
+
+        // An end that came before the registry was recorded here departed nothing, and must not be welcomed into the audience.
+        if (!IsClosing)
+        {
+            registry.Welcome(this);
+        }
 
         try
         {
@@ -229,6 +249,11 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
                     break;
 
                 default:
+                    if (Volatile.Read(ref _silenced) == 1)
+                    {
+                        dispatcher.Registry.Heard(this);
+                    }
+
                     await ServeAsync(message.Text, dispatcher, clock).ConfigureAwait(false);
                     break;
             }
@@ -273,6 +298,8 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
         }
     }
 
+    private void Silence() => Volatile.Read(ref _registry)?.Silent(this);
+
     private async Task EndTaskAsync(Guid taskId)
     {
         // A change already being served committed before the deletion that queued behind it, so its answer goes first.
@@ -288,6 +315,14 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
 
         // Once the close is sent the peer has one idle limit in all to answer it, however much else it sends meanwhile.
         idle.CancelAfter(IsClosing ? options.IdleLimitLeftSince(Volatile.Read(ref _closingSince)) : options.IdleLimit);
+
+        // The same mechanism, re-armed by every message, but it only drops Presence: a tab that vanished without closing
+        // leaves the others long before the idle limit ends its connection.
+        using var silence = new CancellationTokenSource();
+
+        silence.CancelAfter(options.PresenceSilence);
+
+        using var silent = silence.Token.Register(Silence);
 
         using var assembled = new MemoryStream();
         var acceptable = true;

@@ -45,7 +45,7 @@ public sealed class PresenceTimingTests(MigratedDatabaseFixture fixture) : IClas
     /// </summary>
     /// <param name="when">The first <c>present</c>, or the one re-sent on a new socket.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC2 - no present frame or presence fan-out yet")]
+    [Theory]
     [InlineData("first")]
     [InlineData("after-reconnect")]
     public async Task Presence_appears_at_another_socket_within_two_seconds(string when)
@@ -88,7 +88,7 @@ public sealed class PresenceTimingTests(MigratedDatabaseFixture fixture) : IClas
     /// </summary>
     /// <param name="cause">How the Member goes.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC2 - no presence fan-out, removal on close or Presence silence deadline yet")]
+    [Theory]
     [InlineData("absent")]
     [InlineData("close")]
     [InlineData("silent")]

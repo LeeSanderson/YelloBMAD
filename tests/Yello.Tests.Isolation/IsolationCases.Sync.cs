@@ -12,8 +12,9 @@ namespace Yello.Tests.Isolation;
 /// recording nothing; and a Token never reaches it. A write over the channel is served and its log holds no secret.
 /// </summary>
 /// <remarks>
-/// The frames that reach Space data are held on the description rows (<c>IsolationCases.TaskDescription.cs</c>): the frame
-/// catalogue maps <c>join</c> and <c>changes</c> to those routes, so their rows run a real socket.
+/// The frames that reach Space data are held on the rows of the requests they are equivalent to: the frame catalogue maps
+/// <c>join</c> and <c>changes</c> to the description routes (<c>IsolationCases.TaskDescription.cs</c>) and <c>present</c> to
+/// the Task's read, so those rows run a real socket.
 /// </remarks>
 internal static partial class IsolationCases
 {
@@ -59,9 +60,9 @@ internal static partial class IsolationCases
             },
             Http(new Served(HttpStatusCode.OK, (_, _, _) => Task.CompletedTask, "200, the change admitted"), new SyncFrameServed(SyncFrameTypes.Changes))),
 
-        // Presence: present is equivalent to the Task's own read, so its foreign-Task attempts are that route's rows. Pending
-        // until the frame exists; the dev phase converts both (GATE-003 fails the suite at review otherwise), and gives every
-        // other active GET row on TaskRoutes.Task its Sync expectation, as the catalogue gate demands.
+        // Presence: present is equivalent to the Task's own read, so its foreign-Task attempts are that route's rows. Each is
+        // refused as a Task that exists nowhere, and no presence frame naming the Task reaches the actor's Space or the
+        // Task's own.
         new IsolationCase(
             "ISO-SYNC-PRESENT-FOREIGN-SPACE", "I-1, I-16, FR-32", IsolationVector.DirectIdentifier, HttpMethod.Get, TaskRoutes.Task,
             async world =>
@@ -76,11 +77,7 @@ internal static partial class IsolationCases
                     foreign.SpaceId,
                     Other: foreign);
             },
-            Http(
-                new Pending("the boundary 404, as ISO-DIRECT-TASK"),
-                new Pending("present refused not-available, byte-identical to an unknown Task; no presence frame reaches the actor's Space or the other's")),
-            PendingUntil: "7.5",
-            PendingReason: "the present frame does not exist until story 7.5's dev phase"),
+            Http(new BoundaryNotFound(), new SyncFrameRefused(SyncFrameTypes.Present, ProblemTypes.NotAvailable))),
 
         new IsolationCase(
             "ISO-SYNC-PRESENT-FOREIGN-TASK-IN-OWN-SPACE", "I-1, I-4, I-16, FR-32", IsolationVector.DeepLink, HttpMethod.Get, TaskRoutes.Task,
@@ -99,10 +96,6 @@ internal static partial class IsolationCases
                     TargetSpaceId: null,
                     Other: foreign);
             },
-            Http(
-                new Pending("the in-Space 404 not-available, as ISO-TASK-FOREIGN-ID-IN-OWN-SPACE"),
-                new Pending("present refused not-available, byte-identical to an unknown Task; no presence frame reaches the actor's Space or the other's")),
-            PendingUntil: "7.5",
-            PendingReason: "the present frame does not exist until story 7.5's dev phase"),
+            Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), new SyncFrameRefused(SyncFrameTypes.Present, ProblemTypes.NotAvailable))),
     ];
 }

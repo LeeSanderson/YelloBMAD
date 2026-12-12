@@ -196,6 +196,8 @@ public sealed class ActiveSpaceUnitOfWorkTests
     {
         public Task<bool> TryEnterAsync(Guid accountId, Guid spaceId, int limit, CancellationToken cancellationToken) =>
             Task.FromResult(true);
+
+        public Task RefreshAsync(Guid accountId, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class RecordingUnitOfWork : IActiveSpaceUnitOfWork

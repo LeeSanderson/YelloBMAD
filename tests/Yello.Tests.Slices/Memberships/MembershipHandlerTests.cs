@@ -287,6 +287,8 @@ public sealed class MembershipHandlerTests
 
         public Task<OwnershipOfferNotice?> OwnershipOfferNoticeAsync(Guid actorAccountId, Guid recipientMembershipId, CancellationToken cancellationToken) =>
             throw new NotSupportedException("No Membership slice offers ownership.");
+        public Task<Guid?> MembershipIdOfAsync(Guid accountId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("Only the sync channel reads the caller's own Membership.");
 
         public Task<string?> DisplayNameOfAsync(Guid membershipId, CancellationToken cancellationToken) =>
             throw new NotSupportedException("No Membership slice offers ownership.");

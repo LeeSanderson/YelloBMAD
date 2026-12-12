@@ -24,10 +24,14 @@ namespace Yello.Host.Sync;
 /// <b>Invalidation never waits on the publisher.</b> The affected leases are marked pending on the publishing request's
 /// thread, before any I/O; the one Membership read that decides each pair, and the closes, run off it.
 /// </para>
+/// <para>
+/// <b>Presence is counted here too, not in a row</b>: which Task each connection has open, unbounded by the editors bound,
+/// so a Viewer or a refused editor is present. A restart loses it, and each client says <c>present</c> again on reconnect.
+/// </para>
 /// </remarks>
 /// <param name="scopes">Opens the scope each invalidation decision reads in.</param>
 /// <param name="logger">The channel's log.</param>
-internal sealed class SyncLeaseRegistry(IServiceScopeFactory scopes, ILogger<SyncLeaseRegistry> logger)
+internal sealed partial class SyncLeaseRegistry(IServiceScopeFactory scopes, ILogger<SyncLeaseRegistry> logger)
 {
     private readonly Lock _gate = new();
 
@@ -77,7 +81,7 @@ internal sealed class SyncLeaseRegistry(IServiceScopeFactory scopes, ILogger<Syn
     }
 
     /// <summary>
-    /// Forgets a closed connection and every editing lease it held.
+    /// Forgets a closed connection, every editing lease it held and its Presence.
     /// </summary>
     /// <param name="connection">The connection.</param>
     internal void Remove(SyncConnection connection)
@@ -95,6 +99,8 @@ internal sealed class SyncLeaseRegistry(IServiceScopeFactory scopes, ILogger<Syn
             {
                 ReleaseEditor(connection, taskId);
             }
+
+            DepartGuarded(connection);
         });
     }
 

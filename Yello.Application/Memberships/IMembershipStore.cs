@@ -122,6 +122,14 @@ public interface IMembershipStore
     /// <param name="cancellationToken">The request's cancellation token.</param>
     /// <returns>The name, or <c>null</c> when no Membership in this Space has the id.</returns>
     Task<string?> DisplayNameOfAsync(Guid membershipId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The id of an Account's own Membership in the resolved Space.
+    /// </summary>
+    /// <param name="accountId">The Account.</param>
+    /// <param name="cancellationToken">The request's cancellation token.</param>
+    /// <returns>The id, or <c>null</c> when the Account holds no Membership here.</returns>
+    Task<Guid?> MembershipIdOfAsync(Guid accountId, CancellationToken cancellationToken);
 }
 
 /// <summary>

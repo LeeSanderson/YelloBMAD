@@ -6,7 +6,9 @@ using Yello.Client.Localisation;
 using Yello.Client.Pages;
 using Yello.Client.Sessions;
 using Yello.Client.Spaces;
+using Yello.Client.Sync;
 using Yello.Contracts.Spaces;
+using Yello.Contracts.Sync;
 
 namespace Yello.Tests.Architecture;
 
@@ -62,6 +64,30 @@ public sealed class ActiveSpaceStateTests
         Assert.Null(state.Current);
         Assert.Null(state.SpaceId);
         Assert.False(state.Token.IsCancellationRequested);
+    }
+
+    /// <summary>
+    /// Who else had a Task open goes with the Space it was said in, synchronously: after the purge no Task of the departed
+    /// Space counts anyone. Anchored: before it, the Task counts the person the channel named.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "FR-32")]
+    [Trait("Requirement", "UX-DR38")]
+    public void A_purge_drops_who_else_had_each_Task_open()
+    {
+        using var state = InSpace(Northwind);
+        using var presence = new TaskPresence(state);
+        var taskId = Guid.NewGuid();
+
+        presence.Take(new PresenceFrame(taskId, [Guid.NewGuid()]));
+
+        Assert.Equal(1, presence.CountOn(taskId));
+
+        state.Purge();
+
+        Assert.Equal(0, presence.CountOn(taskId));
+        Assert.Empty(presence.OthersOn(taskId));
+        Assert.Null(presence.Own);
     }
 
     /// <summary>

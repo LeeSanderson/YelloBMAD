@@ -14,28 +14,46 @@ internal static class SyncSockets
 
     private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(30);
 
+    // The server drops a connection's Presence after 8 s with nothing heard, so a tab with a Task open must be heard more
+    // often than that; a tab without one keeps the slow beat, which costs a quiet Board nothing more.
+    private static readonly TimeSpan PresentHeartbeat = TimeSpan.FromSeconds(3);
+
     /// <summary>
-    /// Sends the application heartbeat every 30 s while the socket is open, from a delay loop rather than a timer.
+    /// Sends the application heartbeat while the socket is open, from a delay loop rather than a timer: every 3 s while the
+    /// tab has a Task open, every 30 s otherwise. A change of pace starts the wait again at the new pace.
     /// </summary>
     /// <param name="socket">The socket.</param>
     /// <param name="ping">Sends one <c>ping</c>.</param>
+    /// <param name="presence">The tab's Presence, whose open Task sets the pace.</param>
     /// <param name="lifetime">The Space's lifetime.</param>
     /// <returns>A task.</returns>
-    internal static async Task HeartbeatAsync(WebSocket socket, Func<Task<bool>> ping, CancellationToken lifetime)
+    internal static async Task HeartbeatAsync(WebSocket socket, Func<Task<bool>> ping, TaskPresence presence, CancellationToken lifetime)
     {
-        try
+        while (socket.State == WebSocketState.Open && !lifetime.IsCancellationRequested)
         {
-            while (socket.State == WebSocketState.Open)
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(lifetime, presence.Pace);
+
+            try
             {
-                await Task.Delay(Heartbeat, lifetime).ConfigureAwait(false);
-                await ping().ConfigureAwait(false);
+                await Task.Delay(presence.Own is null ? Heartbeat : PresentHeartbeat, wait.Token).ConfigureAwait(false);
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // The channel's Space was left.
+            catch (OperationCanceledException)
+            {
+                // The pace changed, or the channel's Space was left: the loop's condition tells which.
+                continue;
+            }
+
+            await ping().ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// The frame that says the tab has a Task open, or has closed it.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    /// <param name="present">Whether it is open.</param>
+    /// <returns>The frame.</returns>
+    internal static object PresenceOf(Guid taskId, bool present) => present ? new PresentFrame(taskId) : new AbsentFrame(taskId);
 
     /// <summary>
     /// Sends one frame as JSON text, one send at a time: a socket throws on concurrent sends.

@@ -1455,6 +1455,34 @@
     <value>Assigned to {0}</value>
     <comment>The accessible name of an Assignee's avatar on a card, where no name is shown beside it. {0} is the person's label - their display name, with a short code when two names look alike. Never an address.</comment>
   </data>
+  <data name="PresenceCount" xml:space="preserve">
+    <value>{0} here</value>
+    <comment>Beside the Presence dot, on a card and in the Task detail panel's header: how many people have the Task open, you included when you do. {0} is the count, never zero (nothing is shown for nobody). "here", not "editing": a Viewer reading the Task is here too.</comment>
+  </data>
+  <data name="PresenceAnnouncementOne" xml:space="preserve">
+    <value>Only you here</value>
+    <comment>Announced politely in the open panel when everyone else has closed the Task and the count has settled. Names nobody.</comment>
+  </data>
+  <data name="PresenceAnnouncementMany" xml:space="preserve">
+    <value>{0} people here</value>
+    <comment>Announced politely in the open panel once the count of people with the Task open has settled, never while the person types. {0} is the count, you included. Names nobody.</comment>
+  </data>
+  <data name="PresenceListName" xml:space="preserve">
+    <value>Also here</value>
+    <comment>The accessible name of the list of the other people with the Task open, in the panel's header. Each item is an avatar named by the person's label.</comment>
+  </data>
+  <data name="PresenceMore" xml:space="preserve">
+    <value>+{0}</value>
+    <comment>After four avatars in the panel's Presence list: how many more people have the Task open. Text, never a control.</comment>
+  </data>
+  <data name="PresenceMoreNameOne" xml:space="preserve">
+    <value>1 more person here</value>
+    <comment>The accessible name of the Presence list's '+1'.</comment>
+  </data>
+  <data name="PresenceMoreNameMany" xml:space="preserve">
+    <value>{0} more people here</value>
+    <comment>The accessible name of the Presence list's '+N'. {0} is how many more.</comment>
+  </data>
   <data name="AssigneeAssigned" xml:space="preserve">
     <value>Assigned to {0}.</value>
     <comment>Announced politely once an assignment is admitted. {0} is the person's label. No address and no Space name.</comment>

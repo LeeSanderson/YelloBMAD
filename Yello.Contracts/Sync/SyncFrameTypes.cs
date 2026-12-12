@@ -65,4 +65,19 @@ public static class SyncFrameTypes
     /// Outbound: a joined Task was deleted and its editing lease has ended; the connection stays.
     /// </summary>
     public static string TaskDeleted => "task-deleted";
+
+    /// <summary>
+    /// Inbound: this tab has one Task open; it replaces any Task the connection was present on.
+    /// </summary>
+    public static string Present => "present";
+
+    /// <summary>
+    /// Inbound: this tab closed the Task it was present on.
+    /// </summary>
+    public static string Absent => "absent";
+
+    /// <summary>
+    /// Outbound: who else has one Task open, as the full state for that Task.
+    /// </summary>
+    public static string Presence => "presence";
 }

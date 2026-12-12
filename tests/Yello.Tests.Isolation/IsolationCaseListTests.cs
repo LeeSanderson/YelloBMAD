@@ -87,26 +87,34 @@ public sealed class IsolationCaseListTests
     }
 
     /// <summary>
-    /// Every route the frame catalogue maps a frame to is a route the Host maps, and every active row on it runs a real
-    /// socket: none says that no frame reaches it. A frame added to the catalogue turns its routes' rows red until each
-    /// states what the channel gets.
+    /// Every request the frame catalogue maps a frame to - a method on a route - is one the Host maps, and every active row
+    /// on it runs a real socket: none says that no frame reaches it. A frame added to the catalogue turns its requests' rows
+    /// red until each states what the channel gets. Matched with the method, because one route carries several requests
+    /// and a frame reaches only one of them; the rows of the others keep saying that nothing reaches them.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
     [Trait("Requirement", "FR-34")]
     public async Task Every_route_a_frame_reaches_is_mapped_and_its_rows_run_a_socket()
     {
-        var mapped = (await HostRouteTable.ReadAsync()).Select(route => route.Pattern).ToHashSet(StringComparer.Ordinal);
-        var catalogued = Yello.Contracts.Sync.SyncFrameCatalogue.Equivalents.Values.ToList();
+        var mapped = (await HostRouteTable.ReadAsync()).Select(route => $"{route.Method} {route.Pattern}").ToHashSet(StringComparer.Ordinal);
+        var catalogue = Yello.Contracts.Sync.SyncFrameCatalogue.Equivalents;
+        var catalogued = catalogue.Select(pair => $"{Yello.Contracts.Sync.SyncFrameCatalogue.Methods[pair.Key]} {pair.Value}").ToList();
 
         Assert.NotEmpty(catalogued);
-        Assert.Equal([], catalogued.Where(route => !mapped.Contains(route)));
+        Assert.Equal([], catalogued.Where(request => !mapped.Contains(request)));
 
-        var rows = IsolationCases.All.Where(@case => @case.PendingUntil is null && catalogued.Contains(@case.Route)).ToList();
+        var rows = IsolationCases.All.Where(@case => @case.PendingUntil is null && Reaches(@case)).ToList();
 
         Assert.NotEmpty(rows);
         Assert.Equal([], rows.Where(@case => @case.Expectations[IsolationSurface.Sync] is NoFrameReaches).Select(@case => @case.Id));
+
+        // The method narrows the match: a catalogued route also carries rows of other methods, and those are not swept in.
+        Assert.Contains(IsolationCases.All, @case => @case.PendingUntil is null && !Reaches(@case) && catalogue.Values.Contains(@case.Route, StringComparer.Ordinal));
     }
+
+    private static bool Reaches(IsolationCase @case) =>
+        Yello.Contracts.Sync.SyncFrameCatalogue.Reaches(@case.Method.Method, @case.Route);
 
     /// <summary>
     /// The statuses a story may hold while one of its isolation rows is still pending: the story has not

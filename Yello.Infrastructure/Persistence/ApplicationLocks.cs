@@ -287,6 +287,32 @@ internal static class ApplicationLocks
     }
 
     /// <summary>
+    /// The lock a newcomer to one Space's live presence takes before it counts the Accounts present there, so two newcomers
+    /// at the concurrent-Sessions bound cannot both count one place free.
+    /// </summary>
+    /// <remarks>
+    /// Taken only on the newcomer path: an Account already present refreshes its own row and never waits here, so the lock
+    /// serialises the rare first request of an Account, not every request in the Space.
+    /// </remarks>
+    /// <param name="spaceId">The request's Space.</param>
+    /// <returns>The resource name.</returns>
+    internal static string SpacePresenceOf(Guid spaceId) => $"Yello/SpacePresence/{spaceId:D}";
+
+    /// <summary>
+    /// Takes the request's Space's presence lock.
+    /// </summary>
+    /// <param name="dbContext">The request's unit of work, scoped to a Space and inside its transaction.</param>
+    /// <param name="cancellationToken">The request's cancellation token.</param>
+    /// <returns>A task.</returns>
+    internal static Task TakeSpacePresenceAsync(YelloDbContext dbContext, CancellationToken cancellationToken)
+    {
+        var spaceId = dbContext.ScopedSpaceId
+            ?? throw new InvalidOperationException("The presence lock is taken only inside a Space-scoped unit of work.");
+
+        return TakeAsync(dbContext, SpacePresenceOf(spaceId), cancellationToken);
+    }
+
+    /// <summary>
     /// Takes a lock in <paramref name="mode"/>, exclusively by default, owned by the current transaction - waiting while
     /// another transaction holds it incompatibly. Throws when it cannot be granted (a deadlock victim), so the request fails
     /// rather than going on unserialised.

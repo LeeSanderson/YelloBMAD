@@ -1,6 +1,7 @@
 @using System.Net
 @using System.Text.Json
 @using Yello.Client.Spaces
+@using Yello.Client.Sync
 @using Yello.Contracts.Boards
 @using Yello.Contracts.Tasks
 
@@ -13,6 +14,7 @@
 @inject ActiveSpaceState ActiveSpace
 @inject SpaceWrites Writes
 @inject IJSRuntime JS
+@inject TaskPresence Presence
 
 @*
     ONE PROJECT'S BOARD - story 2.2. AC1-AC7, AC13-AC15; UX-DR8, UX-DR26, UX-DR27, UX-DR31, UX-DR33,
@@ -142,6 +144,7 @@
                              Tasks="@column.Tasks"
                              Labels="@Lists.LabelsById"
                              Assignees="@Lists.AssigneesById"
+                             PresenceOf="@Presence.CountOn"
                              OnOpen="Open"
                              FocusTaskId="@_focusCard"
                              FocusRequest="@_focusCardRequests"
@@ -192,6 +195,8 @@
                         CanAssign="@_canAssign"
                         CanEditDescription="@_canEditDescription"
                         Assignees="@Lists.Assignees"
+                        PresenceCount="@PanelPresenceCount(open.Id)"
+                        PresencePeople="@PresentPeople(open.Id)"
                         OnAssignee="membershipId => EditAsync(open.Id, TaskAttribute.Assignee, membershipId)"
                         Refusal="@_panelRefusal"
                         OnTitle="title => EditAsync(open.Id, TaskAttribute.Title, title)"
@@ -270,6 +275,7 @@
         _drag = new BoardDrag(JS, this);
         _keys = new BoardKeys(JS, this);
         _purgeRegistration = ActiveSpace.RegisterPurge(Purge);
+        Presence.Changed += PresenceChanged;
 
         await LoadAsync(_generation);
     }
@@ -333,6 +339,7 @@
     {
         _generation++;
         _purgeRegistration?.Dispose();
+        Presence.Changed -= PresenceChanged;
         ActiveSpace.ClearProject();
 
         if (_drag is not null)
@@ -359,6 +366,7 @@
         _projectName = string.Empty;
         Say(null);
         _creating = false;
+        _presenceAsked.Clear();
         PurgePanel();
     }
 

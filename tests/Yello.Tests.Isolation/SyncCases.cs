@@ -34,6 +34,11 @@ internal static class SyncCases
     /// </summary>
     internal static string Frame(string type, Guid taskId)
     {
+        if (type == SyncFrameTypes.Present)
+        {
+            return SyncWire.Present(taskId);
+        }
+
         if (type != SyncFrameTypes.Changes)
         {
             return SyncWire.Join(taskId);
@@ -63,14 +68,15 @@ internal static class SyncCases
 internal sealed record NoFrameReaches() : Expectation("no frame reaches this route: the frame catalogue maps none to it")
 {
     /// <summary>
-    /// The catalogue maps no frame to <paramref name="route"/>. Anchored: the catalogue is not empty, so "none" is about
-    /// something.
+    /// The catalogue maps no frame to <paramref name="method"/> on <paramref name="route"/>. Anchored: the catalogue is not
+    /// empty, so "none" is about something.
     /// </summary>
+    /// <param name="method">The row's method.</param>
     /// <param name="route">The row's route.</param>
-    internal static void AssertNoFrameReaches(string route)
+    internal static void AssertNoFrameReaches(string method, string route)
     {
         Assert.NotEmpty(SyncFrameCatalogue.Equivalents);
-        Assert.DoesNotContain(route, SyncFrameCatalogue.Equivalents.Values);
+        Assert.False(SyncFrameCatalogue.Reaches(method, route), $"The frame catalogue maps a frame to {method} {route}.");
     }
 
     /// <inheritdoc />
@@ -141,7 +147,7 @@ internal sealed record SyncOriginRefused() : Expectation("403 sync-origin-refuse
 /// row's path: refused with <paramref name="Problem"/>, byte-identical (but for the Task id) to the same frame naming the
 /// anchor path's Task, and the connection stays. A Role refusal is recorded once per attempt; any other records nothing.
 /// </summary>
-/// <param name="FrameType">The frame sent: <c>join</c> or <c>changes</c>.</param>
+/// <param name="FrameType">The frame sent: <c>join</c>, <c>changes</c> or <c>present</c>.</param>
 /// <param name="Problem">The problem the <c>refused</c> frame carries.</param>
 internal sealed record SyncFrameRefused(string FrameType, string Problem) : Expectation($"the {FrameType} frame is refused {Problem}, the same as for a Task that exists nowhere")
 {
@@ -153,14 +159,21 @@ internal sealed record SyncFrameRefused(string FrameType, string Problem) : Expe
         var before = await world.Database.RefusalKindsAsync(request.Actor.AccountId, target);
         var beforeCount = await world.Database.RefusalCountAsync(request.Actor.AccountId);
 
+        // A refused present must tell nobody anything: the actor's Space and, when the row names one, the Task's own Space
+        // are both watched for a presence frame naming the Task.
+        var heard = new List<JsonElement>();
+        var named = request.Paths.SelectMany(path => new[] { SyncCases.TaskIn(path.Path), SyncCases.TaskIn(path.Anchor) }).ToList();
+        var watched = FrameType == SyncFrameTypes.Present ? request.Other : null;
+
+        await using (var other = watched is null ? null : await watched.ConnectSyncAsync(world.Host.Client, watched.SpaceId))
         await using (var socket = await request.Actor.ConnectSyncAsync(world.Host.Client, request.Actor.SpaceId))
         {
             _ = await socket.ReceiveUntilAsync(SyncFrameTypes.Welcome);
 
             foreach (var (path, anchorPath) in request.Paths)
             {
-                var answer = await RefusalOfAsync(socket, SyncCases.TaskIn(path));
-                var anchor = await RefusalOfAsync(socket, SyncCases.TaskIn(anchorPath));
+                var answer = await RefusalOfAsync(socket, SyncCases.TaskIn(path), heard);
+                var anchor = await RefusalOfAsync(socket, SyncCases.TaskIn(anchorPath), heard);
 
                 Assert.Equal(Problem, SyncWire.StringIn(answer.Frame, "problem"));
                 Assert.Equal(anchor.Text, answer.Text);
@@ -174,8 +187,18 @@ internal sealed record SyncFrameRefused(string FrameType, string Problem) : Expe
 
             // The connection stays: a ping after the refusals is answered.
             await socket.SendAsync(SyncWire.Ping());
-            _ = await socket.ReceiveUntilAsync(SyncFrameTypes.Pong);
+            heard.AddRange(await socket.ReceiveUntilAsync(SyncFrameTypes.Pong));
+
+            if (other is not null)
+            {
+                // A fan-out queued by the refusals would be ahead of this pong in the other socket's own outbox.
+                await other.SendAsync(SyncWire.Ping());
+                heard.AddRange(await other.ReceiveUntilAsync(SyncFrameTypes.Pong));
+                Assert.Contains(heard, frame => SyncWire.StringIn(frame, "type") == SyncFrameTypes.Welcome);
+            }
         }
+
+        Assert.DoesNotContain(heard, frame => named.Exists(taskId => SyncWire.IsPresenceFor(frame, taskId)));
 
         var after = await world.Database.RefusalKindsAsync(request.Actor.AccountId, target);
 
@@ -191,11 +214,14 @@ internal sealed record SyncFrameRefused(string FrameType, string Problem) : Expe
         }
     }
 
-    private async Task<(JsonElement Frame, string Text)> RefusalOfAsync(SyncSocket socket, Guid taskId)
+    private async Task<(JsonElement Frame, string Text)> RefusalOfAsync(SyncSocket socket, Guid taskId, List<JsonElement> heard)
     {
         await socket.SendAsync(SyncCases.Frame(FrameType, taskId));
 
-        var refused = (await socket.ReceiveUntilAsync(SyncFrameTypes.Refused))[^1];
+        var frames = await socket.ReceiveUntilAsync(SyncFrameTypes.Refused);
+        var refused = frames[^1];
+
+        heard.AddRange(frames);
 
         return (refused, refused.GetRawText().Replace(taskId.ToString("D"), "{taskId}", StringComparison.OrdinalIgnoreCase));
     }
@@ -203,7 +229,8 @@ internal sealed record SyncFrameRefused(string FrameType, string Problem) : Expe
 
 /// <summary>
 /// The frame equivalent to the row's request is served: on a channel the actor opens on the Space in the row's path, a
-/// <c>join</c> of the path's Task is answered <c>joined</c>, and a <c>changes</c> after it is answered with nothing refused.
+/// <c>join</c> of the path's Task is answered <c>joined</c>, a <c>changes</c> after it is answered with nothing refused, and a
+/// <c>present</c> is answered with the Task's <c>presence</c>.
 /// </summary>
 /// <param name="FrameType">The frame the row is equivalent to.</param>
 internal sealed record SyncFrameServed(string FrameType) : Expectation($"the {FrameType} frame is served on the channel")
@@ -216,6 +243,17 @@ internal sealed record SyncFrameServed(string FrameType) : Expectation($"the {Fr
             var taskId = SyncCases.TaskIn(path);
 
             await using var socket = await request.Actor.ConnectSyncAsync(world.Host.Client, SyncCases.SpaceIn(path));
+
+            if (FrameType == SyncFrameTypes.Present)
+            {
+                // The sender is told the Task's state too: nobody else is on it.
+                await socket.SendAsync(SyncWire.Present(taskId));
+
+                var presence = (await socket.ReceivePresenceAsync(taskId, _ => true))[^1];
+
+                Assert.Empty(SyncWire.OthersIn(presence));
+                continue;
+            }
 
             await socket.SendAsync(SyncWire.Join(taskId));
 

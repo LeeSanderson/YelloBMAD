@@ -7,6 +7,7 @@ using Yello.Contracts.Boards;
 using Yello.Contracts.Labels;
 using Yello.Contracts.Projects;
 using Yello.Contracts.Spaces;
+using Yello.Contracts.Sync;
 using Yello.Contracts.Tasks;
 using Yello.Tests.Shared;
 
@@ -45,7 +46,7 @@ internal static partial class IsolationCases
         // AC1 - an SA2 object id named under SA1, answered exactly as the in-Space not-found and exactly as a stranger.
         OwnOtherSpace("PROJECT-BOARD", "I-1, I-4", HttpMethod.Get, BoardRoutes.Board, (space, id) => BoardRoutes.BoardOf(space, id), seeded => seeded.ProjectId),
         OwnOtherSpace("PROJECT-LIST", "I-1, I-4", HttpMethod.Get, ListRoute, (space, id) => ListOf(space, id), seeded => seeded.ProjectId),
-        OwnOtherSpace("TASK-READ", "I-1, I-4", HttpMethod.Get, TaskRoutes.Task, TaskRoutes.TaskOf, seeded => seeded.TaskIds[0]),
+        OwnOtherSpace("TASK-READ", "I-1, I-4", HttpMethod.Get, TaskRoutes.Task, TaskRoutes.TaskOf, seeded => seeded.TaskIds[0], new SyncFrameRefused(SyncFrameTypes.Present, ProblemTypes.NotAvailable)),
         OwnOtherSpace("TASK-EDIT", "I-2, I-4", HttpMethod.Patch, TaskRoutes.Task, TaskRoutes.TaskOf, seeded => seeded.TaskIds[0]),
         OwnOtherSpace("TASK-DELETE", "I-2, I-4", HttpMethod.Delete, TaskRoutes.Task, TaskRoutes.TaskOf, seeded => seeded.TaskIds[0]),
         OwnOtherSpace("PROJECT-RENAME", "I-2, I-4", HttpMethod.Patch, ProjectRoutes.Rename, ProjectRoutes.ProjectOf, seeded => seeded.ProjectId),
@@ -142,7 +143,7 @@ internal static partial class IsolationCases
         TokenOwnOtherSpace("PROJECT-DELETE", HttpMethod.Delete, ProjectRoutes.Project, HttpStatusCode.NoContent, sa2 => ProjectRoutes.ProjectOf(sa2.SpaceId, sa2.ProjectId)),
         TokenOwnOtherSpace("BOARD", HttpMethod.Get, BoardRoutes.Board, HttpStatusCode.OK, sa2 => BoardRoutes.BoardOf(sa2.SpaceId, sa2.ProjectId)),
         TokenOwnOtherSpace("LIST", HttpMethod.Get, ListRoute, HttpStatusCode.OK, sa2 => ListOf(sa2.SpaceId, sa2.ProjectId)),
-        TokenOwnOtherSpace("TASK", HttpMethod.Get, TaskRoutes.Task, HttpStatusCode.OK, sa2 => TaskRoutes.TaskOf(sa2.SpaceId, sa2.TaskIds[0])),
+        TokenOwnOtherSpace("TASK", HttpMethod.Get, TaskRoutes.Task, HttpStatusCode.OK, sa2 => TaskRoutes.TaskOf(sa2.SpaceId, sa2.TaskIds[0])).WithSync(new SyncFrameServed(SyncFrameTypes.Present)),
         TokenOwnOtherSpace("TASK-CREATE", HttpMethod.Post, TaskRoutes.Create, HttpStatusCode.Created, sa2 => TaskRoutes.CreateIn(sa2.SpaceId, sa2.ProjectId)),
         TokenOwnOtherSpace("TASK-EDIT", HttpMethod.Patch, TaskRoutes.Task, HttpStatusCode.OK, sa2 => TaskRoutes.TaskOf(sa2.SpaceId, sa2.TaskIds[0])),
         TokenOwnOtherSpace("TASK-DELETE", HttpMethod.Delete, TaskRoutes.Task, HttpStatusCode.NoContent, sa2 => TaskRoutes.TaskOf(sa2.SpaceId, sa2.TaskIds[1])),
@@ -226,7 +227,8 @@ internal static partial class IsolationCases
         HttpMethod method,
         string route,
         Func<Guid, Guid, string> pathOf,
-        Func<SeededSpace, Guid> foreignId) =>
+        Func<SeededSpace, Guid> foreignId,
+        Expectation? sync = null) =>
         new(
             $"ISO-OWN-OTHER-SPACE-{suffix}", $"{testDesignId} (3.4 AC1)", IsolationVector.DeepLink, method, route,
             async world =>
@@ -235,7 +237,7 @@ internal static partial class IsolationCases
 
                 return OwnOtherSpaceRequest(world, first, second, method, pathOf, foreignId(second));
             },
-            Http(new SameAsAnchorAndStranger(HttpStatusCode.NotFound, ProblemTypes.NotAvailable) { Then = NeitherSpaceChangedAsync }, NoFrame));
+            Http(new SameAsAnchorAndStranger(HttpStatusCode.NotFound, ProblemTypes.NotAvailable) { Then = NeitherSpaceChangedAsync }, sync ?? NoFrame));
 
     /// <summary>
     /// Q1 (a): SA2's id under SA1 (the path), a random id under SA1 (the anchor), and SA2's id under B's own Space (the

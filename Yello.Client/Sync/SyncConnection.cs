@@ -24,6 +24,9 @@ namespace Yello.Client.Sync;
 /// before anything waiting for the channel goes. It shows nothing while it does: what a disconnection says is not this
 /// connection's to decide.
 /// </para>
+/// <para>
+/// <b>Says which one Task the tab has open</b>, again on every new socket: the server holds Presence per connection.
+/// </para>
 /// </remarks>
 internal sealed class SyncConnection : IDisposable
 {
@@ -32,6 +35,8 @@ internal sealed class SyncConnection : IDisposable
     private readonly ActiveSpaceState _activeSpace;
 
     private readonly IDisposable _purgeRegistration;
+
+    private readonly TaskPresence _presence;
 
     private readonly Dictionary<Guid, SyncEditorLink> _editors = [];
 
@@ -52,12 +57,15 @@ internal sealed class SyncConnection : IDisposable
     /// </summary>
     /// <param name="hostAddress">The Host's address, from which the socket's <c>wss</c> address is derived.</param>
     /// <param name="activeSpace">The active Space, whose arrival opens the channel and whose purge closes it.</param>
-    internal SyncConnection(Uri hostAddress, ActiveSpaceState activeSpace)
+    /// <param name="presence">Who else has each Task open, which the channel's <c>presence</c> frames say.</param>
+    internal SyncConnection(Uri hostAddress, ActiveSpaceState activeSpace, TaskPresence presence)
     {
         ArgumentNullException.ThrowIfNull(activeSpace);
+        ArgumentNullException.ThrowIfNull(presence);
 
         _hostAddress = hostAddress;
         _activeSpace = activeSpace;
+        _presence = presence;
         _purgeRegistration = activeSpace.RegisterPurge(Purge);
         activeSpace.Changed += SpaceChanged;
     }
@@ -71,6 +79,36 @@ internal sealed class SyncConnection : IDisposable
         Purge();
         _lifetime.Dispose();
         _sending.Dispose();
+    }
+
+    /// <summary>
+    /// The tab has a Task open, in place of any it had open before: the server is told, now or on the reconnect.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    internal void Present(Guid taskId)
+    {
+        if (_presence.Own == taskId)
+        {
+            return;
+        }
+
+        _presence.MarkOwn(taskId);
+        _ = SendAsync(SyncSockets.PresenceOf(taskId, present: true));
+    }
+
+    /// <summary>
+    /// The tab closed a Task. A Task another panel has replaced is not the tab's any more, and says nothing.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    internal void Absent(Guid taskId)
+    {
+        if (_presence.Own != taskId)
+        {
+            return;
+        }
+
+        _presence.MarkOwn(null);
+        _ = SendAsync(SyncSockets.PresenceOf(taskId, present: false));
     }
 
     /// <summary>
@@ -248,6 +286,12 @@ internal sealed class SyncConnection : IDisposable
             await SyncSockets.SendAsync(socket, _sending, new JoinFrame(taskId)).ConfigureAwait(false);
         }
 
+        // Presence is per connection too: a new one has none until it is said again.
+        if (_presence.Own is { } open)
+        {
+            await SyncSockets.SendAsync(socket, _sending, SyncSockets.PresenceOf(open, present: true)).ConfigureAwait(false);
+        }
+
         if (generation != _generation)
         {
             _ = SyncSockets.CloseQuietlyAsync(socket);
@@ -256,13 +300,18 @@ internal sealed class SyncConnection : IDisposable
 
         _socket = socket;
         _opened.TrySetResult(true);
-        _ = SyncSockets.HeartbeatAsync(socket, () => SendAsync(new PingFrame()), lifetime);
+        _ = SyncSockets.HeartbeatAsync(socket, () => SendAsync(new PingFrame()), _presence, lifetime);
 
-        await SyncInbound.ReadAsync(socket, () => generation == _generation, frame => SyncInbound.DispatchAsync(frame, _editors), lifetime).ConfigureAwait(false);
+        await SyncInbound.ReadAsync(socket, () => generation == _generation, frame => SyncInbound.DispatchAsync(frame, _editors, _presence), lifetime).ConfigureAwait(false);
 
         if (ReferenceEquals(Interlocked.CompareExchange(ref _socket, null, socket), socket))
         {
             _opened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        if (generation == _generation)
+        {
+            _presence.Forget();
         }
 
         foreach (var link in _editors.Values)

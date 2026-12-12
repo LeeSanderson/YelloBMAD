@@ -128,6 +128,60 @@ public sealed class SyncLeaseRegistryTests
     }
 
     /// <summary>
+    /// A connection is present on one Task at a time: saying it has another open leaves the first, and saying it closed a
+    /// Task it is not on changes nothing.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "FR-32")]
+    [Trait("Requirement", "AD-8")]
+    public void A_connection_is_present_on_one_Task_at_a_time()
+    {
+        var registry = Registry();
+        var connection = Connection();
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var membershipId = Guid.NewGuid();
+
+        registry.Present(connection, first, membershipId);
+
+        Assert.Equal([membershipId], registry.PresentOn(SpaceId, first));
+
+        registry.Present(connection, second, membershipId);
+        registry.Absent(connection, first);
+
+        Assert.Empty(registry.PresentOn(SpaceId, first));
+        Assert.Equal([membershipId], registry.PresentOn(SpaceId, second));
+    }
+
+    /// <summary>
+    /// A connection gone silent leaves the Task's count and keeps what it had open, so being heard again counts it again; a
+    /// closed connection leaves for good.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "FR-32")]
+    [Trait("Requirement", "NFR-3")]
+    public void Silence_drops_Presence_until_the_connection_is_heard_and_closing_drops_it_for_good()
+    {
+        var registry = Registry();
+        var connection = Connection();
+        var taskId = Guid.NewGuid();
+        var membershipId = Guid.NewGuid();
+
+        registry.Present(connection, taskId, membershipId);
+        registry.Silent(connection);
+
+        Assert.Empty(registry.PresentOn(SpaceId, taskId));
+
+        registry.Heard(connection);
+
+        Assert.Equal([membershipId], registry.PresentOn(SpaceId, taskId));
+
+        registry.Remove(connection);
+        registry.Heard(connection);
+
+        Assert.Empty(registry.PresentOn(SpaceId, taskId));
+    }
+
+    /// <summary>
     /// When the process begins to stop, every open connection is closed <c>4503 restarting</c>.
     /// </summary>
     [Fact]

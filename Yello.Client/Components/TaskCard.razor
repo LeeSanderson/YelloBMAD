@@ -89,6 +89,10 @@
             <span class="task-card__due">@due</span>
         }
 
+        @* Seen, never said: a card's Presence reaches no live region, because announcements per card would grow with the
+           Board, not with the few people on one Task. Only the open panel says its own Task's settled count. *@
+        <PresenceIndicator Count="@PresenceCount" />
+
         @if (Assignee is { } assignee)
         {
             <AssigneeAvatar Choice="@assignee" Named="true" />
@@ -116,6 +120,10 @@
     /// <summary>The Task's Assignee as the Space's candidates name it, or <c>null</c>.</summary>
     [Parameter]
     public AssigneeChoice? Assignee { get; set; }
+
+    /// <summary>How many people have the Task open, you included when you do; zero for nobody.</summary>
+    [Parameter]
+    public int PresenceCount { get; set; }
 
     /// <summary>Raised with the Task's id when the card is opened.</summary>
     [Parameter]
@@ -262,7 +270,7 @@
     protected override bool ShouldRender()
     {
         var inputs = new CardInputs(
-            Item, Labels, Assignee, FocusRequest, FocusOnArrival, CanMove, MenuOpen, FocusActionsRequest, Moved, Lifted, Settling, Carried, Active, Position, SetSize);
+            Item, Labels, Assignee, PresenceCount, FocusRequest, FocusOnArrival, CanMove, MenuOpen, FocusActionsRequest, Moved, Lifted, Settling, Carried, Active, Position, SetSize);
 
         if (MenuContent is null && inputs == _drawn)
         {
@@ -343,6 +351,7 @@
         TaskResponse Item,
         IReadOnlyDictionary<Guid, LabelResponse> Labels,
         AssigneeChoice? Assignee,
+        int PresenceCount,
         int FocusRequest,
         bool FocusOnArrival,
         bool CanMove,

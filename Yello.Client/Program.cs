@@ -138,7 +138,8 @@ builder.Services.AddScoped<ITextMergeStrategy>(_ => TextMerge.CreateStrategy());
 
 // The sync channel, at the Host's address with its scheme made wss: Space-scoped, opened on each arrival and purged with
 // the Space.
-builder.Services.AddScoped(services => new SyncConnection(new Uri(hostAddress), services.GetRequiredService<ActiveSpaceState>()));
+builder.Services.AddScoped<TaskPresence>();
+builder.Services.AddScoped(services => new SyncConnection(new Uri(hostAddress), services.GetRequiredService<ActiveSpaceState>(), services.GetRequiredService<TaskPresence>()));
 
 var host = builder.Build();
 

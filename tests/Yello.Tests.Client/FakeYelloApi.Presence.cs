@@ -1,3 +1,5 @@
+using Yello.Contracts.Sync;
+
 namespace Yello.Tests.Client;
 
 /// <summary>
@@ -9,7 +11,7 @@ internal sealed partial class FakeYelloApi
 {
     /// <summary>
     /// Sends <c>presence { taskId, others }</c> on the page's open socket: the full state for the Task, the page's own person
-    /// never among <paramref name="others"/>. The type is a literal until the contract declares it.
+    /// never among <paramref name="others"/>.
     /// </summary>
     /// <param name="taskId">The Task.</param>
     /// <param name="others">The other people's Memberships; none for nobody else.</param>
@@ -17,7 +19,7 @@ internal sealed partial class FakeYelloApi
     {
         if (Volatile.Read(ref _openSocket) is { } socket)
         {
-            Send(socket, new { type = "presence", taskId, others });
+            Send(socket, new PresenceFrame(taskId, others));
         }
         else
         {

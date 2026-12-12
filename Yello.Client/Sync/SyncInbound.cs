@@ -51,13 +51,26 @@ internal static class SyncInbound
 
     /// <summary>
     /// Hands one frame to the editor whose Task it names: the answer to its join or its batch, or another editor's changes.
+    /// A <c>presence</c> frame goes to <paramref name="presence"/> instead.
     /// </summary>
     /// <param name="frame">The frame.</param>
     /// <param name="editors">The editors, by Task.</param>
+    /// <param name="presence">Who else has each Task open.</param>
     /// <returns>A task.</returns>
-    internal static Task DispatchAsync(JsonElement frame, IReadOnlyDictionary<Guid, SyncEditorLink> editors)
+    internal static Task DispatchAsync(JsonElement frame, IReadOnlyDictionary<Guid, SyncEditorLink> editors, TaskPresence presence)
     {
         var type = frame.TryGetProperty("type", out var typed) ? typed.GetString() : null;
+
+        // Presence is about every Task of the Space, the Board's cards included, so it never needs an editor's link.
+        if (type == SyncFrameTypes.Presence)
+        {
+            if (frame.Deserialize<PresenceFrame>(JsonOptions) is { } said)
+            {
+                presence.Take(said);
+            }
+
+            return Task.CompletedTask;
+        }
 
         if (!frame.TryGetProperty("taskId", out var named) || !named.TryGetGuid(out var taskId) || !editors.TryGetValue(taskId, out var link))
         {

@@ -180,6 +180,8 @@ public sealed class AssignTaskHandlerTests
 
         public Task<OwnershipOfferNotice?> OwnershipOfferNoticeAsync(Guid actorAccountId, Guid recipientMembershipId, CancellationToken cancellationToken) =>
             throw new NotSupportedException("An assignment offers no ownership.");
+        public Task<Guid?> MembershipIdOfAsync(Guid accountId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("Only the sync channel reads the caller's own Membership.");
 
         public Task<string?> DisplayNameOfAsync(Guid membershipId, CancellationToken cancellationToken) =>
             throw new NotSupportedException("An assignment offers no ownership.");

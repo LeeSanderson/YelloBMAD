@@ -32,7 +32,7 @@ internal static class CaseRun
         {
             // Nothing is sent: the channel has no frame for this route, and the catalogue is what says so.
             Assert.Equal(IsolationSurface.Sync, surface);
-            NoFrameReaches.AssertNoFrameReaches(@case.Route);
+            NoFrameReaches.AssertNoFrameReaches(@case.Method.Method, @case.Route);
 
             return;
         }

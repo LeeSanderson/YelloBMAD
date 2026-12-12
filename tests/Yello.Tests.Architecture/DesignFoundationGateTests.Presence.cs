@@ -43,7 +43,7 @@ public sealed partial class DesignFoundationGateTests
     /// exists. The count is prose, not a system fact, and as the mandated non-colour carrier of Presence it must not inherit
     /// mono's unpredictable non-Latin fallback or its smaller effective x-height.
     /// </summary>
-    [Fact(Skip = "red: AC7 - no .presence-indicator__count rule yet")]
+    [Fact]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Requirement", "NFR-9")]
     public void Every_rule_that_styles_the_presence_count_uses_the_sans_family_token()
@@ -66,7 +66,7 @@ public sealed partial class DesignFoundationGateTests
 
     /// <summary>
     /// No element in the markup carries both <c>type-presence-count</c> and <c>type-meta</c>: the mono meta type would win or
-    /// lose by source order, never by intent. Green today (no element carries the first); a standing gate.
+    /// lose by source order, never by intent.
     /// </summary>
     [Fact]
     [Trait("Requirement", "UX-DR38")]
@@ -94,7 +94,7 @@ public sealed partial class DesignFoundationGateTests
     /// The indicator fades in through <c>@keyframes presence-arrive</c> at <c>var(--motion-quick)</c>, animating opacity only
     /// (a slide or a transform would shift the Task title), and ending opaque; only Presence indicator rules run it.
     /// </summary>
-    [Fact(Skip = "red: AC7 - no presence-arrive keyframe yet")]
+    [Fact]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Requirement", "NFR-9")]
     public void The_presence_indicator_fades_in_through_one_named_keyframe_at_the_quick_motion()

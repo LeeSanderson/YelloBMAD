@@ -39,6 +39,13 @@ internal sealed partial class SyncFrameDispatcher(IServiceScopeFactory scopes, S
 
     private readonly Writing _writing = new(scopes, registry, new Judge(scopes, logger), logger);
 
+    private readonly Presence _presence = new(scopes, registry, logger);
+
+    /// <summary>
+    /// The registry the dispatcher serves frames against, which each connection it serves also reports to.
+    /// </summary>
+    internal SyncLeaseRegistry Registry => registry;
+
     /// <summary>
     /// Serves one text frame on a connection whose lease stands.
     /// </summary>
@@ -73,6 +80,14 @@ internal sealed partial class SyncFrameDispatcher(IServiceScopeFactory scopes, S
             {
                 await _writing.ChangesAsync(connection, root.Deserialize<ChangesFrame>(SyncJson.Options)!, message.Length).ConfigureAwait(false);
             }
+            else if (type == SyncFrameTypes.Present)
+            {
+                await _presence.PresentAsync(connection, root.Deserialize<PresentFrame>(SyncJson.Options)!.TaskId).ConfigureAwait(false);
+            }
+            else if (type == SyncFrameTypes.Absent)
+            {
+                _presence.Absent(connection, root.Deserialize<AbsentFrame>(SyncJson.Options)!.TaskId);
+            }
             else
             {
                 Judge.Refuse(connection, logger, type, taskId: null, ProblemTypes.InvalidSyncFrame);
@@ -92,7 +107,7 @@ internal sealed partial class SyncFrameDispatcher(IServiceScopeFactory scopes, S
                 ? element.GetString()
                 : null;
 
-        string[] known = [SyncFrameTypes.Join, SyncFrameTypes.Leave, SyncFrameTypes.Changes, SyncFrameTypes.Ping];
+        string[] known = [SyncFrameTypes.Join, SyncFrameTypes.Leave, SyncFrameTypes.Changes, SyncFrameTypes.Ping, SyncFrameTypes.Present, SyncFrameTypes.Absent];
 
         return Array.Find(known, candidate => string.Equals(candidate, claimed, StringComparison.Ordinal)) ?? UnknownFrameType;
     }

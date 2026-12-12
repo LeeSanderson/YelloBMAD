@@ -21,7 +21,7 @@ namespace Yello.Tests.Client;
 /// <para>
 /// <b>Presence as the Host fans it out</b>: one Task per connection, a full state per Task sent to every page with the
 /// page's own Membership left out, a snapshot after the welcome, and people with no page added by
-/// <see cref="PresentElsewhere"/>. The frame types are literals until the contract declares them.
+/// <see cref="PresentElsewhere"/>.
 /// </para>
 /// <para>
 /// <b>Latency is the hub's own awaited delay</b>, never a delay in the test: a frame a page sends is served
@@ -292,7 +292,7 @@ internal sealed class FakeSyncHub
             .Distinct()
             .ToArray();
 
-        return new { type = "presence", taskId, others };
+        return new PresenceFrame(taskId, others);
     }
 
     private void Present(Peer peer, Guid taskId)
@@ -350,11 +350,11 @@ internal sealed class FakeSyncHub
         {
             await ChangesAsync(peer, taskId, root).ConfigureAwait(false);
         }
-        else if (type == "present")
+        else if (type == SyncFrameTypes.Present)
         {
             Present(peer, taskId);
         }
-        else if (type == "absent")
+        else if (type == SyncFrameTypes.Absent)
         {
             Absent(peer, taskId);
         }

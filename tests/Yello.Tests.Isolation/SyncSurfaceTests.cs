@@ -1,5 +1,5 @@
-using System.Reflection;
 using Xunit;
+using Yello.Contracts.Sync;
 using Yello.Contracts.Tasks;
 using Yello.Tests.Shared;
 
@@ -56,33 +56,25 @@ public sealed class SyncSurfaceTests
     }
 
     /// <summary>
-    /// The contract's frame catalogue maps <c>join</c> to the description read route and <c>changes</c> to the description
-    /// change route, and maps nothing else: a future frame that reaches a route must be catalogued, and its rows then run a
-    /// real socket.
+    /// The contract's frame catalogue maps <c>join</c> to the description read, <c>changes</c> to the description change and
+    /// <c>present</c> to the Task read, each with its method, and maps nothing else: a future frame that reaches a route must
+    /// be catalogued, and its rows then run a real socket.
     /// </summary>
     [Fact]
     [Trait("Requirement", "FR-34")]
-    public void The_frame_catalogue_maps_join_and_changes_to_their_REST_routes()
+    [Trait("Requirement", "FR-32")]
+    public void The_frame_catalogue_maps_join_changes_and_present_to_their_REST_requests()
     {
-        var catalogue = Assert.Single(
-            typeof(TaskRoutes).Assembly.GetTypes(),
-            type => type.Namespace == "Yello.Contracts.Sync" && type.Name == "SyncFrameCatalogue");
-        var declared = catalogue.GetMembers(BindingFlags.Public | BindingFlags.Static)
-            .Select(member => member switch
-            {
-                PropertyInfo property => property.GetValue(null),
-                FieldInfo field => field.GetValue(null),
-                _ => null,
-            })
-            .OfType<System.Collections.IEnumerable>()
-            .SelectMany(entries => entries.Cast<object>())
-            .Select(entry => entry.ToString() ?? string.Empty)
-            .ToList();
-
-        // Each entry names its frame type and its route; the exact entry shape is the contract's to choose.
-        Assert.Equal(2, declared.Count);
-        Assert.Contains(declared, entry => entry.Contains("join", StringComparison.Ordinal) && entry.Contains(TaskRoutes.Description, StringComparison.Ordinal));
-        Assert.Contains(declared, entry => entry.Contains("changes", StringComparison.Ordinal) && entry.Contains(TaskRoutes.DescriptionChanges, StringComparison.Ordinal));
+        Assert.Equal(
+            [
+                (SyncFrameTypes.Changes, "POST", TaskRoutes.DescriptionChanges),
+                (SyncFrameTypes.Join, "GET", TaskRoutes.DescriptionState),
+                (SyncFrameTypes.Present, "GET", TaskRoutes.Task),
+            ],
+            SyncFrameCatalogue.Equivalents
+                .Select(pair => (pair.Key, SyncFrameCatalogue.Methods[pair.Key], pair.Value))
+                .OrderBy(entry => entry.Key, StringComparer.Ordinal));
+        Assert.Equal(SyncFrameCatalogue.Equivalents.Keys.Order(StringComparer.Ordinal), SyncFrameCatalogue.Methods.Keys.Order(StringComparer.Ordinal));
     }
 
     private static string RepositoryRoot()

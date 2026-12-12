@@ -7,12 +7,13 @@
     AN ASSIGNEE'S AVATAR - DESIGN.md avatar. Squared monospace initials from the display name alone, never interactive
     and never a tooltip: a title attribute would show a name to a pointer only, and an address must never be one. On the
     card, where no name is shown beside it, it carries its own accessible name, "Assigned to {label}"; beside a label that
-    is already read (the List row, the picker, the panel) it is decoration and hidden from assistive technology.
+    is already read (the List row, the picker, the panel) it is decoration and hidden from assistive technology. In the
+    panel's Presence list it is named by the label alone: the person is here, not assigned.
 *@
 
 @if (Named)
 {
-    <span class="assignee-avatar" role="img" aria-label="@string.Format(CultureInfo.CurrentCulture, Localizer["AssigneeAvatarName"], Choice.Label)">@Choice.Initials</span>
+    <span class="assignee-avatar" role="img" aria-label="@(Name ?? string.Format(CultureInfo.CurrentCulture, Localizer["AssigneeAvatarName"], Choice.Label))">@Choice.Initials</span>
 }
 
 @if (!Named)
@@ -29,4 +30,8 @@
     /// <summary>Whether the avatar names the Assignee itself, where no label beside it does.</summary>
     [Parameter]
     public bool Named { get; set; }
+
+    /// <summary>The accessible name of a named avatar, in place of the card's Assignee wording.</summary>
+    [Parameter]
+    public string? Name { get; set; }
 }

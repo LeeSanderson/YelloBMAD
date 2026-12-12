@@ -107,6 +107,21 @@ internal sealed partial class MembershipStore
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
+    /// <inheritdoc />
+    public async Task<Guid?> MembershipIdOfAsync(Guid accountId, CancellationToken cancellationToken)
+    {
+        var spaceId = ScopedSpaceId();
+
+        var own = await dbContext.Memberships
+            .AsNoTracking()
+            .Where(membership => membership.SpaceId == spaceId && membership.AccountId == accountId)
+            .Select(membership => new { membership.Id })
+            .SingleOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return own?.Id;
+    }
+
     /// <summary>
     /// Unassigns every Task of this Space that names the Membership, in the caller's unit of work and under its Memberships
     /// lock. Sends nothing: nobody is told of an unassignment.

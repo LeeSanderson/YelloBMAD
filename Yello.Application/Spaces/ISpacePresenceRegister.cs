@@ -9,7 +9,8 @@ namespace Yello.Application.Spaces;
 /// <b>Called by the request pipeline, inside the resolved unit of work</b>, after the Membership is
 /// confirmed and under the Space's session context. The count and the write share that transaction,
 /// so a refusal is raised "inside the same transaction as the creation it refuses" (AC7) and leaves
-/// nothing written. The pipeline is the only caller (AR-3).
+/// nothing written. The pipeline is the only caller (AR-3); the sync channel's dispatcher, the
+/// pipeline for a frame, only refreshes.
 /// </para>
 /// <para>
 /// <b>The limit is passed in, not known here.</b> The pipeline reads it from
@@ -30,4 +31,18 @@ public interface ISpacePresenceRegister
     /// Space is at the limit and the Account was not already counted in it.
     /// </returns>
     Task<bool> TryEnterAsync(Guid accountId, Guid spaceId, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Keeps an Account that is already present counted, as its requests would: renews its row once less than half the
+    /// window remains. It never counts, never refuses and never writes a row that is missing or expired, because only the
+    /// bound admits an Account.
+    /// </summary>
+    /// <remarks>
+    /// For the sync channel's dispatcher, inside the units of work its frames already open: a tab that only sends frames
+    /// makes no request, and would otherwise drop out of the count while it is still in use.
+    /// </remarks>
+    /// <param name="accountId">The acting Account.</param>
+    /// <param name="cancellationToken">The frame's cancellation token.</param>
+    /// <returns>A task.</returns>
+    Task RefreshAsync(Guid accountId, CancellationToken cancellationToken);
 }

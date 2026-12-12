@@ -17,6 +17,13 @@ public sealed class SyncOptions
     public TimeSpan IdleLimit { get; set; } = TimeSpan.FromSeconds(75);
 
     /// <summary>
+    /// How long a connection may send nothing before its Presence is dropped; the connection itself stays until the idle
+    /// limit. A tab with a Task open pings every 3 s, so a live one never meets it, and a tab that vanished without closing
+    /// leaves the others well inside the 10 s a departure may take. Tests lower it.
+    /// </summary>
+    public TimeSpan PresenceSilence { get; set; } = TimeSpan.FromSeconds(8);
+
+    /// <summary>
     /// A monotonic instant, in milliseconds, for measuring within one process.
     /// </summary>
     internal static long Now => Environment.TickCount64;

@@ -575,6 +575,10 @@ public sealed partial class RefusalBoundaryGateTests
             {
                 PresencePortName,
                 PipelineTypeName,
+
+                // The pipeline for a frame: it only refreshes, in the units of work its frames already open, so a tab that
+                // sends frames and makes no request stays counted for the Session bound.
+                SyncDispatcherTypeName,
                 "Yello.Infrastructure.Persistence.SpacePresenceRegister",
                 "Yello.Infrastructure.SpaceBoundaryLimits",
             }),

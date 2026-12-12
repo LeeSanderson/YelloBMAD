@@ -4,6 +4,7 @@ using Microsoft.Data.SqlClient;
 using Xunit;
 using Yello.Contracts;
 using Yello.Contracts.Spaces;
+using Yello.Contracts.Sync;
 using Yello.Tests.Shared;
 using Yello.Tests.Slices.Accounts.RegisterAccount;
 using Yello.Tests.Slices.Tasks;
@@ -40,7 +41,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <summary>
     /// The Exclusive application lock the newcomer path of the Session bound takes, per Space.
     /// </summary>
-    private static string SpacePresenceLockOf(Guid spaceId) => $"Yello/SpacePresence/{spaceId:D}";
+    private static string SpacePresenceLockOf(Guid spaceId) => Yello.Infrastructure.Persistence.ApplicationLocks.SpacePresenceOf(spaceId);
 
     /// <summary>
     /// After the Owner's tab says <c>present</c>, every connection of the Space receives <c>presence</c> for the Task: the
@@ -49,7 +50,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// each side names only the other. Every frame is <c>{ type, taskId, others }</c> and nothing more.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1 - no present frame or presence fan-out yet")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Requirement", "AD-8")]
     [Trait("Priority", "P1")]
@@ -101,7 +102,7 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.Equal([world.EditorMembershipId], ownerSawAfter);
         Assert.Equal([ownerMembership], memberSawAfter);
         Assert.All(
-            frames.Where(frame => SyncWire.StringIn(frame, "type") == "presence"),
+            frames.Where(frame => SyncWire.StringIn(frame, "type") == SyncFrameTypes.Presence),
             frame => Assert.Equal(["others", "taskId", "type"], frame.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)));
     }
 
@@ -110,7 +111,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// for that Task naming the Owner's Membership, and none for a Task nobody has open.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1 - no presence snapshot after welcome yet")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Requirement", "AD-8")]
     [Trait("Priority", "P1")]
@@ -137,12 +138,12 @@ public sealed partial class ActiveSpaceEndpointTests
             await using var arriving = await SyncWire.ConnectAsync(client, world.Editor, world.SpaceId, ClientOrigin);
 
             await arriving.SendAsync(SyncWire.Ping());
-            snapshot = await arriving.ReceiveUntilAsync("pong");
+            snapshot = await arriving.ReceiveUntilAsync(SyncFrameTypes.Pong);
         });
 
-        Assert.Equal("welcome", SyncWire.StringIn(snapshot[0], "type"));
+        Assert.Equal(SyncFrameTypes.Welcome, SyncWire.StringIn(snapshot[0], "type"));
 
-        var presence = Assert.Single(snapshot, frame => SyncWire.StringIn(frame, "type") == "presence");
+        var presence = Assert.Single(snapshot, frame => SyncWire.StringIn(frame, "type") == SyncFrameTypes.Presence);
 
         Assert.True(SyncWire.IsPresenceFor(presence, world.TaskId), presence.GetRawText());
         Assert.Equal([ownerMembership], SyncWire.OthersIn(presence));
@@ -155,7 +156,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// nothing (no frame before the fence); and closing the socket removes it from the Task it was on.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1 - no present/absent handling yet")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Priority", "P1")]
     public async Task A_connection_is_present_on_one_Task_at_a_time_and_leaves_when_it_closes()
@@ -190,9 +191,9 @@ public sealed partial class ActiveSpaceEndpointTests
 
                 await owner.SendAsync(SyncWire.Absent(world.TaskId));
                 await owner.SendAsync(SyncWire.Ping());
-                _ = await owner.ReceiveUntilAsync("pong");
+                _ = await owner.ReceiveUntilAsync(SyncFrameTypes.Pong);
                 await member.SendAsync(SyncWire.Ping());
-                afterStrayAbsent = await member.ReceiveUntilAsync("pong");
+                afterStrayAbsent = await member.ReceiveUntilAsync(SyncFrameTypes.Pong);
             }
             finally
             {
@@ -204,7 +205,7 @@ public sealed partial class ActiveSpaceEndpointTests
 
         Assert.Empty(firstAfterMove);
         Assert.Equal([ownerMembership], secondAfterMove);
-        Assert.DoesNotContain(afterStrayAbsent, frame => SyncWire.StringIn(frame, "type") == "presence");
+        Assert.DoesNotContain(afterStrayAbsent, frame => SyncWire.StringIn(frame, "type") == SyncFrameTypes.Presence);
         Assert.Empty(secondAfterClose);
     }
 
@@ -215,7 +216,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// </summary>
     /// <param name="refusal">How the editing lease is refused.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC1 - no present frame yet; a refused lease must leave Presence untouched")]
+    [Theory]
     [InlineData("viewer")]
     [InlineData("bound")]
     [Trait("Requirement", "FR-32")]
@@ -256,9 +257,9 @@ public sealed partial class ActiveSpaceEndpointTests
                 seen = SyncWire.OthersIn((await watcher.ReceivePresenceAsync(world.TaskId, others => others.Contains(world.EditorMembershipId)))[^1]);
 
                 await present.SendAsync(SyncWire.Join(world.TaskId));
-                _ = await present.ReceiveUntilAsync(refusal == "viewer" ? "refused" : "edit-refused");
+                _ = await present.ReceiveUntilAsync(refusal == "viewer" ? SyncFrameTypes.Refused : SyncFrameTypes.EditRefused);
                 await watcher.SendAsync(SyncWire.Ping());
-                afterRefusal = await watcher.ReceiveUntilAsync("pong");
+                afterRefusal = await watcher.ReceiveUntilAsync(SyncFrameTypes.Pong);
 
                 await present.SendAsync(SyncWire.Absent(world.TaskId));
                 afterAbsent = SyncWire.OthersIn((await watcher.ReceivePresenceAsync(world.TaskId, others => !others.Contains(world.EditorMembershipId)))[^1]);
@@ -283,7 +284,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// a watcher in its Space, or a watcher in the other Space.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1, AC3 - present is today an unknown frame type")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Requirement", "AD-20")]
     [Trait("Requirement", "FR-34")]
@@ -310,7 +311,7 @@ public sealed partial class ActiveSpaceEndpointTests
             {
                 await sender.SendAsync(SyncWire.Present(taskId));
 
-                var frames = await sender.ReceiveUntilAsync("refused");
+                var frames = await sender.ReceiveUntilAsync(SyncFrameTypes.Refused);
 
                 heard.AddRange(frames);
                 answers.Add(frames[^1].GetRawText().Replace(taskId.ToString("D"), "{taskId}", StringComparison.OrdinalIgnoreCase));
@@ -319,14 +320,14 @@ public sealed partial class ActiveSpaceEndpointTests
             foreach (var watcher in new[] { sender, ownWatcher, otherWatcher })
             {
                 await watcher.SendAsync(SyncWire.Ping());
-                heard.AddRange(await watcher.ReceiveUntilAsync("pong"));
+                heard.AddRange(await watcher.ReceiveUntilAsync(SyncFrameTypes.Pong));
             }
         });
 
         Assert.Contains(ProblemTypes.NotAvailable, answers[0], StringComparison.Ordinal);
         Assert.Contains("\"type\":\"refused\"", answers[0], StringComparison.Ordinal);
         Assert.Equal(answers[0], answers[1]);
-        Assert.DoesNotContain(heard, frame => SyncWire.StringIn(frame, "type") == "presence");
+        Assert.DoesNotContain(heard, frame => SyncWire.StringIn(frame, "type") == SyncFrameTypes.Presence);
     }
 
     /// <summary>
@@ -334,7 +335,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <c>presence</c> for the Task without that Membership.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC2 - no present frame yet; removal must take the Member out of the others")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Requirement", "NFR-3")]
     [Trait("Requirement", "AR-16")]
@@ -378,7 +379,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <c>ping</c> is answered. The idle limit is unchanged.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC2 - no Presence silence deadline yet")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Requirement", "NFR-3")]
     [Trait("Requirement", "AD-10")]
@@ -406,11 +407,11 @@ public sealed partial class ActiveSpaceEndpointTests
             dropped = SyncWire.OthersIn((await watcher.ReceivePresenceAsync(world.TaskId, others => !others.Contains(world.EditorMembershipId)))[^1]);
 
             await silent.SendAsync(SyncWire.Ping());
-            stillOpen = await silent.ReceiveUntilAsync("pong");
+            stillOpen = await silent.ReceiveUntilAsync(SyncFrameTypes.Pong);
         });
 
         Assert.Empty(dropped);
-        Assert.Equal("pong", SyncWire.StringIn(stillOpen[^1], "type"));
+        Assert.Equal(SyncFrameTypes.Pong, SyncWire.StringIn(stillOpen[^1], "type"));
     }
 
     /// <summary>
@@ -420,7 +421,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// frame anywhere carries its A Membership or its AccountId.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC3 - no present frame yet, so the planted signal is never seen")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Requirement", "FR-34")]
@@ -454,12 +455,12 @@ public sealed partial class ActiveSpaceEndpointTests
 
             await inA.SendAsync(SyncWire.Present(world.TaskId));
             await inA.SendAsync(SyncWire.Ping());
-            _ = await inA.ReceiveUntilAsync("pong");
+            _ = await inA.ReceiveUntilAsync(SyncFrameTypes.Pong);
 
             await using var observer = await SyncWire.ConnectAsync(client, ownerB, spaceB, ClientOrigin);
 
             await observer.SendAsync(SyncWire.Ping());
-            snapshot = await observer.ReceiveUntilAsync("pong");
+            snapshot = await observer.ReceiveUntilAsync(SyncFrameTypes.Pong);
 
             await using var inB = await SyncWire.ConnectAsync(client, world.Editor, spaceB, ClientOrigin);
 
@@ -467,8 +468,8 @@ public sealed partial class ActiveSpaceEndpointTests
             heard = await observer.ReceivePresenceAsync(taskB, others => others.Contains(membershipB));
         });
 
-        Assert.DoesNotContain(snapshot, frame => SyncWire.StringIn(frame, "type") == "presence");
-        Assert.All(heard.Where(frame => SyncWire.StringIn(frame, "type") == "presence"), frame => Assert.True(SyncWire.IsPresenceFor(frame, taskB), frame.GetRawText()));
+        Assert.DoesNotContain(snapshot, frame => SyncWire.StringIn(frame, "type") == SyncFrameTypes.Presence);
+        Assert.All(heard.Where(frame => SyncWire.StringIn(frame, "type") == SyncFrameTypes.Presence), frame => Assert.True(SyncWire.IsPresenceFor(frame, taskB), frame.GetRawText()));
         Assert.All([.. snapshot, .. heard], frame =>
         {
             var raw = frame.GetRawText();
@@ -484,7 +485,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// MembershipId; anchored on the <c>presence</c> frame actually exchanged, so the absence is about a real session.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1 - no present frame yet, so no presence frame anchors the log check")]
+    [Fact]
     [Trait("Requirement", "NFR-6")]
     [Trait("Requirement", "FR-32")]
     [Trait("Priority", "P1")]
@@ -524,7 +525,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// </summary>
     /// <param name="frame">The frame that refreshes.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC9 - no refresh-only member of the Session-bound port yet")]
+    [Theory]
     [InlineData("present")]
     [InlineData("changes")]
     [Trait("Requirement", "NFR-8")]
@@ -559,7 +560,7 @@ public sealed partial class ActiveSpaceEndpointTests
                 var change = editor.Insert(0, "keeps me counted");
 
                 await socket.SendAsync(SyncWire.Changes(world.TaskId, [change.Encoded.ToArray()], editor.Version.Encoded.ToArray()));
-                _ = await socket.ReceiveUntilAsync("answer");
+                _ = await socket.ReceiveUntilAsync(SyncFrameTypes.Answer);
             }
 
             refreshed = await SessionPresenceExpiryAsync(database, world.SpaceId, world.EditorId);
@@ -574,7 +575,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// hears it) and inserts no row, because a missing row means the bound has not admitted this Account.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - no present frame or refresh-only member yet")]
+    [Fact]
     [Trait("Requirement", "NFR-8")]
     [Trait("Priority", "P2")]
     public async Task The_refresh_on_present_never_inserts_a_missing_Session_presence_row()
@@ -605,10 +606,10 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <summary>
     /// The newcomer race at the Session bound (<c>deferred-work.md:315</c>): 49 Accounts present, two newcomers' first requests
     /// held behind the Space's <c>SpacePresence</c> application lock until both wait on it (<c>LCK_M_%</c>), then released:
-    /// exactly one <c>200</c> and one <c>409 bound-reached</c>, and 50 live rows. Today no lock is taken, so neither waits.
+    /// exactly one <c>200</c> and one <c>409 bound-reached</c>, and 50 live rows.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - the newcomer path takes no application lock yet")]
+    [Fact]
     [Trait("Requirement", "NFR-8")]
     [Trait("Requirement", "AR-30")]
     [Trait("Requirement", "AD-25")]
@@ -656,8 +657,7 @@ public sealed partial class ActiveSpaceEndpointTests
 
     /// <summary>
     /// The newcomer lock serialises newcomers only: an Account already present is served while the Space's
-    /// <c>SpacePresence</c> lock is held by someone else. Green today (no lock exists); a standing gate that the lock must keep
-    /// off the refresh path.
+    /// <c>SpacePresence</c> lock is held by someone else: a standing gate that keeps the lock off the refresh path.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]

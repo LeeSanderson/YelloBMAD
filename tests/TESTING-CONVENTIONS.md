@@ -1019,6 +1019,22 @@ needs no container and runs in seconds.
   `DisableParallelization` collection, and print their figures.
 - **A refusal is planted, not timed.** Strict admission's refusals are reached by building a change on one the server
   never held; the origin binding by an exact copy of another editor's replica. Neither waits for anything.
+
+## Who else is here (Presence) - added by story 7.5
+
+- **The hub fans Presence out as the Host does.** `hub.ConnectAsync(api, page, membershipId)` names the page's person: the
+  hub sends each page the Task's whole state with that Membership left out, a snapshot after the welcome, and
+  `PresentElsewhere(taskId, ...)` adds people with no page. A single page uses `api.SendPresence(taskId, others...)` on
+  `FakeYelloApi`'s own channel, which records `present` and `absent` with every frame and answers neither.
+- **The debounce and the heartbeat are driven by Playwright's clock.** Install `page.Clock` before the page loads and
+  advance it with `RunForAsync`; it drives Blazor's `Task.Delay` (the 5 s settle, the 3 s and 30 s heartbeat). Nothing
+  sleeps. Install the announcement recorder after the panel opens, because the Presence region lives in the panel.
+- **The P-8 bounds are asserted at default settings, by the clock, in a `DisableParallelization` collection**
+  (`PresenceTimingTests` in `SyncTimingCollection`). A case may lower `Sync__PresenceSilence` to check behaviour, never
+  the bound.
+- **Absence is proved against a plant.** "No email in the panel", "nothing said for a card" and "no `presence` frame in
+  the other Space" each first show their detector catching a planted address, announcement or same-Space signal.
+
 ## CI: the PR stage - built by story 1.10
 
 `.github/workflows/ci.yml` runs on every push and pull request to `main`. Its `test` job runs these

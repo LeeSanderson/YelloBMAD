@@ -73,6 +73,12 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
     [Parameter]
     public EventCallback OnEscape { get; set; }
 
+    /// <summary>
+    /// When the person last typed in the field, or <c>null</c> when they have not: the panel says nothing about Presence
+    /// over their typing.
+    /// </summary>
+    public DateTimeOffset? LastInputAt { get; private set; }
+
     private string HeadingId => "task-detail-description-" + _id;
 
     private string Shown => _session?.Replica?.Text ?? _session?.ReadText ?? string.Empty;
@@ -93,6 +99,7 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
             return;
         }
 
+        LastInputAt = TimeProvider.System.GetUtcNow();
         Record();
         Schedule();
     }

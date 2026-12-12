@@ -29,10 +29,10 @@ namespace Yello.Infrastructure.Persistence;
 /// writes about twice per window rather than once per request.
 /// </para>
 /// <para>
-/// <b>Known limit: two newcomers racing at the bound can both be admitted.</b> The count and the
-/// insert run under the default isolation level, so two transactions that each count 49 can each
-/// insert a 50th. The overshoot is bounded by concurrency at that instant and is recorded in the
-/// story's completion notes rather than closed with a range lock on every request.
+/// <b>Newcomers are serialised, and only newcomers.</b> Two newcomers that each counted 49 could each
+/// insert a 50th, so an Account with no live row takes the Space's presence application lock before it
+/// counts, and holds it until the request's transaction ends. An Account already present refreshes its
+/// own row without the lock, so ordinary requests in a Space never queue on it.
 /// </para>
 /// </remarks>
 /// <param name="dbContext">The request's unit of work.</param>
@@ -77,6 +77,19 @@ internal sealed class SpacePresenceRegister(YelloDbContext dbContext, TimeProvid
 
         if (own is null || own.ExpiresAt <= now)
         {
+            await ApplicationLocks.TakeSpacePresenceAsync(dbContext, cancellationToken).ConfigureAwait(false);
+
+            // Another request of the same Account may have entered while this one waited: it is present, not a newcomer.
+            var enteredMeanwhile = await dbContext.SpacePresences
+                .AsNoTracking()
+                .AnyAsync(presence => presence.AccountId == accountId && presence.ExpiresAt > now, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (enteredMeanwhile)
+            {
+                return true;
+            }
+
             var live = await dbContext.SpacePresences
                 .CountAsync(presence => presence.ExpiresAt > now, cancellationToken)
                 .ConfigureAwait(false);
@@ -108,6 +121,26 @@ internal sealed class SpacePresenceRegister(YelloDbContext dbContext, TimeProvid
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return true;
+    }
+
+    /// <inheritdoc />
+    public async Task RefreshAsync(Guid accountId, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+
+        var own = await dbContext.SpacePresences
+            .SingleOrDefaultAsync(presence => presence.AccountId == accountId, cancellationToken)
+            .ConfigureAwait(false);
+
+        // A row that is missing or expired is the bound's to admit, so it is never brought back here.
+        if (own is null || own.ExpiresAt <= now || own.ExpiresAt - now >= RefreshBelow)
+        {
+            return;
+        }
+
+        own.ExpiresAt = now + Window;
+
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

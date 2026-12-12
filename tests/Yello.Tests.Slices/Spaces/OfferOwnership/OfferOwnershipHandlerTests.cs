@@ -194,6 +194,8 @@ public sealed class OfferOwnershipHandlerTests
             names is null
                 ? throw new NotSupportedException("The offer reads the recipient's name with its notice.")
                 : Task.FromResult(names.GetValueOrDefault(membershipId));
+        public Task<Guid?> MembershipIdOfAsync(Guid accountId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("Only the sync channel reads the caller's own Membership.");
 
         public Task<AssignmentNotice?> AssignmentNoticeAsync(Guid actorAccountId, Guid membershipId, Guid taskId, CancellationToken cancellationToken) =>
             throw new NotSupportedException("An offer assigns no Task.");

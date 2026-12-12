@@ -89,6 +89,7 @@
                           Item="@task"
                           Labels="@Labels"
                           Assignee="@AssigneeOf(task)"
+                          PresenceCount="@(PresenceOf?.Invoke(task.Id) ?? 0)"
                           OnOpen="OnOpen"
                           FocusRequest="@(task.Id == FocusTaskId ? FocusRequest : 0)"
                           FocusOnArrival="@(task.Id == ArrivalTaskId)"
@@ -298,6 +299,10 @@
     /// <summary>The Space's Assignee candidates by Membership, so each card can name its Assignee.</summary>
     [Parameter]
     public IReadOnlyDictionary<Guid, AssigneeChoice> Assignees { get; set; } = new Dictionary<Guid, AssigneeChoice>();
+
+    /// <summary>How many people have a Task open, you included when you do; each card draws again only when its own changed.</summary>
+    [Parameter]
+    public Func<Guid, int>? PresenceOf { get; set; }
 
     /// <summary>What sits between the head and the cards: the open creation field, in the first column.</summary>
     [Parameter]

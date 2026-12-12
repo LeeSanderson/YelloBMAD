@@ -47,7 +47,7 @@ public sealed partial class DescriptionEditorTests
     /// first proved against a planted address.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - no Presence indicator in the panel header yet")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Requirement", "NFR-9")]
     [Trait("Requirement", "UX-DR34")]
@@ -97,7 +97,7 @@ public sealed partial class DescriptionEditorTests
     /// shown with no avatar, triggers exactly one re-read of the assignees, and never falls back to an id or an address.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - no Presence store or assignee re-read yet")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Requirement", "UX-DR34")]
     [Trait("Priority", "P1")]
@@ -139,7 +139,7 @@ public sealed partial class DescriptionEditorTests
     /// would scale with the Board, not with the ten-editor bound.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - cards show no Presence yet")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Requirement", "NFR-9")]
     [Trait("Requirement", "UX-DR38")]
@@ -188,7 +188,7 @@ public sealed partial class DescriptionEditorTests
     /// nothing more is said once it has settled.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - no Presence announcement or debounce yet")]
+    [Fact]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Requirement", "NFR-9")]
     [Trait("Priority", "P1")]
@@ -229,7 +229,7 @@ public sealed partial class DescriptionEditorTests
     /// change is said, so the announcer was working all along.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - no typing suppression of the Presence announcement yet")]
+    [Fact]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Requirement", "NFR-9")]
     [Trait("Priority", "P1")]
@@ -268,7 +268,7 @@ public sealed partial class DescriptionEditorTests
     /// which is, and is the only thing said.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - no Presence announcement yet")]
+    [Fact]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Priority", "P1")]
     public async Task An_arrival_on_another_Task_is_never_announced()
@@ -303,7 +303,7 @@ public sealed partial class DescriptionEditorTests
     /// again on the new socket after a reconnect, and <c>absent</c> when the panel closes.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC8 - the client sends no present or absent yet")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Requirement", "AD-8")]
     [Trait("Priority", "P1")]
@@ -316,14 +316,14 @@ public sealed partial class DescriptionEditorTests
         await using (context)
         {
             await OpenPanelAsync(api, page, taskId);
-            await WaitUntilAsync(() => PresenceFramesNaming(api, "present", taskId) == 1, "Opening the panel sent no present.");
+            await WaitUntilAsync(() => PresenceFramesNaming(api, SyncFrameTypes.Present, taskId) == 1, "Opening the panel sent no present.");
 
             api.CloseSync(SyncCloseReasons.RestartingCode, SyncCloseReasons.Restarting);
-            await WaitUntilAsync(() => api.SyncUrls.Count == 2 && PresenceFramesNaming(api, "present", taskId) == 2, "The reconnected channel did not say present again.");
+            await WaitUntilAsync(() => api.SyncUrls.Count == 2 && PresenceFramesNaming(api, SyncFrameTypes.Present, taskId) == 2, "The reconnected channel did not say present again.");
 
             await page.Keyboard.PressAsync("Escape");
             await page.Locator(Dialog).WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached, Timeout = Timeout });
-            await WaitUntilAsync(() => PresenceFramesNaming(api, "absent", taskId) == 1, "Closing the panel sent no absent.");
+            await WaitUntilAsync(() => PresenceFramesNaming(api, SyncFrameTypes.Absent, taskId) == 1, "Closing the panel sent no absent.");
         }
     }
 
@@ -332,7 +332,7 @@ public sealed partial class DescriptionEditorTests
     /// silent drop is noticed within the Presence bound and a quiet Board costs no more than before.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC8 - the heartbeat does not quicken while present yet")]
+    [Fact]
     [Trait("Requirement", "NFR-3")]
     [Trait("Requirement", "AD-10")]
     [Trait("Priority", "P1")]
@@ -417,7 +417,10 @@ public sealed partial class DescriptionEditorTests
         }
         finally
         {
-            await page.EvaluateAsync("() => { const region = document.querySelector('[aria-live=\"polite\"][data-planted]'); if (region) { region.textContent = region.dataset.planted; delete region.dataset.planted; } window.__said = []; }");
+            // Putting the region's own text back is itself a change the recorder hears, after this script: the record is
+            // cleared in a later one, once that has been recorded.
+            await page.EvaluateAsync("() => { const region = document.querySelector('[aria-live=\"polite\"][data-planted]'); if (region) { region.textContent = region.dataset.planted; delete region.dataset.planted; } }");
+            await page.EvaluateAsync("() => new Promise(resolve => setTimeout(() => { window.__said = []; resolve(); }, 0))");
         }
     }
 
