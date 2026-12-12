@@ -17,7 +17,7 @@ namespace Yello.Tests.Client;
 /// <c>A_Task_deletion_tells_a_present_connection_that_never_joined</c>.
 /// </para>
 /// <para>
-/// <b>Locator assumptions</b> (correct here first if the markup differs, and record it): the retained-text panel is found
+/// <b>Locators</b>: the retained-text panel is found
 /// by its copy; its dismissal is a button named "Dismiss"; the Task panel is the <c>[role='dialog']</c> holding the
 /// description region; the column that held the Task is the first Status's <c>section[data-status-id]</c>.
 /// </para>

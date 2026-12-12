@@ -59,7 +59,7 @@ namespace Yello.Client.Spaces;
 /// <para>
 /// <b>Access ending is a purge trigger, not a second mechanism</b>: <c>AccessEnding</c> captures the person's own unsent
 /// text, calls <see cref="Purge"/> once, and only then announces "Access ended.", so nothing of the Space renders after the
-/// banner. The FR-33 durable buffer lives in memory only.
+/// banner. The description buffer lives in memory only.
 /// </para>
 /// <para>
 /// <b>Never in browser storage, and shared with no other tab</b> (<c>EXPERIENCE.md:93</c>): scoped

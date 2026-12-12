@@ -171,7 +171,7 @@ public sealed partial class ActiveSpaceEndpointTests
     }
 
     /// <summary>
-    /// AC11 race 3 - an acceptance queues on the Space's Memberships lock, so a Space deletion reads every Member it adds,
+    /// An acceptance queues on the Space's Memberships lock, so a Space deletion reads every Member it adds,
     /// and the two never deadlock: with the lock held, an accept (which takes <c>Yello/Invitations/{spaceId}</c> first) is
     /// blocked until the release, then answers <c>200</c>. The order is the Invitations lock, then the Memberships lock.
     /// </summary>

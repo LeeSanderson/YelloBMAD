@@ -1070,9 +1070,11 @@ needs no container and runs in seconds.
   `api.SendTaskDeletedToThePresent(taskId)` for one only present on it (a Viewer, or a Member who never typed).
 - **A Role from an older request** is `HoldSpaceReadAsync` with `ReleaseSpaceReadCarrying(role)`: only the held answer
   carries the older Role, so a read the client sends meanwhile is never made to look stale.
-- **The order "purge, then announce" has a plant**: announcing before `ActiveSpaceState.Purge` in `AccessEnding` turns
-  `A_burst_ending_in_4403_discloses_nothing_of_the_Space_after_the_banner` red, through a `MutationObserver` that records
-  the page's whole text at every mutation once the banner is in it.
+- **The order "purge, then announce" has a plant**: deferring `ActiveSpaceState.Purge` in `AccessEnding` by one macrotask
+  past `AccessEnded.Show` turns `A_burst_ending_in_4403_discloses_nothing_of_the_Space_after_the_banner` red, through a
+  `MutationObserver` that records the page's whole text at every mutation once the banner is in it. Swapping the two calls
+  within the same synchronous turn stays green and is not a valid plant: Blazor renders the whole handler at once, so the
+  observer never sees the banner beside Space content. What the case guards is that no render shows both.
 - **Server races still wait on `LCK_M_%`**: the Invitation accept against a Space deletion, and a request past the
   boundary against a removal of its Member, never on timing.
 

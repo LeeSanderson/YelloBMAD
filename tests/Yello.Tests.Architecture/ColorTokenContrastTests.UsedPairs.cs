@@ -7,8 +7,8 @@ namespace Yello.Tests.Architecture;
 /// grounds, and the focus ring on the page ground, each held to the structural 3:1 in both palettes.
 /// </summary>
 /// <remarks>
-/// A separately named case, so the 18-pair gate and its count stay exactly as UX-DR7 states them. Folding these into that
-/// table is a UX-DR7 amendment, which is not a developer's call.
+/// A separately named case, so the 18-pair gate and its count stay exactly as the design requirement states them. Folding
+/// these into that table amends the requirement, which is not a developer's call.
 /// </remarks>
 public sealed partial class ColorTokenContrastTests
 {

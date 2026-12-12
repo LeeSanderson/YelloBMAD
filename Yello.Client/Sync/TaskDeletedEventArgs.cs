@@ -7,7 +7,7 @@ namespace Yello.Client.Sync;
 public sealed class TaskDeletedEventArgs(Guid taskId) : EventArgs
 {
     /// <summary>
-    /// Gets the Task.
+    /// Gets the id the <c>task-deleted</c> frame carried.
     /// </summary>
     public Guid TaskId { get; } = taskId;
 }

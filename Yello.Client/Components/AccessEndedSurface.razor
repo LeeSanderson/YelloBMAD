@@ -31,20 +31,26 @@
             {
                 <p>@Localizer["AccessEndedNotSaved"]</p>
             }
-
-            <button type="button" class="button-secondary" @onclick="Ended.Dismiss">@Localizer["AccessEndedDismiss"]</button>
         }
     </div>
 
     @if (Ended.Active && Ended.Retained is { } retained)
     {
-        <textarea class="description-editor description-editor-readonly" readonly aria-label="@Localizer["AccessEndedNotSaved"]" value="@retained"></textarea>
+        <textarea class="description-editor description-editor-readonly" readonly aria-label="@Localizer["AccessEndedNotSaved"]" value="@retained" @ref="_field"></textarea>
+    }
+
+    @* After the kept text, so the field is the next stop after the banner, and outside the alert, which says only the event. *@
+    @if (Ended.BannerShown)
+    {
+        <button type="button" class="button-secondary access-notice__dismiss" @onclick="Dismiss">@Localizer["AccessEndedDismiss"]</button>
     }
 </section>
 
 @code {
     private ElementReference _banner;
+    private ElementReference _field;
     private int _focused;
+    private bool _dismissed;
 
     /// <inheritdoc />
     protected override void OnInitialized()
@@ -78,6 +84,30 @@
                 // The banner is still heard as an alert.
             }
         }
+        else if (_dismissed)
+        {
+            _dismissed = false;
+
+            try
+            {
+                // The Dismiss button that held focus is gone: the kept text takes it, or the emptied banner, never the body.
+                await (Ended.Retained is not null ? _field : _banner).FocusAsync();
+            }
+            catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException)
+            {
+                // Focus could not be moved; nothing is lost.
+            }
+        }
+        else
+        {
+            // Nothing about focus was asked of this render.
+        }
+    }
+
+    private void Dismiss()
+    {
+        _dismissed = true;
+        Ended.Dismiss();
     }
 
     private void OnEndedChanged(object? sender, EventArgs args) => _ = InvokeAsync(StateHasChanged);

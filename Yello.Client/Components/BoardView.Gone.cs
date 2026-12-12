@@ -13,10 +13,12 @@ public sealed partial class BoardView
 {
     private GoneTask? _gone;
 
+    // The tab deleting the Task is present on it too, and the frame can overtake the DELETE's own answer: that answer closes
+    // the panel as the person's own deletion, never as one made by somebody else.
     private void OnTaskDeleted(object? sender, TaskDeletedEventArgs args) =>
         _ = InvokeAsync(() =>
         {
-            if (_openTaskId == args.TaskId && TaskGone(args.TaskId, CountedIn(args.TaskId)))
+            if (_openTaskId == args.TaskId && _deleting != args.TaskId && TaskGone(args.TaskId, CountedIn(args.TaskId)))
             {
                 StateHasChanged();
             }

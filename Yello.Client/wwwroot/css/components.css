@@ -1404,6 +1404,10 @@
     margin-block: 0;
 }
 
+.access-notice__dismiss {
+    align-self: flex-start;
+}
+
 /* A Task deleted while it was open: stated on the Board where the panel was, until Dismiss. */
 .task-gone {
     display: flex;

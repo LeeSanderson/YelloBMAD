@@ -14,7 +14,7 @@ namespace Yello.Application.Invitations.AcceptInvitation;
 /// </para>
 /// <para>
 /// <b>Never provisions</b> (AD-22): exactly one slice creates an Account, and an invitee without one registers through it
-/// first (Lee's Q3 (a)); the invited Space's Membership is a separate, additional Membership. This handler takes no outbox;
+/// first; the invited Space's Membership is a separate, additional Membership. This handler takes no outbox;
 /// the store records the new Membership, and its <c>MembershipChanged</c> is published after the commit.
 /// </para>
 /// <para>

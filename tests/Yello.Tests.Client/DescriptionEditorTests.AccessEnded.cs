@@ -13,10 +13,9 @@ namespace Yello.Tests.Client;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Locator assumptions</b> (correct here first if the markup differs, and record it in the Debug Log): the banner is the
-/// one <c>[role='alert']</c> whose text starts "Access ended."; the retained text is a
-/// <c>textarea.description-editor[readonly]</c>; dismissal is a button named "Dismiss". The copy is Q4's recommended
-/// wording, each a constant here, so a change of wording is one edit.
+/// <b>Locators</b>: the banner is the one <c>[role='alert']</c> whose text starts "Access ended."; the retained text is a
+/// <c>textarea.description-editor[readonly]</c>; dismissal is a button named "Dismiss". Each piece of copy is a constant
+/// here, so a change of wording is one edit.
 /// </para>
 /// <para>
 /// <b>Who closes the socket.</b> One page: <c>api.CloseSync</c>; a burst followed by the close: the hub's <c>Close</c>, which
@@ -237,7 +236,8 @@ public sealed partial class DescriptionEditorTests
     /// <summary>
     /// The banner (X-7) is a focused <c>role="alert"</c> with <c>tabindex="-1"</c>, says "Access ended." and, with text kept,
     /// "Your text below was not saved."; it is announced assertively once, persists, and precedes the kept field in reading
-    /// order. Dismiss removes the banner and leaves the field; no Space name is in the banner or the context bar.
+    /// order and in tab order. Dismiss removes the banner and leaves the field, which takes focus; no Space name is in the banner
+    /// or the context bar.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -279,11 +279,15 @@ public sealed partial class DescriptionEditorTests
             Assert.DoesNotContain("Northwind Redesign", await banner.InnerTextAsync(), StringComparison.Ordinal);
             Assert.DoesNotContain("Northwind Redesign", await page.Locator("nav.context-bar").InnerTextAsync(), StringComparison.Ordinal);
 
-            await banner.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = DismissLabel, Exact = true })
-                .Or(page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = DismissLabel, Exact = true })).First.ClickAsync();
+            // The kept field is the next stop after the banner.
+            await page.Keyboard.PressAsync("Tab");
+            await Assertions.Expect(page.Locator(Retained)).ToBeFocusedAsync();
+
+            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = DismissLabel, Exact = true }).ClickAsync();
 
             await Assertions.Expect(Banner(page)).ToHaveCountAsync(0);
             await Assertions.Expect(page.Locator(Retained)).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator(Retained)).ToBeFocusedAsync();
             Assert.Contains("kept after dismissal", await page.Locator(Retained).InputValueAsync(), StringComparison.Ordinal);
         }
     }

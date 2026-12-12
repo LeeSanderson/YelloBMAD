@@ -19,7 +19,7 @@ namespace Yello.Tests.Client;
 /// field leaves the DOM.
 /// </para>
 /// <para>
-/// <b>Locator assumptions</b> (correct here first if the markup differs, and record it): the narration inside the panel is
+/// <b>Locators</b>: the narration inside the panel is
 /// an element with <c>role="alert"</c> under the <c>[role='dialog']</c> whose text is the Viewer narration; the rendered
 /// region is <c>section.task-detail__description</c>, or a <c>tabindex="-1"</c> element inside it, which takes focus.
 /// </para>

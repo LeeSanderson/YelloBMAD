@@ -305,13 +305,15 @@ public sealed partial class BoardView
 
         Readmit();
 
-        // A re-read that no longer finds the open Task says so, rather than letting the panel vanish with it still open.
-        if (_openTaskId is { } open && OpenTask is null)
+        // A re-read that no longer finds the open Task says so, rather than letting the panel vanish with it still open. The
+        // statement then holds focus until Dismiss, so no column takes it now.
+        var gone = _openTaskId is { } open && OpenTask is null && TaskGone(open, openIn);
+
+        if (!gone)
         {
-            _ = TaskGone(open, openIn);
+            KeepFocusIdentity(kept, keptIn);
         }
 
-        KeepFocusIdentity(kept, keptIn);
         Returned(held);
     }
 

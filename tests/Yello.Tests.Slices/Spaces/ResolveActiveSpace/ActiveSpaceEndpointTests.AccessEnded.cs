@@ -49,7 +49,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// boundary <c>404</c>; and the log holds no change after the commit.
     /// </summary>
     /// <returns>A task.</returns>
-    /// <remarks>Green before the client half exists, because the server half is 7.3's: a standing gate on the composed path.</remarks>
+    /// <remarks>The server alone keeps the text out, whatever the client does: a standing gate on the composed path.</remarks>
     [Fact]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "AD-9")]
@@ -94,7 +94,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// read over REST by the Owner, a remaining Member.
     /// </summary>
     /// <returns>A task.</returns>
-    /// <remarks>Green today (the append commits before the removal); it stands as the read-side regression gate for V-6.</remarks>
+    /// <remarks>Revocation stops future writes and rolls back none; this is the read side of that.</remarks>
     [Fact]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "AD-9")]
@@ -268,7 +268,8 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <summary>
     /// The Invitation accept takes the Space's Memberships lock before it inserts the Membership, so a Space deletion reading
     /// the Members sees the new one: with the lock held, the accept waits on it, then the deletion queues behind; on release
-    /// the deletion answers <c>204</c> and the accepted Account holds no Membership in a Space that no longer exists.
+    /// the deletion answers <c>204</c> and the accepted Account holds no Membership in a Space that no longer exists. An accept
+    /// that committed first was read by the deletion: its Member is published twice, once by each.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -282,16 +283,19 @@ public sealed partial class ActiveSpaceEndpointTests
         var wire = Wire();
         var world = default(SyncWorld);
         var address = RandomAddress();
+        var joinerId = Guid.Empty;
         WireResponse? accepted = null;
         WireResponse? deleted = null;
 
         using var mail = new MailDrop();
 
-        await HostProcess.RunAsync(fixture.ConnectionString!, mail.With(Configured), async client =>
+        var log = await HostProcess.RunAsync(fixture.ConnectionString!, mail.With(Configured), async client =>
         {
             world = await SyncWorldAsync(client, database, wire, "member");
 
             var joiner = await RegisteredAndSignedInAsync(client, address, DisplayName());
+
+            joinerId = await AccountIdOfAsync(database, address);
 
             await world.Owner.FetchAntiforgeryTokenAsync();
 
@@ -326,6 +330,7 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.True(deleted?.StatusCode == HttpStatusCode.NoContent, Described(deleted));
         Assert.True(accepted?.StatusCode is HttpStatusCode.OK or HttpStatusCode.NotFound, Described(accepted));
         Assert.Equal(0, await SpaceRowCountAsync(database, world.SpaceId));
+        Assert.Equal(accepted?.StatusCode == HttpStatusCode.OK ? 2 : 0, PublishesNaming(log, joinerId, world.SpaceId));
     }
 
     /// <summary>

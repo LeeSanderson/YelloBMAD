@@ -295,9 +295,10 @@ internal sealed class DescriptionSession
     {
         _view?.Freeze();
 
+        // Never Unsent: it is the whole field, other people's admitted text included.
         if (Replica is not { } replica)
         {
-            return NotSaved ?? Unsent;
+            return NotSaved;
         }
 
         var (_, own) = DescriptionUnsaved.Split(_merge, replica, _pending);
@@ -319,8 +320,15 @@ internal sealed class DescriptionSession
         var (admitted, own) = DescriptionUnsaved.Split(_merge, replica, _pending);
 
         Demoted = true;
-        NotSaved = own.Length > 0 ? own : Unsent;
-        Unsent = null;
+
+        // A batch already refused was taken off the replica, so its words are not in own; the failure that kept them, the
+        // whole field as it was, stays on screen as it is rather than being relabelled as the person's own text.
+        if (own.Length > 0)
+        {
+            NotSaved = own;
+            Unsent = null;
+        }
+
         Retryable = false;
         _unconfirmed = 0;
         _pending.Clear();
