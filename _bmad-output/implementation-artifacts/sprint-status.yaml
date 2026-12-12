@@ -146,7 +146,7 @@ development_status:
   7-4-edit-a-description-at-the-same-time-as-someone-else: done
   7-5-see-who-else-is-here: done
   7-6-reconcile-after-a-disconnection: done
-  7-7-access-ends-while-the-door-is-still-open: backlog
+  7-7-access-ends-while-the-door-is-still-open: ready-for-dev
   7-8-prove-revocation-on-a-live-session: backlog
   epic-7-retrospective: optional
 
