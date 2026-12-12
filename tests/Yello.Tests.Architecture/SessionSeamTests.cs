@@ -340,6 +340,33 @@ public sealed class SessionSeamTests
     }
 
     /// <summary>
+    /// A mark taken under one Session stops holding once it ends, and does not hold again under the next sign-in: the
+    /// description buffer checks it before it sends anything, whatever order the purges ran in.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    [Trait("Requirement", "FR-34")]
+    public async Task A_mark_taken_under_one_Session_never_holds_under_the_next()
+    {
+        var session = new SessionState();
+
+        session.SignedIn();
+
+        var mark = session.Mark();
+
+        Assert.True(session.Holds(mark));
+
+        await session.SessionEndedAsync();
+
+        Assert.False(session.Holds(mark));
+
+        session.SignedIn();
+
+        Assert.False(session.Holds(mark));
+        Assert.True(session.Holds(session.Mark()));
+    }
+
+    /// <summary>
     /// The query key the client writes and the parameter the surface reads are the same key.
     /// </summary>
     /// <remarks>

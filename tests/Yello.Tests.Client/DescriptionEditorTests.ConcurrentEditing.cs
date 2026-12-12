@@ -31,7 +31,7 @@ public sealed partial class DescriptionEditorTests
     private const int PastedLength = 200_000;
 
     private const string ForbiddenSignalSelector =
-        "dialog, [role='dialog'], [role='alertdialog'], [role='alert'], [aria-busy='true'], [readonly], [disabled], [inert]";
+        "dialog, [role='dialog'], [role='alertdialog'], [role='alert']:not(:empty), [aria-busy='true'], [readonly], [disabled], [inert]";
 
     private static readonly string[] ForbiddenPhrases = ["changed by someone else", "conflict", "merge", "locked", "out of date", "reload"];
 
@@ -211,8 +211,9 @@ public sealed partial class DescriptionEditorTests
     }
 
     /// <summary>
-    /// A <c>task-deleted</c> frame while the person has unsent text: the region states "This Task was deleted. Your text below
-    /// was not saved." and keeps that text as text; the panel stays open, nothing more is sent and no reconnect starts.
+    /// A <c>task-deleted</c> frame while the person has unsent text: the panel closes and the Board states "This Task was
+    /// deleted. Your text below was not saved." with that text kept <c>readonly</c>; nothing more is sent and no reconnect
+    /// starts.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -237,13 +238,10 @@ public sealed partial class DescriptionEditorTests
 
             api.SendTaskDeleted(taskId);
 
-            var region = page.Locator($"{Dialog} {Region}");
+            await page.GetByText(DeletedCopy, new PageGetByTextOptions { Exact = true }).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
 
-            await region.GetByText(DeletedCopy, new LocatorGetByTextOptions { Exact = true }).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
-
-            Assert.Contains("unsent words", await region.InnerTextAsync(), StringComparison.Ordinal);
-            Assert.Equal(0, await region.Locator(Editor).CountAsync());
-            Assert.True(await page.Locator(Dialog).IsVisibleAsync());
+            Assert.Contains("unsent words", await page.Locator(Retained).InputValueAsync(), StringComparison.Ordinal);
+            Assert.Equal(0, await page.Locator(Dialog).CountAsync());
             Assert.Single(api.SyncFramesOfType(ChangesFrame));
             Assert.Single(api.SyncUrls);
         }

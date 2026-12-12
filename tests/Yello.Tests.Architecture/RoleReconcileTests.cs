@@ -222,7 +222,7 @@ public sealed class RoleReconcileTests
     /// wait unbounded.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - DropAsync awaits the narrator with no bound")]
+    [Fact]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "FR-13")]
     public async Task A_drop_whose_narration_never_renders_is_applied_after_the_bound()
@@ -236,6 +236,34 @@ public sealed class RoleReconcileTests
             .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         Assert.Equal("viewer", state.Current?.Role);
+    }
+
+    /// <summary>
+    /// A Role carried by an answer to a request that started before the channel's latest <c>welcome</c> is dropped unseen:
+    /// the channel's lower Role stands and nothing says the tab rose. An answer to a request started after it applies.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    [Trait("Requirement", "FR-13")]
+    [Trait("Requirement", "UX-DR38")]
+    public async Task A_Role_from_a_request_older_than_the_channels_welcome_never_overrides_it()
+    {
+        using var state = InSpace(Northwind, "member");
+        var rose = 0;
+
+        state.RoleRose += (_, _) => rose++;
+
+        var older = state.Stamp();
+
+        await state.ReconcileFromChannelAsync(Northwind, "viewer", CancellationToken.None);
+        await state.ReconcileAsync(Northwind, "member", older, CancellationToken.None);
+
+        Assert.Equal("viewer", state.Current?.Role);
+        Assert.Equal(0, rose);
+
+        await state.ReconcileAsync(Northwind, "member", state.Stamp(), CancellationToken.None);
+
+        Assert.Equal("member", state.Current?.Role);
     }
 
     private static ActiveSpaceState InSpace(Guid spaceId, string role)

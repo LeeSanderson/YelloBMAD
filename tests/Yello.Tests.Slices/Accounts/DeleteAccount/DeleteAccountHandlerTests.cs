@@ -37,6 +37,7 @@ public sealed class DeleteAccountHandlerTests
         Assert.Equal([owned], result.Owned);
         Assert.Equal(["check"], steps.Calls);
         Assert.Equal(0, steps.Ended);
+        Assert.Empty(steps.Sync);
     }
 
     /// <summary>
@@ -57,6 +58,7 @@ public sealed class DeleteAccountHandlerTests
         Assert.Equal(AccountDeletionOutcome.Deleted, result.Outcome);
         Assert.Equal(["check", $"leave {first:D}", $"leave {second:D}", "erase"], steps.Calls);
         Assert.Equal(1, steps.Ended);
+        Assert.Equal(["suspend after 1", "end", "resume"], steps.Sync);
     }
 
     /// <summary>
@@ -79,6 +81,7 @@ public sealed class DeleteAccountHandlerTests
         Assert.Equal(AccountDeletionOutcome.OwnsSpaces, result.Outcome);
         Assert.Equal([nowOwned], result.Owned);
         Assert.Equal(["check", $"leave {first:D}", $"leave {second:D}", "check"], steps.Calls);
+        Assert.Equal(["suspend after 1", "resume"], steps.Sync);
     }
 
     /// <summary>
@@ -122,6 +125,7 @@ public sealed class DeleteAccountHandlerTests
         Assert.Equal(AccountDeletionOutcome.Interrupted, result.Outcome);
         Assert.Equal(2, steps.Calls.Count(call => call == "erase"));
         Assert.Equal(2, steps.Calls.Count(call => call.StartsWith("leave", StringComparison.Ordinal)));
+        Assert.Equal(["suspend after 1", "resume"], steps.Sync);
     }
 
     /// <summary>
@@ -158,6 +162,15 @@ public sealed class DeleteAccountHandlerTests
         {
             Assert.Equal(AccountId, accountId);
             Ended++;
+            Sync.Add("end");
+        }
+
+        public IDisposable SuspendAccount(Guid accountId)
+        {
+            Assert.Equal(AccountId, accountId);
+            Sync.Add($"suspend after {Calls.Count}");
+
+            return new Hold(Sync);
         }
 
         private int _checks;
@@ -172,6 +185,11 @@ public sealed class DeleteAccountHandlerTests
         public List<string> Calls { get; } = [];
 
         public int Ended { get; private set; }
+
+        /// <summary>
+        /// What the deletion asked of the sync connections, with how many steps had run when it suspended them.
+        /// </summary>
+        public List<string> Sync { get; } = [];
 
         public Task<AccountHoldings> CheckAsync(Guid accountId, CancellationToken cancellationToken)
         {
@@ -195,6 +213,11 @@ public sealed class DeleteAccountHandlerTests
             Calls.Add("erase");
 
             return Task.FromResult(Erasures[_erasures++]);
+        }
+
+        private sealed class Hold(List<string> sync) : IDisposable
+        {
+            public void Dispose() => sync.Add("resume");
         }
     }
 }

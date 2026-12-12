@@ -34,6 +34,13 @@ namespace Yello.Infrastructure.Persistence;
 /// counts, and holds it until the request's transaction ends. An Account already present refreshes its
 /// own row without the lock, so ordinary requests in a Space never queue on it.
 /// </para>
+/// <para>
+/// <b>An Account with no row inserts one only while its Membership stands, and holds that Membership row until it
+/// commits</b>, so a removal, which deletes the Membership before the presence, either finds the inserted row or is waited
+/// for and leaves nothing to insert. Not the Memberships application lock: taken at the boundary, before the endpoint's own
+/// locks, it would invert their order. Every write of an existing row is one guarded statement, so a row a removal or a
+/// Space deletion took meanwhile is updated nowhere rather than failing the save.
+/// </para>
 /// </remarks>
 /// <param name="dbContext">The request's unit of work.</param>
 /// <param name="time">The clock.</param>
@@ -72,6 +79,7 @@ internal sealed class SpacePresenceRegister(YelloDbContext dbContext, TimeProvid
         var now = time.GetUtcNow();
 
         var own = await dbContext.SpacePresences
+            .AsNoTracking()
             .SingleOrDefaultAsync(presence => presence.AccountId == accountId, cancellationToken)
             .ConfigureAwait(false);
 
@@ -116,9 +124,7 @@ internal sealed class SpacePresenceRegister(YelloDbContext dbContext, TimeProvid
             return true;
         }
 
-        own.ExpiresAt = now + Window;
-
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await ExtendAsync(accountId, now + Window, cancellationToken).ConfigureAwait(false);
 
         return true;
     }
@@ -129,6 +135,7 @@ internal sealed class SpacePresenceRegister(YelloDbContext dbContext, TimeProvid
         var now = time.GetUtcNow();
 
         var own = await dbContext.SpacePresences
+            .AsNoTracking()
             .SingleOrDefaultAsync(presence => presence.AccountId == accountId, cancellationToken)
             .ConfigureAwait(false);
 
@@ -138,10 +145,17 @@ internal sealed class SpacePresenceRegister(YelloDbContext dbContext, TimeProvid
             return;
         }
 
-        own.ExpiresAt = now + Window;
-
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await ExtendAsync(accountId, now + Window, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Moves the Account's row's expiry on, in one statement: a row a removal or a Space deletion took meanwhile is
+    /// updated nowhere, never written back and never a failed save.
+    /// </summary>
+    private Task<int> ExtendAsync(Guid accountId, DateTimeOffset expiresAt, CancellationToken cancellationToken) =>
+        dbContext.SpacePresences
+            .Where(presence => presence.AccountId == accountId)
+            .ExecuteUpdateAsync(set => set.SetProperty(presence => presence.ExpiresAt, expiresAt), cancellationToken);
 
     /// <summary>
     /// True when a failed save was a primary-key violation. <c>(SpaceId, AccountId)</c> is the
@@ -169,6 +183,23 @@ internal sealed class SpacePresenceRegister(YelloDbContext dbContext, TimeProvid
     /// </remarks>
     private async Task<bool> EnterAsync(SpacePresence presence, CancellationToken cancellationToken)
     {
+        // Held to the end of the request: a removal deletes the Membership row before it deletes the presence, so it waits
+        // for this request's insert and then takes it; one already under way is waited for here, and then nothing is put
+        // back. Repeatable read locks the one row and no range, so a missing row never locks another Space's keys.
+        var memberships = await dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT COUNT(*) AS [Value] FROM dbo.[Membership] WITH (REPEATABLEREAD)
+                WHERE SpaceId = {presence.SpaceId} AND AccountId = {presence.AccountId}
+                """)
+            .SingleAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        // Gone since the boundary resolved it: answered as the next request would be, through the lost-Space path.
+        if (memberships == 0)
+        {
+            throw new MembershipLostException();
+        }
+
         dbContext.SpacePresences.Add(presence);
 
         try

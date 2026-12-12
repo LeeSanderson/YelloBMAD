@@ -44,6 +44,8 @@ public sealed class RoleDropTests(ClientSurfaceFixture surface)
     private const string Card = ".task-card";
     private const string Dialog = "[role='dialog']";
     private const string Narration = ".role-narration";
+
+    private const string PanelNarration = ".task-detail__narration";
     private const string BarPolite = "nav.context-bar [role='status'], nav.context-bar [aria-live='polite']";
 
     private const string NowAViewer = "You're now a Viewer. Read only in this Space.";
@@ -153,8 +155,8 @@ public sealed class RoleDropTests(ClientSurfaceFixture surface)
 
     /// <summary>
     /// Focus inside a control the drop removes - the Task panel's Title field - moves to the narration before the removal,
-    /// never to <c>body</c>. The request that carries the drop is the title edit itself, sent with Enter, so focus is in the
-    /// field when the answer lands.
+    /// never to <c>body</c>: the panel's own narration, since the panel is modal. The request that carries the drop is the
+    /// title edit itself, sent with Enter, so focus is in the field when the answer lands.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -177,11 +179,15 @@ public sealed class RoleDropTests(ClientSurfaceFixture surface)
             api.Roles[Northwind] = "viewer";
 
             await title.PressAsync("Enter");
-            await page.Locator(Narration, new PageLocatorOptions { HasText = NowAViewer }).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
+
+            // The panel is modal, so the drop is narrated inside it, by its own narration.
+            var narration = page.Locator(Dialog).Locator(PanelNarration, new LocatorLocatorOptions { HasText = NowAViewer });
+
+            await narration.WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
             await title.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached, Timeout = Timeout });
 
-            Assert.True(await page.Locator(Narration).EvaluateAsync<bool>("e => e === document.activeElement"), "Focus is not on the narration.");
-            Assert.Equal("-1", await page.Locator(Narration).GetAttributeAsync("tabindex"));
+            Assert.True(await narration.EvaluateAsync<bool>("e => e === document.activeElement"), "Focus is not on the narration.");
+            Assert.Equal("-1", await narration.GetAttributeAsync("tabindex"));
         }
     }
 
@@ -465,8 +471,10 @@ public sealed class RoleDropTests(ClientSurfaceFixture surface)
     }
 
     /// <summary>
-    /// Nothing is polled: with the page's timers fast-forwarded a minute while the tab sits idle on the Board, the client
-    /// sends no request. Anchor: loading the Board sent requests. Plant: a client <c>PeriodicTimer</c> re-reading the Role.
+    /// Nothing is polled: with the page's timers fast-forwarded a minute while the tab sits idle on the Board, its channel
+    /// open, the client sends no request. Anchor: loading the Board sent requests. Plant: a client <c>PeriodicTimer</c>
+    /// re-reading the Role. The channel is open as it is in the app: a tab whose channel cannot connect reads the Space once
+    /// per failed attempt, to tell a refusal from an outage, and that is not idle.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -481,7 +489,7 @@ public sealed class RoleDropTests(ClientSurfaceFixture surface)
         await using (context)
         {
             await page.Clock.InstallAsync();
-            await OpenBoardAsync(api, page);
+            await OpenBoardAsync(api, page, withSync: true);
             await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
             var loaded = api.RequestCount;
@@ -579,9 +587,9 @@ public sealed class RoleDropTests(ClientSurfaceFixture surface)
         await page.Locator(RoleChip).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
     }
 
-    private async Task OpenBoardAsync(FakeYelloApi api, IPage page)
+    private async Task OpenBoardAsync(FakeYelloApi api, IPage page, bool withSync = false)
     {
-        await api.InstallAsync(page);
+        await (withSync ? api.InstallWithSyncAsync(page) : api.InstallAsync(page));
         await page.GotoAsync(Address($"spaces/{Northwind:D}/projects/{Atlas:D}"));
         await page.Locator(RoleChip).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
         await page.Locator(Card).First.WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });

@@ -37,7 +37,7 @@ public sealed class AccessEndedClientGateTests
     /// <summary>
     /// Some component renders the description field as a <c>textarea</c> with <c>readonly</c>.
     /// </summary>
-    [Fact(Skip = "red: AC4 - no readonly description field exists; the revoked editor is removed instead")]
+    [Fact]
     public void A_component_renders_the_description_field_readonly()
     {
         var tags = EditorTags(ClientMarkup());

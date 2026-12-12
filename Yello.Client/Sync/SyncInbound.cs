@@ -88,7 +88,18 @@ internal static class SyncInbound
             return Task.CompletedTask;
         }
 
-        if (!frame.TryGetProperty("taskId", out var named) || !named.TryGetGuid(out var taskId) || !editors.TryGetValue(taskId, out var link))
+        if (!frame.TryGetProperty("taskId", out var named) || !named.TryGetGuid(out var taskId))
+        {
+            return Task.CompletedTask;
+        }
+
+        // Not the editor's alone: anyone with the Task open is told, a Viewer that never joined it included.
+        if (type == SyncFrameTypes.TaskDeleted)
+        {
+            return TaskDeletedAsync(taskId, frame, editors, changes);
+        }
+
+        if (!editors.TryGetValue(taskId, out var link))
         {
             return Task.CompletedTask;
         }
@@ -96,11 +107,6 @@ internal static class SyncInbound
         if (type == SyncFrameTypes.Arrived)
         {
             return ArrivedAsync(frame, link);
-        }
-
-        if (type == SyncFrameTypes.TaskDeleted)
-        {
-            return DeletedAsync(frame, link);
         }
 
         return AnswerAsync(type, frame, link);
@@ -141,6 +147,17 @@ internal static class SyncInbound
         }
 
         return false;
+    }
+
+    // The editor first, so its last keystrokes are in the session before the Board takes the person's text from it.
+    private static async Task TaskDeletedAsync(Guid taskId, JsonElement frame, IReadOnlyDictionary<Guid, SyncEditorLink> editors, TaskChanges changes)
+    {
+        if (editors.TryGetValue(taskId, out var link))
+        {
+            await DeletedAsync(frame, link).ConfigureAwait(false);
+        }
+
+        changes.TakeDeleted(taskId);
     }
 
     private static Task ArrivedAsync(JsonElement frame, SyncEditorLink link) =>

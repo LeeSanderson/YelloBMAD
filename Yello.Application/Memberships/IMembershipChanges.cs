@@ -32,8 +32,8 @@ public sealed record MembershipChanged(Guid AccountId, Guid SpaceId);
 /// Receives each <see cref="MembershipChanged"/> after its transaction commits, in-process. Story 4.4, AC6, Q7 (a).
 /// </summary>
 /// <remarks>
-/// Production registers none yet: story 7.3 (lease invalidation) and 7.7 (the live-session clause) subscribe. A subscriber
-/// runs on the request's thread after the commit, so it must not fail the request.
+/// Production registers one: the sync lease invalidation, which ends the changed Account's channels in the Space. A
+/// subscriber runs on the request's thread after the commit, so it must not fail the request.
 /// </remarks>
 public interface IMembershipChangeSubscriber
 {

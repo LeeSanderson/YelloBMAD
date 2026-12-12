@@ -82,6 +82,12 @@ internal static class SyncSockets
     internal static object PresenceOf(Guid taskId, bool present) => present ? new PresentFrame(taskId) : new AbsentFrame(taskId);
 
     /// <summary>
+    /// The application heartbeat's frame.
+    /// </summary>
+    /// <returns>A <c>ping</c>.</returns>
+    internal static object Ping() => new PingFrame();
+
+    /// <summary>
     /// The frame that brings the server from the Task it was told the tab has open to the one it has open now, or
     /// <c>null</c> when they are the same.
     /// </summary>
@@ -213,15 +219,20 @@ internal static class SyncSockets
     }
 
     /// <summary>
-    /// Whether the server's close ends the channel for good: access or the Session ended, so reconnecting cannot help.
+    /// What the server's close ended for good: access or the Session, so reconnecting cannot help; or nothing.
     /// </summary>
     /// <param name="socket">The closed socket.</param>
-    /// <returns>Whether it does.</returns>
-    internal static bool EndsForGood(WebSocket socket)
+    /// <returns>What ended.</returns>
+    internal static SyncEnding EndingOf(WebSocket socket)
     {
         var code = socket.CloseStatus is { } status ? Convert.ToInt32(status, CultureInfo.InvariantCulture) : 0;
 
-        return code == SyncCloseReasons.AccessEndedCode || code == SyncCloseReasons.SessionEndedCode;
+        if (code == SyncCloseReasons.AccessEndedCode)
+        {
+            return SyncEnding.AccessEnded;
+        }
+
+        return code == SyncCloseReasons.SessionEndedCode ? SyncEnding.SessionEnded : SyncEnding.None;
     }
 
     /// <summary>

@@ -104,10 +104,16 @@ internal static class ApplicationLocks
     /// The lock one Space's Membership Role changes take before their guarded statement. Story 4.4, AC11, Q17 (a).
     /// </summary>
     /// <remarks>
-    /// Named for the request's Space only, so no Space ever waits on a name another Space takes. Independent of
-    /// <see cref="InvitationsOf"/>: an acceptance inserts a Membership a Role change cannot yet name, so the two never need
-    /// to meet, and a Role change never queues behind an issue or an accept. The removal and the leave take this lock too,
-    /// so no Role change interleaves with either; an ownership swap must take it as well.
+    /// <para>
+    /// Named for the request's Space only, so no Space ever waits on a name another Space takes. The removal, the leave,
+    /// the ownership swap, the Invitation accept and the Space deletion take it too, so a Space deletion reads every Member
+    /// a concurrent accept could add.
+    /// </para>
+    /// <para>
+    /// <b>The order, for every taker that holds another:</b> <see cref="InvitationsOf"/> or <see cref="ProjectsPerSpace"/>
+    /// first, then this one. The accept takes the Invitations lock and then this; the Space deletion takes the Projects-per-Space
+    /// lock and then this. Nothing takes either of those after this one, so none of them can wait on another in a cycle.
+    /// </para>
     /// </remarks>
     /// <param name="spaceId">The request's Space.</param>
     /// <returns>The resource name.</returns>

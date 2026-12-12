@@ -156,6 +156,8 @@ internal sealed class SyncSessionResult(SyncLease lease) : IResult
         registry.Add(connection);
         SyncLog.ConnectionOpened(logger, lease.SpaceId);
 
+        using var sessionExpiry = SyncSessionExpiry.Arm(lease, clock, () => connection.End(SyncEnds.SessionEnded));
+
         try
         {
             // A sign-out or Membership change that committed after the pipeline resolved the upgrade, but before the

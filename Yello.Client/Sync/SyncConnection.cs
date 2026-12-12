@@ -40,6 +40,7 @@ internal sealed class SyncConnection : IDisposable
 
     private readonly TaskChanges _changes;
 
+
     private readonly SyncReconnect _reconnect = new();
 
     private readonly Dictionary<Guid, SyncEditorLink> _editors = [];
@@ -68,7 +69,8 @@ internal sealed class SyncConnection : IDisposable
     /// <param name="presence">Who else has each Task open, which the channel's <c>presence</c> frames say.</param>
     /// <param name="status">Where the channel stands, for the surfaces that say so.</param>
     /// <param name="changes">Other people's Task changes, which the channel's <c>tasks-changed</c> frames name.</param>
-    internal SyncConnection(Uri hostAddress, ActiveSpaceState activeSpace, TaskPresence presence, SyncStatus status, TaskChanges changes)
+    /// <param name="endings">How the channel learns that access or the Session ended, and who it tells.</param>
+    internal SyncConnection(Uri hostAddress, ActiveSpaceState activeSpace, TaskPresence presence, SyncStatus status, TaskChanges changes, SyncEndings endings)
     {
         ArgumentNullException.ThrowIfNull(activeSpace);
         ArgumentNullException.ThrowIfNull(presence);
@@ -80,14 +82,26 @@ internal sealed class SyncConnection : IDisposable
         _presence = presence;
         Status = status;
         _changes = changes;
+        Endings = endings;
         _purgeRegistration = activeSpace.RegisterPurge(Purge);
         activeSpace.Changed += SpaceChanged;
     }
 
     /// <summary>
+    /// Gets how the channel learns that access or the Session ended, and who it tells.
+    /// </summary>
+    internal SyncEndings Endings { get; }
+
+    /// <summary>
     /// Gets where the channel stands.
     /// </summary>
     internal SyncStatus Status { get; }
+
+    /// <summary>
+    /// Stops handing frames to anyone, at once: a frame already read, or a continuation still to run, finds a later
+    /// generation and is dropped. The Space's purge closes the socket after.
+    /// </summary>
+    internal void Stop() => _generation++;
 
     /// <inheritdoc />
     public void Dispose()
@@ -353,6 +367,7 @@ internal sealed class SyncConnection : IDisposable
                 () => !lifetime.IsCancellationRequested && generation == _generation,
                 Status,
                 () => _opened.TrySetResult(false),
+                Endings,
                 lifetime);
         }
     }
@@ -384,28 +399,27 @@ internal sealed class SyncConnection : IDisposable
 
         if (opened is not { } socket)
         {
-            return new SyncOutcome(Final: false, Welcomed: false, AtOnce: false);
+            return await Endings.RefusedAsync(spaceId, socket: null, () => generation == _generation, connection.Token).ConfigureAwait(false);
         }
 
-        if (!welcomed || !await OpenAsync(socket, generation).ConfigureAwait(false))
+        // The welcome says the Role held now, and it is applied before the editors rejoin: one lowered while the tab was away,
+        // or the reason for a role-changed close, is narrated and reaches the page first, so an editor the lower Role may not
+        // hold lets go of its lease rather than rejoining to be refused.
+        if (welcomed && role is not null)
         {
-            var refused = new SyncOutcome(Final: SyncSockets.EndsForGood(socket) || generation != _generation, Welcomed: false, AtOnce: false);
+            await _activeSpace.ReconcileFromChannelAsync(spaceId, role, connection.Token).ConfigureAwait(false);
+        }
 
+        if (!welcomed || generation != _generation || !await OpenAsync(socket, generation).ConfigureAwait(false))
+        {
             _ = SyncSockets.CloseQuietlyAsync(socket);
 
-            return refused;
+            return await Endings.RefusedAsync(spaceId, socket, () => generation == _generation, connection.Token).ConfigureAwait(false);
         }
 
         _connection = connection;
 
-        // The welcome says the Role held now. One lowered while the tab was away, or the reason for a role-changed close,
-        // reaches the page here rather than on whatever request happens to come next.
-        if (role is not null)
-        {
-            _ = _activeSpace.ReconcileAsync(spaceId, role, connection.Token);
-        }
-
-        _ = SyncSockets.HeartbeatAsync(socket, () => SendAsync(new PingFrame()), NextHeardAsync, _presence, Status.Timings, Lost, connection.Token);
+        _ = SyncSockets.HeartbeatAsync(socket, () => SendAsync(SyncSockets.Ping()), NextHeardAsync, _presence, Status.Timings, Lost, connection.Token);
 
         await SyncInbound.ReadAsync(socket, () => generation == _generation, Heard, frame => SyncInbound.DispatchAsync(frame, _editors, _presence, _changes), connection.Token).ConfigureAwait(false);
 
@@ -428,7 +442,7 @@ internal sealed class SyncConnection : IDisposable
 
         // Only a welcomed socket's close may skip the backoff: a server that refuses every new socket at once must not be
         // asked again in a tight loop.
-        var outcome = new SyncOutcome(Final: SyncSockets.EndsForGood(socket), Welcomed: true, AtOnce: SyncSockets.ReconnectsAtOnce(socket));
+        var outcome = SyncEndings.Closed(socket);
 
         // A socket the tab gave up on (silence, a late answer, offline) is still open: it is closed, not only disposed, so the
         // server is told and does not hold it until its own deadline.
@@ -470,7 +484,7 @@ internal sealed class SyncConnection : IDisposable
         CatchUpPresence(said);
 
         // The server sends its Presence snapshot straight after the welcome, so the answer to a ping sent now comes after it.
-        await SyncSockets.SendAsync(socket, _sending, new PingFrame()).ConfigureAwait(false);
+        await SyncSockets.SendAsync(socket, _sending, SyncSockets.Ping()).ConfigureAwait(false);
 
         return true;
     }
@@ -510,7 +524,7 @@ internal sealed class SyncConnection : IDisposable
 
     private async Task CheckAsync()
     {
-        if (Status.State == SyncState.Connected && !await SendAsync(new PingFrame()).ConfigureAwait(false))
+        if (Status.State == SyncState.Connected && !await SendAsync(SyncSockets.Ping()).ConfigureAwait(false))
         {
             Lost();
         }

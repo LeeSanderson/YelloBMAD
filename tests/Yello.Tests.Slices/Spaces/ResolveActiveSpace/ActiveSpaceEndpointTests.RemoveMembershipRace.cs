@@ -214,7 +214,7 @@ public sealed partial class ActiveSpaceEndpointTests
         });
 
         var compared = $"leave: {Described(raced[0])}; removal: {Described(raced[1])}";
-        var publishes = log.Split('\n').Where(line => line.Contains(MembershipWire.PublishedEvent, StringComparison.Ordinal)).ToList();
+        var publishes = PublishesIn(log, spaceId);
 
         Assert.True(raced.Count(answer => answer.StatusCode == HttpStatusCode.NoContent) == 1, "Exactly one commits. " + compared);
         Assert.Equal(ProblemTypes.NotAvailable, ProblemType(Assert.Single(raced, answer => answer.StatusCode == HttpStatusCode.NotFound)));

@@ -76,7 +76,7 @@ internal static class TextDiff
     /// <summary>
     /// The lengths of the common prefix and the common suffix, neither overlapping the other nor splitting a surrogate pair.
     /// </summary>
-    private static (int Prefix, int Suffix) Span(string before, string after)
+    internal static (int Prefix, int Suffix) Span(string before, string after)
     {
         var prefix = CommonPrefix(before, after);
 

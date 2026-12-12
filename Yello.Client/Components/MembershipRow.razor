@@ -18,7 +18,8 @@
 
     THE PICKER OPENS IN PLACE (Q12 (a); UX-DR11): the control is replaced by a fieldset whose legend names the row and its
     current Role, a radio per offerable Role with NO OPTION CHECKED - the choice is consequential, so there is no default -
-    then "Change" and "Cancel". Never a dialog. Esc or Cancel restores the control with focus on it.
+    then "Change" and "Cancel". Never a dialog. Esc or Cancel restores the control with focus on it. A Role re-read lower
+    that leaves it nothing to offer closes it, focus on the control or, with none left, on the row: never an empty fieldset.
 
     IN FLIGHT, the status line replaces the control and takes focus, so focus never falls to body (ledger :762, Q14 (a)).
     Not optimistic: the chip keeps the current Role until the server answers.
@@ -35,7 +36,7 @@
     opens on the confirm's text. No typed confirmation - that rung is the Space's. Esc or Cancel restores Remove, focused.
 *@
 
-<li class="membership-row">
+<li class="membership-row" tabindex="-1" @ref="_row">
     <span class="membership-row__avatar" aria-hidden="true">@MembershipLabels.Initials(Membership.DisplayName)</span>
     <span class="membership-row__name" id="@NameId">@Label</span>
 
@@ -52,7 +53,7 @@
         <span class="membership-row__present type-meta">@Localizer["MembershipInSpaceNow"]</span>
     }
 
-    @if (Picking)
+    @if (Picking && Offered.Count > 0)
     {
         <fieldset class="membership-row__picker" @onkeydown="PickerKeyDownAsync">
             <legend class="form-field__label">@Legend</legend>
@@ -124,6 +125,7 @@
     // A radio group name unique to this row's picker.
     private readonly string _groupName = Guid.NewGuid().ToString("N");
 
+    private ElementReference _row;
     private ElementReference _control;
     private ElementReference _progress;
     private ElementReference _remove;
@@ -143,6 +145,7 @@
     private bool _focusOption;
     private bool _focusProgress;
     private bool _focusControl;
+    private bool _orRow;
     private int _focusRequestsSeen;
 
     /// <summary>The Membership, as the list answered it.</summary>
@@ -285,6 +288,15 @@
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // A Role re-read lower left the open picker with nothing to offer: it is closed, never shown as an empty fieldset.
+        if (Picking && Offered.Count == 0 && !_orRow)
+        {
+            _focusControl = true;
+            _orRow = true;
+            await OnCancel.InvokeAsync();
+            return;
+        }
+
         await FocusChangeAsync();
         await FocusRemovalAsync();
 
@@ -337,10 +349,15 @@
     }
 
     /// <summary>
-    /// The row's first control: Change Role where it offers one, else Remove; nothing when it offers neither.
+    /// The row's first control: Change Role where it offers one, else Remove; when it offers neither, the row itself after its
+    /// emptied picker closed, and otherwise nothing.
     /// </summary>
     private async Task FocusFirstControlAsync()
     {
+        var orRow = _orRow;
+
+        _orRow = false;
+
         if (ShowsControl)
         {
             await _control.FocusAsync();
@@ -350,6 +367,14 @@
         if (ShowsRemove)
         {
             await _remove.FocusAsync();
+            return;
+        }
+
+        // The picker it closed held focus: with nothing left to offer, the row itself takes it, so it does not fall to the
+        // page.
+        if (orRow)
+        {
+            await _row.FocusAsync();
         }
     }
 

@@ -52,8 +52,8 @@ internal static class SpaceContentStores
         services.AddScoped<IInvitationScope, InvitationScope>();
 
         // Story 4.4: the Space's Memberships - the list and the Role change - on the request's unit of work, and the
-        // MembershipChanged publisher both units of work tell after they commit (AC6, Q7 (a)). No subscriber is registered
-        // until stories 7.3 and 7.7.
+        // MembershipChanged publisher both units of work tell after they commit (AC6, Q7 (a)). Its subscriber, the sync
+        // lease invalidation, is the Host's.
         services.AddScoped<IMembershipStore, MembershipStore>();
         services.AddScoped<MembershipChangePublisher>();
         services.AddScoped<IMembershipChanges>(provider => provider.GetRequiredService<MembershipChangePublisher>());

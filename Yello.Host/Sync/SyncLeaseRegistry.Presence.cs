@@ -157,6 +157,10 @@ internal sealed partial class SyncLeaseRegistry
     /// <param name="connection">The connection.</param>
     internal void Depart(SyncConnection connection) => Guarded(() => DepartGuarded(connection));
 
+    // Every connection with the Task open, a silenced one included: silence drops it from the count, not from the panel.
+    private IEnumerable<SyncConnection> PresentOnGuarded(Guid spaceId, Guid taskId) =>
+        _holds.Where(pair => pair.Value.TaskId == taskId && pair.Key.Lease.SpaceId == spaceId).Select(pair => pair.Key);
+
     private void DepartGuarded(SyncConnection connection)
     {
         var spaceId = connection.Lease.SpaceId;

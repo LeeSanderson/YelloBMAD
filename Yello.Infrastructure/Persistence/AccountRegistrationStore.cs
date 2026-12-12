@@ -1,6 +1,7 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Yello.Domain.Accounts;
+using Yello.Infrastructure.Memberships;
 
 namespace Yello.Infrastructure.Persistence;
 
@@ -55,7 +56,12 @@ namespace Yello.Infrastructure.Persistence;
 /// </para>
 /// </remarks>
 /// <param name="dbContext">The unit of work this registration is written through.</param>
-internal sealed class AccountRegistrationStore(YelloDbContext dbContext) : IAccountRegistrationStore
+/// <param name="membershipChanges">
+/// Publishes the new Owner Membership once the registration has committed, never on a rollback. Optional, so a store built
+/// outside a request still constructs.
+/// </param>
+internal sealed class AccountRegistrationStore(YelloDbContext dbContext, MembershipChangePublisher? membershipChanges = null)
+    : IAccountRegistrationStore
 {
     /// <summary>
     /// SQL Server's "duplicate key row in object with unique index".
@@ -112,6 +118,11 @@ internal sealed class AccountRegistrationStore(YelloDbContext dbContext) : IAcco
         {
             await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+            // No lease can exist on the Space just created, so nothing acts on it; published because every write of a
+            // Membership is.
+            membershipChanges?.Record(registration.OwnerMembership.AccountId, registration.Space.Id);
+            membershipChanges?.Committed();
 
             return RegistrationOutcome.Registered;
         }

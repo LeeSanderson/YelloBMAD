@@ -37,6 +37,11 @@ public static class ReferenceConflict
     {
         for (var current = exception; current is not null; current = current.InnerException)
         {
+            if (current is MembershipLostException)
+            {
+                return true;
+            }
+
             if (current is SqlException sql
                 && (IsLostSpaceNumber(sql.Number) || sql.Errors.Cast<SqlError>().Any(error => IsLostSpaceNumber(error.Number))))
             {

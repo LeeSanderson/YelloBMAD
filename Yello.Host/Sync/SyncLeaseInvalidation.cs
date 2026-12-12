@@ -68,4 +68,7 @@ internal sealed class SyncSessions(SyncLeaseRegistry registry) : ISyncSessions
 {
     /// <inheritdoc />
     public void EndAccount(Guid accountId) => registry.EndAccount(accountId);
+
+    /// <inheritdoc />
+    public IDisposable SuspendAccount(Guid accountId) => registry.SuspendAccount(accountId);
 }

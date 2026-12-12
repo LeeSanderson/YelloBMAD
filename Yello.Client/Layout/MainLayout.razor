@@ -30,6 +30,9 @@
     passes the bar in one step.
 
     THE ROLE NARRATION sits directly under the bar, so a Role drop is said in one place whichever surface it lands on.
+
+    ACCESS ENDED leads <main>, ahead of the page the purge has emptied, so its banner and the kept text are the first
+    things read there.
 *@
 
 @if (ShowsContextBar)
@@ -40,6 +43,7 @@
 }
 
 <main tabindex="-1" @ref="_main">
+    <AccessEndedSurface />
     @Body
 </main>
 

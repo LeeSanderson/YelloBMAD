@@ -278,7 +278,7 @@ public sealed partial class ActiveSpaceEndpointTests
             left = await LeaveOverWireAsync(member, spaceId);
         });
 
-        var publishes = log.Split('\n').Where(line => line.Contains(MembershipWire.PublishedEvent, StringComparison.Ordinal)).ToList();
+        var publishes = PublishesIn(log, spaceId);
 
         Assert.True(refused?.StatusCode == HttpStatusCode.Conflict, $"The Owner's leave: {Described(refused)}");
         Assert.True(left?.StatusCode == HttpStatusCode.NoContent, $"The Member's leave: {Described(left)}");

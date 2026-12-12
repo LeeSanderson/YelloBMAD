@@ -1362,6 +1362,68 @@
     overflow-wrap: anywhere;
 }
 
+/*
+    THE REVOKED FIELD: the person's own text kept after access ended or the Task was deleted. It is readonly, never inert or
+    disabled, so it stays focusable, selectable and copyable by keyboard. Muted on the page ground, edged in the revoked
+    colour rather than danger, which is spent on destruction; no transition, so the revocation lands at once.
+*/
+.description-editor.description-editor-readonly {
+    background-color: var(--surface-page);
+    color: var(--text-muted);
+    border-color: var(--revoked-edge);
+}
+
+/* The sentences that say why the text below is kept: plain text, the copy carries the signal. */
+.task-detail__description-not-saved {
+    margin-block: 0;
+}
+
+/*
+    ACCESS ENDED: the banner the purged page leaves, then the kept text. In the DOM, empty, from the first render, so its
+    sentence is a change to a live region rather than a region inserted full.
+*/
+.access-notice {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+}
+
+.access-notice--idle {
+    padding: 0;
+}
+
+.access-notice__banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.access-notice__banner p {
+    margin-block: 0;
+}
+
+/* A Task deleted while it was open: stated on the Board where the panel was, until Dismiss. */
+.task-gone {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    background-color: var(--surface-card);
+    border: var(--border-hairline-width) solid var(--border-hairline);
+    border-radius: var(--radius-md);
+}
+
+.task-gone p {
+    margin-block: 0;
+}
+
+.task-gone__dismiss {
+    justify-self: start;
+    align-self: start;
+}
+
 .task-detail__description-empty {
     margin-block: 0;
     color: var(--text-muted);
@@ -1620,6 +1682,17 @@
 .role-narration:empty {
     padding-block: 0;
     padding-inline: 0;
+}
+
+/* The same narration inside an open Task panel, which is modal: empty, it takes no room in the panel's flow. */
+.task-detail__narration {
+    margin: 0;
+}
+
+.task-detail__narration:empty {
+    position: absolute;
+    overflow: hidden;
+    clip-path: inset(50%);
 }
 
 .label-section {

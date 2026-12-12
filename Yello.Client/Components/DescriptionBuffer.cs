@@ -34,6 +34,8 @@ internal sealed class DescriptionBuffer : IDisposable
 
     private readonly IDisposable _sessionPurge;
 
+    private readonly SessionState _session;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="DescriptionBuffer"/> class.
     /// </summary>
@@ -50,6 +52,7 @@ internal sealed class DescriptionBuffer : IDisposable
         _http = http;
         _merge = merge;
         _sync = sync;
+        _session = session;
         _spacePurge = activeSpace.RegisterPurge(Purge);
         _sessionPurge = session.RegisterPurge(() =>
         {
@@ -66,17 +69,25 @@ internal sealed class DescriptionBuffer : IDisposable
     /// <returns>The session.</returns>
     internal DescriptionSession SessionFor(Guid spaceId, Guid taskId)
     {
-        if (_sessions.TryGetValue(taskId, out var held) && held.SpaceId == spaceId && !held.Discarded && !held.Deleted)
+        if (_sessions.TryGetValue(taskId, out var held) && held.SpaceId == spaceId && StillOpen(held))
         {
             return held;
         }
 
-        var session = new DescriptionSession(_http, _merge, _sync, spaceId, taskId, Release);
+        var mark = _session.Mark();
+        var session = new DescriptionSession(_http, _merge, _sync, spaceId, taskId, Release, () => _session.Holds(mark));
 
         _sessions[taskId] = session;
 
         return session;
     }
+
+    /// <summary>
+    /// The person's own text on a Task that the server never admitted, taken from its field first, or <c>null</c>.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    /// <returns>The text, or <c>null</c>.</returns>
+    internal string? Unsaved(Guid taskId) => _sessions.TryGetValue(taskId, out var held) && !held.Discarded ? held.Unsaved() : null;
 
     /// <summary>
     /// The panel let the session go: dropped, with its lease, when nothing in it is left to send or to show.
@@ -86,7 +97,7 @@ internal sealed class DescriptionBuffer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(session);
 
-        if (!session.Settled && !session.Deleted && !session.Discarded)
+        if (!session.Settled && !session.Deleted && !session.Discarded && !session.Demoted)
         {
             return;
         }
@@ -122,6 +133,8 @@ internal sealed class DescriptionBuffer : IDisposable
         _spacePurge.Dispose();
         _sessionPurge.Dispose();
     }
+
+    private static bool StillOpen(DescriptionSession session) => !session.Discarded && !session.Deleted && !session.Demoted;
 
     private void Purge()
     {

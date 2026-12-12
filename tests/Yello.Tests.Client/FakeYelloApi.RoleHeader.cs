@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
 using Yello.Contracts;
 using Yello.Contracts.Spaces;
 
@@ -24,6 +26,9 @@ namespace Yello.Tests.Client;
 internal sealed partial class FakeYelloApi
 {
     private SpaceReadHold? _spaceReadHold;
+
+    // The Role a released hold's answer carries instead of the one the fake holds now, by the request it answers.
+    private readonly ConcurrentDictionary<FakeRequest, string> _heldRoles = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>
     /// Whether Space-scoped answers carry the Role header. A case that needs an answer from an older Host turns it off.
@@ -60,6 +65,24 @@ internal sealed partial class FakeYelloApi
     }
 
     /// <summary>
+    /// Lets the held read of the active Space answer as it would have before a Role change: <c>200</c> with
+    /// <paramref name="role"/> in its body and its Role header, whatever Role the fake holds now. Later requests are
+    /// answered with the Role the fake holds, so a request the client sends meanwhile is never made to look stale.
+    /// </summary>
+    /// <param name="role">The older Role the answer carries.</param>
+    public void ReleaseSpaceReadCarrying(string role)
+    {
+        if (Interlocked.Exchange(ref _spaceReadHold, null) is { } hold)
+        {
+            var listed = Switcher.FirstOrDefault(space => space.Id == hold.SpaceId);
+
+            hold.Override = (200, JsonSerializer.Serialize(new ActiveSpaceResponse(hold.SpaceId, listed.Name, role), JsonOptions));
+            hold.Role = role;
+            hold.Released.TrySetResult();
+        }
+    }
+
+    /// <summary>
     /// Every request the page has sent so far, in order - for counting what an idle interval sends.
     /// </summary>
     public int RequestCount => _requests.Count;
@@ -79,6 +102,11 @@ internal sealed partial class FakeYelloApi
 
         await hold.Released.Task.ConfigureAwait(false);
 
+        if (hold.Role is { } role)
+        {
+            _heldRoles[request] = role;
+        }
+
         return (true, hold.Override);
     }
 
@@ -96,6 +124,11 @@ internal sealed partial class FakeYelloApi
             || !Roles.TryGetValue(spaceId, out var role))
         {
             return;
+        }
+
+        if (_heldRoles.TryRemove(request, out var held))
+        {
+            role = held;
         }
 
         var judged = status is >= 200 and < 300
@@ -137,6 +170,8 @@ internal sealed partial class FakeYelloApi
         public TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public (int Status, string Body)? Override { get; set; }
+
+        public string? Role { get; set; }
 
         public bool Matches(FakeRequest request) =>
             string.Equals(request.Method, "GET", StringComparison.Ordinal)

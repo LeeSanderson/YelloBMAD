@@ -36,8 +36,12 @@ namespace Yello.Client.Spaces;
 /// </para>
 /// <list type="bullet">
 /// <item>Registered here: <c>BoardView</c> (its replicas, Labels, Status options, open Task, pending deletes and moves,
-/// held-out pages), <c>TaskListView</c> (its rows and <c>TaskListFilters</c>), <c>LabelSection</c>, <c>ProjectList</c>,
-/// and <c>SpaceNarration</c> and <c>RoleNarrator</c> (pending announcements, registered by <c>Program</c>).</item>
+/// held-out pages, the deleted-Task notice), <c>TaskListView</c> (its rows and <c>TaskListFilters</c>), <c>LabelSection</c>,
+/// <c>ProjectList</c>, <c>BulkMoveBar</c>, <c>InvitationSection</c>, <c>MembershipSection</c>, <c>OwnershipSection</c>,
+/// <c>SpaceDefaultStatusSection</c>, <c>StatusDeltaEditor</c>, <c>TaskDetail</c>'s presence, and, registered by
+/// <c>Program</c> or their own constructors, <c>SyncConnection</c> (the channel), <c>SyncStatus</c>,
+/// <c>TaskPresence</c>, <c>TaskChanges</c>, <c>DescriptionBuffer</c> (sessions, replicas, unsent text),
+/// <c>OwnershipOfferState</c>, <c>SpaceNarration</c> and <c>RoleNarrator</c> (pending announcements).</item>
 /// <item>Keyed and arrival-gated: <c>BoardView</c> and <c>TaskListView</c> (<c>@key</c> on the Space and Project), and
 /// <c>ProjectList</c>, <c>SpaceNameSection</c> and <c>LabelSection</c> (<c>@key</c> on the Space); their children
 /// (<c>TaskDetail</c>, <c>TaskCreate</c>, <c>MovePicker</c>, cards and rows) go with them.</item>
@@ -46,14 +50,16 @@ namespace Yello.Client.Spaces;
 /// <item>Page-level fields of a page reused across Spaces reset on a change of <c>SpaceId</c>: <c>SpaceArrival</c>'s
 /// arrival state, <c>SpaceSettings</c>' permission state (story 2.4) and <c>SpaceHome</c>'s narration (story 3.2).</item>
 /// <item>Not Space-scoped, kept across a switch by design: <c>SpaceDirectory</c> and <c>ContextBar</c>'s copy of it
-/// (Account-scoped, dropped on Session end), and <c>PageHeadingFocus</c> (an element reference, no content).</item>
+/// (Account-scoped, dropped on Session end), <c>PageHeadingFocus</c> (an element reference, no content), and
+/// <c>AccessEnded</c>, which holds only the person's own unsent text after the purge and is cleared on navigation and on
+/// Session end.</item>
 /// <item>Session-scoped, purged on sign-out and Session end through <c>SessionState.RegisterPurge</c>: this seam and
 /// <c>SpaceDirectory</c> (registered by <c>Program</c>), <c>AccountSettings</c>' Tokens and <c>CreateSpace</c>'s form.</item>
 /// </list>
 /// <para>
-/// <b>Epic 7 registers the rest of UX-DR31 with this seam</b> (stories 7.3 and 7.7): the replica, its projections, the
-/// queued inbound frames and lease invalidation (<c>MembershipChanged</c>) as a purge trigger. The FR-33 durable buffer
-/// lives in memory only. No second purge mechanism is added for any of them.
+/// <b>Access ending is a purge trigger, not a second mechanism</b>: <c>AccessEnding</c> captures the person's own unsent
+/// text, calls <see cref="Purge"/> once, and only then announces "Access ended.", so nothing of the Space renders after the
+/// banner. The FR-33 durable buffer lives in memory only.
 /// </para>
 /// <para>
 /// <b>Never in browser storage, and shared with no other tab</b> (<c>EXPERIENCE.md:93</c>): scoped
@@ -70,9 +76,18 @@ public sealed class ActiveSpaceState : IDisposable
 
     private bool _switching;
 
-    private Func<RoleDropEventArgs, Task>? _narrator;
+    // How long a drop waits for its narration to render before the lower Role is applied anyway: a request's answer is
+    // never held on a narration that cannot render.
+    private static readonly TimeSpan NarrationBound = TimeSpan.FromSeconds(2);
+
+    // The latest registered narrates: an open Task panel's own narration, inside the modal, over the layout's.
+    private readonly List<Func<RoleDropEventArgs, Task>> _narrators = [];
 
     private RoleDropEventArgs? _dropping;
+
+    private long _stamps;
+
+    private long _welcomedAt;
 
     /// <summary>
     /// Raised after every purge and every arrival, so the context bar can redraw.
@@ -187,6 +202,7 @@ public sealed class ActiveSpaceState : IDisposable
         ProjectName = null;
         SpaceId = null;
         _switching = false;
+        _welcomedAt = 0;
 
         foreach (var registration in _purges.ToArray())
         {
@@ -240,14 +256,45 @@ public sealed class ActiveSpaceState : IDisposable
     /// </summary>
     /// <param name="narrator">The narration.</param>
     /// <returns>A handle that unregisters it.</returns>
+    /// <remarks>
+    /// The latest registered narrates until it is disposed, when the one registered before it narrates again.
+    /// </remarks>
     public IDisposable RegisterNarrator(Func<RoleDropEventArgs, Task> narrator)
     {
         ArgumentNullException.ThrowIfNull(narrator);
 
-        _narrator = narrator;
+        _narrators.Add(narrator);
 
         return new NarratorRegistration(this, narrator);
     }
+
+    /// <summary>
+    /// Marks the start of a request whose answer may carry a Role, for <see cref="ReconcileAsync(Guid, string, long, CancellationToken)"/>.
+    /// </summary>
+    /// <returns>The request's stamp.</returns>
+    public long Stamp() => ++_stamps;
+
+    /// <summary>
+    /// The Role a sync channel's <c>welcome</c> carried. It is the latest word on the Role: an answer to a request that
+    /// started before it is older than it, and never overrides it.
+    /// </summary>
+    /// <param name="spaceId">The Space the Role is held in.</param>
+    /// <param name="role">The Role's stable code.</param>
+    /// <param name="token">The connection's cancellation token.</param>
+    /// <returns>A task that completes once the Role is applied, or the call dropped.</returns>
+    public Task ReconcileFromChannelAsync(Guid spaceId, string role, CancellationToken token)
+    {
+        _welcomedAt = Stamp();
+
+        return ReconcileAsync(spaceId, role, token);
+    }
+
+    /// <summary>
+    /// Whether an answer to a request stamped <paramref name="startedAt"/> is older than the channel's latest <c>welcome</c>.
+    /// </summary>
+    /// <param name="startedAt">The request's <see cref="Stamp"/>.</param>
+    /// <returns>Whether it is.</returns>
+    public bool OlderThanTheChannel(long startedAt) => startedAt < _welcomedAt;
 
     /// <summary>
     /// The one way the tab learns its Role in the active Space has changed: from the Role an answer was judged under, and
@@ -299,6 +346,18 @@ public sealed class ActiveSpaceState : IDisposable
     /// <param name="role">The Role's stable code.</param>
     /// <returns>A task that completes once the Role is applied, or the call dropped.</returns>
     public Task ReconcileAsync(Guid spaceId, string role) => ReconcileAsync(spaceId, role, CancellationToken.None);
+
+    /// <summary>
+    /// <see cref="ReconcileAsync(Guid, string, CancellationToken)"/> for the Role an answer carried, dropped when the request
+    /// started before the channel's latest <c>welcome</c>: the server judged it under a Role the channel has since replaced.
+    /// </summary>
+    /// <param name="spaceId">The Space the Role is held in.</param>
+    /// <param name="role">The Role's stable code.</param>
+    /// <param name="startedAt">The request's <see cref="Stamp"/>.</param>
+    /// <param name="token">The cancellation token of the request that carried it.</param>
+    /// <returns>A task that completes once the Role is applied, or the call dropped.</returns>
+    public Task ReconcileAsync(Guid spaceId, string role, long startedAt, CancellationToken token) =>
+        startedAt < _welcomedAt ? Task.CompletedTask : ReconcileAsync(spaceId, role, token);
 
     /// <summary>
     /// Records the server's answer to a rename of the Space the tab is in (story 3.1, AC14, open question 7 (a)): the
@@ -401,9 +460,16 @@ public sealed class ActiveSpaceState : IDisposable
         {
             RoleDropping?.Invoke(this, drop);
 
-            if (_narrator is { } narrator)
+            if (_narrators is [.., var narrator])
             {
-                await narrator(drop).ConfigureAwait(false);
+                try
+                {
+                    await narrator(drop).WaitAsync(NarrationBound, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    // Applied anyway: see NarrationBound.
+                }
             }
 
             drop.MarkNarrated();
@@ -431,10 +497,7 @@ public sealed class ActiveSpaceState : IDisposable
     {
         public void Dispose()
         {
-            if (owner._narrator == narrator)
-            {
-                owner._narrator = null;
-            }
+            owner._narrators.Remove(narrator);
         }
     }
 

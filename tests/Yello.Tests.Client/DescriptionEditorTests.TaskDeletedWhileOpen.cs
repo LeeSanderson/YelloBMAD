@@ -32,7 +32,7 @@ public sealed partial class DescriptionEditorTests
     /// outside click leave it open; Dismiss closes it and focus lands on the column that held the Task.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - a remote task-deleted reaches only the editor link; the card stays, the panel stays open and nothing takes focus")]
+    [Fact]
     [Trait("Requirement", "FR-23")]
     [Trait("Requirement", "UX-DR39")]
     [Trait("Requirement", "AD-8")]
@@ -75,7 +75,7 @@ public sealed partial class DescriptionEditorTests
     /// deleted." with no field; Dismiss sends focus to the column.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - task-deleted is handled only by an editor link; a Viewer's open panel is told nothing")]
+    [Fact]
     [Trait("Requirement", "FR-23")]
     [Trait("Requirement", "UX-DR39")]
     [Trait("Priority", "P1")]
@@ -106,10 +106,11 @@ public sealed partial class DescriptionEditorTests
 
     /// <summary>
     /// A Board reread that no longer finds the open Task takes the same path: the panel does not vanish silently; "This Task
-    /// was deleted." is stated and Dismiss sends focus to the column.
+    /// was deleted." is stated and Dismiss sends focus to the column. The reread is the one a move refused
+    /// <c>409 task-position-unavailable</c> makes, the Task deleted while the move was out.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - a reread that drops the open Task lets the panel vanish with the open Task still set")]
+    [Fact]
     [Trait("Requirement", "FR-23")]
     [Trait("Requirement", "UX-DR39")]
     [Trait("Priority", "P2")]
@@ -123,14 +124,23 @@ public sealed partial class DescriptionEditorTests
         {
             await OpenPanelAsync(api, page, taskId);
 
+            var held = api.HoldTaskMoveAsync();
+
+            await page.Locator(Dialog).GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Move", Exact = true }).ClickAsync(new LocatorClickOptions { Timeout = Timeout });
+            await page.Locator(".move-picker [role='option']", new PageLocatorOptions { HasText = "Doing" }).First.ClickAsync(new LocatorClickOptions { Timeout = Timeout });
+            await page.Locator(".move-picker [role='option']", new PageLocatorOptions { HasText = "Top of column" }).First.ClickAsync(new LocatorClickOptions { Timeout = Timeout });
+            await held.WaitAsync(TimeSpan.FromMilliseconds(Timeout), TestContext.Current.CancellationToken);
+
             RemoveFromBoard(api, taskId);
-            await page.EvaluateAsync("path => Blazor.navigateTo(path)", ClientBoard());
+            api.ReleaseTaskMoveRefused(409, FakeYelloApi.TaskPositionUnavailableType);
 
             var told = page.GetByText(DeletedNoTextCopy, new PageGetByTextOptions { Exact = true });
 
             await Assertions.Expect(told).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = Timeout });
             await AssertOnlyDismissClosesAsync(page, told);
-            await KeyboardHarness.WaitForFocusAsync(page, "column:Todo");
+
+            // The column the Task was last shown in: the move had placed it in Doing while it was out.
+            await KeyboardHarness.WaitForFocusAsync(page, "column:Doing");
         }
     }
 

@@ -135,6 +135,13 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
     }
 
     /// <summary>
+    /// A Task this connection has open without an editing lease was deleted: it is told, as an editor is, so its panel is
+    /// not left open on a Task that is gone. Sent only while the lease stands.
+    /// </summary>
+    /// <param name="taskId">The deleted Task.</param>
+    internal void TellTaskDeletedWhilePresent(Guid taskId) => Relay(new TaskDeletedFrame(taskId));
+
+    /// <summary>
     /// Queues a frame to send.
     /// </summary>
     /// <param name="frame">The frame.</param>
@@ -193,6 +200,7 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
         var registry = dispatcher.Registry;
 
         Volatile.Write(ref _registry, registry);
+
 
         // An end that came before the registry was recorded here departed nothing, and must not be welcomed into the audience.
         if (!IsClosing)

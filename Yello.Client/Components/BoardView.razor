@@ -15,6 +15,8 @@
 @inject SpaceWrites Writes
 @inject IJSRuntime JS
 @inject TaskPresence Presence
+@inject TaskChanges Changes
+@inject DescriptionBuffer Buffer
 
 @*
     ONE PROJECT'S BOARD - story 2.2. AC1-AC7, AC13-AC15; UX-DR8, UX-DR26, UX-DR27, UX-DR31, UX-DR33,
@@ -142,6 +144,11 @@
                          OnMoved="BulkMoveSettledAsync"
                          OnCancelled="BulkMoveCancelled"
                          OnGone="BulkMoveSettledAsync" />
+        }
+
+        @if (_gone is { } gone)
+        {
+            <TaskGoneNotice Retained="@gone.Retained" OnDismiss="DismissGone" />
         }
 
         <div class="board__columns" @ref="_columnsElement">
@@ -290,6 +297,7 @@
         _keys = new BoardKeys(JS, this);
         _purgeRegistration = ActiveSpace.RegisterPurge(Purge);
         Presence.Changed += PresenceChanged;
+        Changes.Deleted += OnTaskDeleted;
 
         await LoadAsync(_generation);
     }
@@ -354,6 +362,7 @@
         _generation++;
         _purgeRegistration?.Dispose();
         Presence.Changed -= PresenceChanged;
+        Changes.Deleted -= OnTaskDeleted;
         ActiveSpace.ClearProject();
 
         if (_drag is not null)
@@ -382,6 +391,7 @@
         Say(null);
         _creating = false;
         _presenceAsked.Clear();
+        _gone = null;
         PurgePanel();
     }
 

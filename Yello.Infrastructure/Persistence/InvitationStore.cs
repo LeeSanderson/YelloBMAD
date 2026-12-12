@@ -291,6 +291,10 @@ internal sealed class InvitationStore(
         // again is a no-op for the same owner - it is taken here too so the accept never depends on its caller for it.
         await ApplicationLocks.TakeInvitationsAsync(dbContext, cancellationToken).ConfigureAwait(false);
 
+        // Then the Memberships lock, as every writer of a Space's Memberships takes it, so a Space deletion reading the
+        // Members either sees this one committed or makes this insert meet the foreign key; never a Member it missed.
+        await ApplicationLocks.TakeMembershipsAsync(dbContext, cancellationToken).ConfigureAwait(false);
+
         var callerAddress = await CallerAddressAsync(accountId, cancellationToken).ConfigureAwait(false);
 
         var screened = await ScreenUnderLockAsync(context, accountId, callerAddress, cancellationToken).ConfigureAwait(false);

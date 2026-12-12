@@ -28,9 +28,10 @@ internal sealed class SyncReconnect
     /// <param name="current">Whether the run is still the tab's.</param>
     /// <param name="status">Where the channel stands.</param>
     /// <param name="lost">Told each time the channel is not open.</param>
+    /// <param name="endings">Told once the channel has ended for good, with what ended.</param>
     /// <param name="lifetime">The Space's lifetime.</param>
     /// <returns>A task.</returns>
-    internal async Task RunAsync(Func<Task<SyncOutcome>> attempt, Func<bool> current, SyncStatus status, Action lost, CancellationToken lifetime)
+    internal async Task RunAsync(Func<Task<SyncOutcome>> attempt, Func<bool> current, SyncStatus status, Action lost, SyncEndings endings, CancellationToken lifetime)
     {
         var attempts = 0;
 
@@ -50,7 +51,7 @@ internal sealed class SyncReconnect
 
             if (outcome.Final)
             {
-                status.Ended();
+                endings.Finish(outcome.Ending, status);
                 return;
             }
 

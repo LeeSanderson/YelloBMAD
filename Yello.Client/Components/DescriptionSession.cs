@@ -39,6 +39,14 @@ namespace Yello.Client.Components;
 /// <b>A deleted Task ends the session where it stands.</b> Nothing more is sent and nothing pending is withdrawn: what the
 /// person typed stays in the replica, for the panel to keep on screen.
 /// </para>
+/// <para>
+/// <b>Bound to the Session it was filled under.</b> Nothing is sent once that Session has ended, whatever order the purges
+/// ran in: a session that outlived its Session must not send one person's text under the next one's.
+/// </para>
+/// <para>
+/// <b>A Role lowered under it ends it</b> (<see cref="Demote"/>): the lease is let go, nothing pending is sent, and the
+/// person's own unsent text is kept to be shown as not saved rather than withdrawn in silence.
+/// </para>
 /// </remarks>
 internal sealed class DescriptionSession
 {
@@ -54,6 +62,8 @@ internal sealed class DescriptionSession
     private readonly SyncConnection _sync;
 
     private readonly Action<DescriptionSession> _idle;
+
+    private readonly Func<bool> _sessionHolds;
 
     private readonly List<TextChange> _pending = [];
 
@@ -86,7 +96,8 @@ internal sealed class DescriptionSession
     /// <param name="spaceId">The Space the Task is in.</param>
     /// <param name="taskId">The Task.</param>
     /// <param name="idle">Told when nothing is left to send and no panel shows the session.</param>
-    internal DescriptionSession(HttpClient http, ITextMergeStrategy merge, SyncConnection sync, Guid spaceId, Guid taskId, Action<DescriptionSession> idle)
+    /// <param name="sessionHolds">Whether the Session the session was filled under is still the tab's.</param>
+    internal DescriptionSession(HttpClient http, ITextMergeStrategy merge, SyncConnection sync, Guid spaceId, Guid taskId, Action<DescriptionSession> idle, Func<bool> sessionHolds)
     {
         _http = http;
         _merge = merge;
@@ -94,6 +105,7 @@ internal sealed class DescriptionSession
         SpaceId = spaceId;
         TaskId = taskId;
         _idle = idle;
+        _sessionHolds = sessionHolds;
         _callbacks = new SyncEditorLink.Callbacks(ArrivedAsync, DeletedAsync, ReconnectRejoin, RejoinedAsync);
     }
 
@@ -163,9 +175,19 @@ internal sealed class DescriptionSession
     /// </summary>
     internal bool Discarded { get; private set; }
 
-    private bool Open => !Deleted && !Discarded && Unsent is null;
+    /// <summary>
+    /// Gets the person's own text a lowered Role left unsent, shown as not saved; <c>null</c> when there was none.
+    /// </summary>
+    internal string? NotSaved { get; private set; }
 
-    private bool CanSend => Open && !InFlight && HasPending;
+    /// <summary>
+    /// Gets a value indicating whether a lowered Role ended the session.
+    /// </summary>
+    internal bool Demoted { get; private set; }
+
+    private bool Open => !Deleted && !Discarded && !Demoted && Unsent is null;
+
+    private bool CanSend => Open && !InFlight && HasPending && _sessionHolds();
 
     /// <summary>
     /// Gets a value indicating whether the session can be dropped: nothing unsent, nothing out, and no failure to show.
@@ -263,6 +285,49 @@ internal sealed class DescriptionSession
     /// Releases the editing lease.
     /// </summary>
     internal void Leave() => _sync.Leave(TaskId, _callbacks);
+
+    /// <summary>
+    /// The person's own text the server never admitted, taken from the field first: what a panel that is about to go
+    /// keeps on screen. Another person's text is never in it.
+    /// </summary>
+    /// <returns>The text, or <c>null</c> when there is none.</returns>
+    internal string? Unsaved()
+    {
+        _view?.Freeze();
+
+        if (Replica is not { } replica)
+        {
+            return NotSaved ?? Unsent;
+        }
+
+        var (_, own) = DescriptionUnsaved.Split(_merge, replica, _pending);
+
+        return own.Length > 0 ? own : NotSaved;
+    }
+
+    /// <summary>
+    /// The Role no longer lets the person edit: the lease goes, nothing pending is sent, the description is what the server
+    /// admitted, and the person's own unsent text is kept as <see cref="NotSaved"/>. Called with the field already frozen.
+    /// </summary>
+    internal void Demote()
+    {
+        if (Demoted || Discarded || Replica is not { } replica)
+        {
+            return;
+        }
+
+        var (admitted, own) = DescriptionUnsaved.Split(_merge, replica, _pending);
+
+        Demoted = true;
+        NotSaved = own.Length > 0 ? own : Unsent;
+        Unsent = null;
+        Retryable = false;
+        _unconfirmed = 0;
+        _pending.Clear();
+        Leave();
+        ReadText = admitted;
+        Replica = null;
+    }
 
     /// <summary>
     /// The Space or the Session ended: the session never sends again.

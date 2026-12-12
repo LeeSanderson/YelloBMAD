@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Playwright;
 using Xunit;
 using Yello.Contracts.Sync;
@@ -63,7 +64,7 @@ public sealed partial class DescriptionEditorTests
     /// region, focused, with no field; the unsent text shown as not saved; and no <c>changes</c> sent after the close.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - the narration renders in the layout outside the modal panel, the unsent text is withdrawn silently and focus is not moved to the region")]
+    [Fact]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "FR-13")]
     [Trait("Requirement", "UX-DR30")]
@@ -100,7 +101,7 @@ public sealed partial class DescriptionEditorTests
             await RunUntilGoneAsync(page, page.Locator($"{Dialog} {Editor}"));
             await Assertions.Expect(page.Locator(Dialog).Locator("[role='alert']").Filter(new LocatorFilterOptions { HasText = NowAViewerCopy })).ToBeVisibleAsync();
 
-            var log = await page.EvaluateAsync<DemotionEntry[]>("() => window.__demotion");
+            var log = await DemotionLogAsync(page);
             var narration = Array.Find(log, entry => entry.Kind == "narration");
             var removal = Array.Find(log, entry => entry.Kind == "removed");
 
@@ -126,11 +127,11 @@ public sealed partial class DescriptionEditorTests
 
     /// <summary>
     /// A REST answer whose request began before the channel's latest <c>welcome</c> never overrides the channel's Role: a
-    /// Board read is held, the channel then demotes the tab to Viewer, and the held read is released carrying the older
-    /// Member Role. The tab stays a Viewer and never says it rose.
+    /// re-arrival's read of the Space is held, the channel then demotes the tab to Viewer, and the held read is released
+    /// carrying the older Member Role in its header and its body. The tab stays a Viewer and never says it rose.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - a REST Role is applied whatever its request's age (Q11 ordering)")]
+    [Fact]
     [Trait("Requirement", "FR-13")]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Priority", "P2")]
@@ -148,7 +149,7 @@ public sealed partial class DescriptionEditorTests
             await page.Locator(RoleChip, new PageLocatorOptions { HasText = "Member" }).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
             await page.EvaluateAsync(RecordWhatFollowsTheBanner);
 
-            var held = api.HoldSpaceReadAsync(Northwind, "/board");
+            var held = api.HoldSpaceReadAsync(Northwind, $"/{Northwind:D}");
 
             await page.EvaluateAsync("path => Blazor.navigateTo(path)", ClientBoard());
             await held.WaitAsync(TimeSpan.FromMilliseconds(Timeout), TestContext.Current.CancellationToken);
@@ -157,16 +158,15 @@ public sealed partial class DescriptionEditorTests
             api.CloseSync(SyncCloseReasons.RoleChangedCode, SyncCloseReasons.RoleChanged);
             await page.Locator(RoleChip, new PageLocatorOptions { HasText = "Viewer" }).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
 
-            // The stale answer: computed before the demotion, so it carries the older Role.
-            api.Roles[Northwind] = "member";
-
+            // The stale answer carries the older Role; the fake still holds Viewer, so nothing the reconnect reads
+            // meanwhile can carry Member legitimately.
             await page.RunAndWaitForResponseAsync(
                 () =>
                 {
-                    api.ReleaseSpaceRead();
+                    api.ReleaseSpaceReadCarrying("member");
                     return Task.CompletedTask;
                 },
-                response => response.Url.EndsWith("/board", StringComparison.Ordinal) || response.Url.Contains("/board?", StringComparison.Ordinal),
+                response => response.Url.EndsWith($"/{Northwind:D}", StringComparison.Ordinal),
                 new PageRunAndWaitForResponseOptions { Timeout = Timeout });
 
             // The fence: two frames after the answer, any Role it carried has been reconciled.
@@ -195,5 +195,15 @@ public sealed partial class DescriptionEditorTests
     /// <summary>
     /// One entry of the demotion log.
     /// </summary>
+    private static readonly JsonSerializerOptions DemotionJson = new(JsonSerializerDefaults.Web);
+
     private sealed record DemotionEntry(string Kind, int Batch);
+
+    /// <summary>
+    /// The demotion log as recorded: read through JSON, since Playwright cannot build a positional record.
+    /// </summary>
+    private static async Task<DemotionEntry[]> DemotionLogAsync(IPage page) =>
+        JsonSerializer.Deserialize<DemotionEntry[]>(
+            await page.EvaluateAsync<string>("() => JSON.stringify(window.__demotion)"),
+            DemotionJson) ?? [];
 }

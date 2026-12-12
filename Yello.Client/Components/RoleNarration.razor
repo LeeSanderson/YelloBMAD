@@ -19,9 +19,12 @@
 
     FOCUS MOVES HERE ONLY when the focused control is about to be removed, or the surface is being left; otherwise an
     assertive region is heard without taking focus. A programmatic target: tabindex="-1".
+
+    INSIDE AN OPEN TASK PANEL a second one narrates instead: the panel is an aria-modal dialog, so a sentence said outside
+    it is outside what a screen reader presents. The latest registered narrates, and the drop it says is shown there alone.
 *@
 
-<p class="role-narration" role="@(Narrator.Polite ? "status" : "alert")" tabindex="-1" @ref="_element">@_shown</p>
+<p class="@(InPanel ? "task-detail__narration" : "role-narration")" role="@(Narrator.Polite ? "status" : "alert")" tabindex="-1" @ref="_element">@_shown</p>
 
 @code {
     private const string ModulePath = "./js/role-narration.js";
@@ -35,6 +38,12 @@
     private bool _hadFocus;
     private bool _firstRendered;
     private string? _shown;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this narration is the open Task panel's own.
+    /// </summary>
+    [Parameter]
+    public bool InPanel { get; set; }
 
     /// <inheritdoc />
     protected override void OnInitialized()
@@ -72,7 +81,7 @@
         {
             _firstRendered = true;
 
-            if (Narrator.Sentence is not null)
+            if (Narrator.Sentence is not null && Narrator.ShownBy(this))
             {
                 _shown = Narrator.Sentence;
                 StateHasChanged();
@@ -113,7 +122,7 @@
         _rendered = rendered;
         _focusAlways = drop.LeavesSurface;
 
-        Narrator.Say(drop.Sentence ?? Localizer[RoleCopy.NarrationKey(drop.To)], polite: false, survivesNextNavigation: drop.LeavesSurface);
+        Narrator.Say(drop.Sentence ?? Localizer[RoleCopy.NarrationKey(drop.To)], polite: false, survivesNextNavigation: drop.LeavesSurface, speaker: this);
 
         await rendered.Task;
 
@@ -173,7 +182,7 @@
         // Written only once the element has rendered empty, so the region is changed rather than inserted full.
         if (_firstRendered)
         {
-            _shown = Narrator.Sentence;
+            _shown = Narrator.ShownBy(this) ? Narrator.Sentence : null;
         }
 
         _ = InvokeAsync(StateHasChanged);

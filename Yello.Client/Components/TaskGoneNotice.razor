@@ -1,0 +1,53 @@
+@inject IStringLocalizer<ClientCopy> Localizer
+
+@*
+    A TASK DELETED WHILE IT WAS OPEN, said on the Board where its panel was. It takes focus and is announced. Only its
+    Dismiss closes it: Esc and a click elsewhere leave it, so a stray keypress never throws away the person's text, which
+    follows the statement in the description field made readonly - never inert or disabled, which would take it out of the
+    accessibility tree and leave it selectable only by pointer.
+*@
+
+<section class="task-gone" role="alert" tabindex="-1" @ref="_element">
+    <p>@(Retained is null ? Localizer["TaskDeletedWhileOpen"] : Localizer["TaskDeletedWhileEditing"])</p>
+
+    @if (Retained is { } retained)
+    {
+        <textarea class="description-editor description-editor-readonly" readonly aria-label="@Localizer["AccessEndedNotSaved"]" value="@retained"></textarea>
+    }
+
+    <button type="button" class="button-secondary task-gone__dismiss" @onclick="OnDismiss">@Localizer["AccessEndedDismiss"]</button>
+</section>
+
+@code {
+    private ElementReference _element;
+
+    /// <summary>
+    /// Gets or sets the person's own text the server never admitted, or <c>null</c> when there was none.
+    /// </summary>
+    [Parameter]
+    public string? Retained { get; set; }
+
+    /// <summary>
+    /// Gets or sets what Dismiss raises.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnDismiss { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            await _element.FocusAsync();
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException)
+        {
+            // Still announced as an alert.
+        }
+    }
+}

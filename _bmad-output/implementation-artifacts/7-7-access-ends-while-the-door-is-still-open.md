@@ -4,7 +4,7 @@ baseline_commit: e0ee44f8b08281f97f3ac96e9dc807ef7c2b10d4
 
 # Story 7.7: Access ends while the door is still open
 
-Status: ready-for-dev
+Status: review
 
 Epic: 7 — Write the same Task at the same time, and lose access the moment access ends (the seventh of eight stories)
 Story key: `7-7-access-ends-while-the-door-is-still-open`
@@ -179,35 +179,35 @@ So that revocation is honest rather than silent, and nothing I wrote after it re
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Client access-ended path** (AC1, AC2, AC3, AC8)
-  - [ ] A scoped, non-Space-scoped holder for the access-ended state (retained text only, no Space data), set from the `4403` close and from the AC6 probe; cleared on navigation or the next arrival.
-  - [ ] The ordered sequence: stop inbound dispatch and drop queued frames, clear the live regions, `Record()` and capture the person's unsynchronised text, `ActiveSpaceState` purge, then render and focus the banner. One mechanism; no second purge.
-  - [ ] `4401` on the channel → `SessionState.SessionEndedAsync()`.
-  - [ ] The access-ended surface: banner (`role="alert"`, `tabindex="-1"`, focused, Dismiss), the `readonly` retained field, the route to a fresh switcher read. Copy in `ClientCopy.resx` (Q4).
-- [ ] **T2. Readonly editor styling and gates** (AC4)
-  - [ ] `description-editor-readonly` in `components.css` with `revoked-edge`; extend `DesignFoundationGateTests`; the three-pair contrast case with its oracle.
-- [ ] **T3. Demotion** (AC5, AC10)
-  - [ ] Editor: an `OnParametersSet` (or equivalent) that records and detaches before `CanEdit` false removes the field; the session leaves its lease and stops sending; a refused batch on demotion keeps the text as "not saved".
-  - [ ] Narration inside the open panel, assertive, before the swap; focus to the rendered region; `DropAsync` bounded; REST-vs-channel Role ordering.
-  - [ ] `MembershipRow` empty picker; `SpaceHome` empty narration region.
-- [ ] **T4. Removed while disconnected** (AC6)
-  - [ ] The one REST probe after a pre-welcome failure; `404` → access ended, `401` → Session end.
-  - [ ] Session identity recorded on buffered sessions and checked before a drain.
-- [ ] **T5. Task deleted while open** (AC9)
-  - [ ] Host: `EndTask` also tells connections present on the Task.
-  - [ ] Client: Board-level handling of `task-deleted` for the open Task (remove the card, close the panel), the retained-text panel (focus, announce, Esc ignored, Dismiss), focus to the column; the reread path.
-- [ ] **T6. Server robustness** (AC11)
-  - [ ] Memberships lock in Space deletion and in the accept (stated order); Account deletion suspend/end-after-commit; the Session-expiry deadline; presence under the Memberships lock and a no-op refresh; Q9's Owner-insert publishes; the after-commit proof; remarks and stale comments.
-- [ ] **T7. Tests**
-  - [ ] Slices: composed unsent-text case (AC3); admitted-before retained read by a remaining Member (AC7); Space deletion vs accept on `LCK_M_%`; Account deletion refused and completed; Session-expiry idle close; presence race on `LCK_M_%`; after-commit subscriber with plant; Owner-insert publishes (Q9); `task-deleted` to a present Viewer connection.
-  - [ ] Architecture: the three contrast pairs (oracle); the readonly CSS gate; a gate that no `inert`/`disabled` is applied to the description field (source scan of the editor and surface components); `ActiveSpaceState` purge holders (the existing gates stay green).
-  - [ ] Client (Playwright, `page.Clock`, no sleeping): removal mid-edit (V-4/V-5 client half); purge-before-announce with the plant; readonly/selectable/copyable/border (X-10); banner focus, reading order, one assertive utterance (X-7); `4401` → sign-in; demotion via `4409` (V-8 client half) with unsent text; removed while disconnected; Task deleted while open (editor and Viewer), Esc ignored, focus to column; Role picker; Space home narration; amended `Access_ending_during_the_reconnect…` and `A_Role_reread_lower…`.
-  - [ ] Revocation and Isolation suites whole, unchanged rows green. No row added unless a new route appears (none is expected).
-- [ ] **T8. Docs and ledger** (AC12).
-- [ ] **T9. Verify**
-  - [ ] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
-  - [ ] Architecture whole. Revocation whole. Isolation whole. Slices filtered to `*Sync*`, `*ActiveSpaceEndpointTests*`, `*SyncLeaseRegistryTests*`, `*SpacePresence*`, `*DeleteAccount*`. Client filtered to `*DescriptionEditorTests*`, `*RoleDropTests*`, `*TaskDetailTests*`, `*MembershipSection*`, the Board/column focus classes and `*SpaceHome*`/arrival classes.
-  - [ ] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background, logged to `artifacts/test-runs/7-7-access-ends-while-the-door-is-still-open-develop.log`.
+- [x] **T1. Client access-ended path** (AC1, AC2, AC3, AC8)
+  - [x] A scoped, non-Space-scoped holder for the access-ended state (retained text only, no Space data), set from the `4403` close and from the AC6 probe; cleared on navigation or the next arrival.
+  - [x] The ordered sequence: stop inbound dispatch and drop queued frames, clear the live regions, `Record()` and capture the person's unsynchronised text, `ActiveSpaceState` purge, then render and focus the banner. One mechanism; no second purge.
+  - [x] `4401` on the channel → `SessionState.SessionEndedAsync()`.
+  - [x] The access-ended surface: banner (`role="alert"`, `tabindex="-1"`, focused, Dismiss), the `readonly` retained field, the route to a fresh switcher read. Copy in `ClientCopy.resx` (Q4).
+- [x] **T2. Readonly editor styling and gates** (AC4)
+  - [x] `description-editor-readonly` in `components.css` with `revoked-edge`; extend `DesignFoundationGateTests`; the three-pair contrast case with its oracle.
+- [x] **T3. Demotion** (AC5, AC10)
+  - [x] Editor: an `OnParametersSet` (or equivalent) that records and detaches before `CanEdit` false removes the field; the session leaves its lease and stops sending; a refused batch on demotion keeps the text as "not saved".
+  - [x] Narration inside the open panel, assertive, before the swap; focus to the rendered region; `DropAsync` bounded; REST-vs-channel Role ordering.
+  - [x] `MembershipRow` empty picker; `SpaceHome` empty narration region.
+- [x] **T4. Removed while disconnected** (AC6)
+  - [x] The one REST probe after a pre-welcome failure; `404` → access ended, `401` → Session end.
+  - [x] Session identity recorded on buffered sessions and checked before a drain.
+- [x] **T5. Task deleted while open** (AC9)
+  - [x] Host: `EndTask` also tells connections present on the Task.
+  - [x] Client: Board-level handling of `task-deleted` for the open Task (remove the card, close the panel), the retained-text panel (focus, announce, Esc ignored, Dismiss), focus to the column; the reread path.
+- [x] **T6. Server robustness** (AC11)
+  - [x] Memberships lock in Space deletion and in the accept (stated order); Account deletion suspend/end-after-commit; the Session-expiry deadline; presence under the Memberships lock and a no-op refresh; Q9's Owner-insert publishes; the after-commit proof; remarks and stale comments.
+- [x] **T7. Tests**
+  - [x] Slices: composed unsent-text case (AC3); admitted-before retained read by a remaining Member (AC7); Space deletion vs accept on `LCK_M_%`; Account deletion refused and completed; Session-expiry idle close; presence race on `LCK_M_%`; after-commit subscriber with plant; Owner-insert publishes (Q9); `task-deleted` to a present Viewer connection.
+  - [x] Architecture: the three contrast pairs (oracle); the readonly CSS gate; a gate that no `inert`/`disabled` is applied to the description field (source scan of the editor and surface components); `ActiveSpaceState` purge holders (the existing gates stay green).
+  - [x] Client (Playwright, `page.Clock`, no sleeping): removal mid-edit (V-4/V-5 client half); purge-before-announce with the plant; readonly/selectable/copyable/border (X-10); banner focus, reading order, one assertive utterance (X-7); `4401` → sign-in; demotion via `4409` (V-8 client half) with unsent text; removed while disconnected; Task deleted while open (editor and Viewer), Esc ignored, focus to column; Role picker; Space home narration; amended `Access_ending_during_the_reconnect…` and `A_Role_reread_lower…`.
+  - [x] Revocation and Isolation suites whole, unchanged rows green. No row added unless a new route appears (none is expected).
+- [x] **T8. Docs and ledger** (AC12).
+- [x] **T9. Verify**
+  - [x] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
+  - [x] Architecture whole. Revocation whole. Isolation whole. Slices filtered to `*Sync*`, `*ActiveSpaceEndpointTests*`, `*SyncLeaseRegistryTests*`, `*SpacePresence*`, `*DeleteAccount*`. Client filtered to `*DescriptionEditorTests*`, `*RoleDropTests*`, `*TaskDetailTests*`, `*MembershipSection*`, the Board/column focus classes and `*SpaceHome*`/arrival classes.
+  - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background, logged to `artifacts/test-runs/7-7-access-ends-while-the-door-is-still-open-develop.log`.
 
 ## Dev Notes
 
@@ -408,14 +408,134 @@ the correction recorded in the Debug Log, not deleted.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, unattended develop phase.
+
 ### Debug Log References
+
+- Order of work: the server half (AC11) and most of the client path were written before the scaffolds were activated, so red-green for those scaffolds was confirmed by plants rather than by a pre-implementation run. Slices plants (`artifacts/test-runs/7-7-dev-plant-slices.log`): `hooks.Committed()` moved before `CommitAsync` in `MembershipActiveSpaceResolver` turned `A_Membership_change_is_delivered_only_once_its_commit_is_visible_to_another_connection` red; a presence insert that ignores the Membership check turned `A_request_past_the_boundary_puts_no_presence_back_for_a_Member_removed_under_it` red. Both restored in a `finally`.
+- Purge-order plant (`artifacts/test-runs/7-7-dev-plant-client*.log`): announcing before `Purge` in the same synchronous turn stays green (logs 1, 2), because the page's `MutationObserver` only sees the state at the end of the JS task and Blazor renders the whole handler at once; the order that matters is that no render shows the banner while Space content is still there. The plant that defers the purge one macrotask past the banner turns `A_burst_ending_in_4403_discloses_nothing_of_the_Space_after_the_banner` red (log 5). Logs 3 and 4 are plant builds the analyzers refused (S109, S8949). Restored in a `finally` each time.
+- Deviation from T6's "presence under the Memberships lock": the presence insert reads the caller's Membership row `REPEATABLEREAD` and holds it to the commit instead. The boundary runs before every endpoint's own locks, so taking the Memberships application lock there inverts the stated lock order (Invitations or Projects-per-Space first, then Memberships). The refresh became one guarded `ExecuteUpdate`, so a row a removal or cascade took meanwhile is updated nowhere.
+- Scaffold corrections:
+  - `A_REST_Role_from_a_request_older_than_the_channels_welcome_never_overrides_it`: it held the Board read (`/board`), but a same-Space re-arrival reads the active Space, not the Board; it now holds `/{spaceId}`. It also flipped the fake's Role back to Member to make the held answer stale, which made the reconnect's own later reads carry Member legitimately; the fake gained `ReleaseSpaceReadCarrying(role)`, which gives only the held answer the older Role.
+  - `A_Board_reread_that_no_longer_finds_the_open_Task_states_the_deletion`: `Blazor.navigateTo` to the same Board does not reread it (a same-route navigation keeps the page). The reread is now the one a move refused `409 task-position-unavailable` makes, with the Task deleted while the move was out, and focus goes to the column the Task was last shown in (Doing, where the move had placed it).
+  - `DemotionEntry` (Demotion scaffold): Playwright cannot construct a positional record from `EvaluateAsync<T>`; the log is read through `JSON.stringify` and `System.Text.Json`.
+- Existing tests amended for the new behaviour: `Access_ending_during_the_reconnect_resends_nothing_and_is_not_the_failure_state` (the text now shows in the access-ended surface's readonly field); `A_deleted_Task_is_stated_in_the_region_and_the_unsent_text_is_kept` (the panel closes and the Board's deleted-Task notice keeps the text); `A_Role_reread_lower_swaps_the_editor_for_the_text_in_place` (now also asserts the narration renders before the field leaves); `RoleDropTests.Focus_in_a_removed_control_moves_to_the_narration_and_never_to_the_body` (the narration is the panel's own while the modal panel is open); `RoleDropTests.An_idle_tab_sends_no_request` (the tab now has its channel open, as in the app: without one, each failed attempt makes the probe read).
+- `SyncChannelGateTests.No_close_reason_is_a_literal_outside_the_contract` caught the CSS class `access-ended` in the client; the surface's classes are `access-notice*`.
+- Existing Slices cases changed by the new contracts: `An_acceptance_answers_while_the_Spaces_Memberships_lock_is_held` inverted to `An_acceptance_waits_on_the_Spaces_Memberships_lock_and_completes_after_it` (its own remarks asked for that if the two locks were ever shared); six `MembershipChanged` count cases now count only lines naming their own Space (`PublishesIn`), since registration now publishes the Personal Space's Owner Membership (Q9). `A_first_request_queued_behind_a_Space_deletion_answers_the_boundary_404_never_500` went `200` once the presence insert waited on the Membership row instead of meeting the foreign key: a Membership gone by then now throws `MembershipLostException`, classified with the reference conflicts, so the pipeline re-resolves and answers the boundary `404` with its `CrossSpace` record; the presence race case now asserts that `404`.
+- Whole Client project (`artifacts/test-runs/7-7-dev-client-all.log`, the layout changed for every page): 711 passed, 4 failed, 5 skipped. Three counted the panel's now always-present, empty in-panel narration as a forbidden `role="alert"`; `ForbiddenSignalSelector` now matches `[role='alert']:not(:empty)`, as other cases do (its planted-warning oracle still trips). The fourth, `The_banner_is_said_once_and_sent_is_said_only_after_the_answer`, passed on its own rerun (`7-7-dev-client-3.log`, 4 of 4): not reproduced.
+- S1200 on the client `SyncConnection` (31 type dependencies): the ending logic moved to `SyncEndings` and the ping frame's construction to `SyncSockets.Ping()`.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
+- Implemented. Client: `4403` (or a `404` on the probe a pre-`welcome` failure makes) runs `AccessEnding`: stop dispatch, capture the person's own unsent text, one `ActiveSpaceState.Purge`, then the "Access ended." banner with the text in a `readonly` field (`AccessEndedSurface`, `AccessEnded`); `4401` is the Session end. Demotion freezes the editor (record, detach), leaves the lease, narrates inside the open panel, renders the admitted text and keeps the person's own unsent text as "not saved". A Task deleted under an open panel closes it and states it on the Board (`TaskGoneNotice`), Dismiss to the column; the Board reread path does the same. `description-editor-readonly` styled with `revoked-edge`. Host: `task-deleted` also to present connections; the Session-expiry deadline; Account deletion suspends, then ends after the erase; the accept and the Space deletion take the Memberships lock; presence insert holds the Membership row; Owner inserts publish.
+- Decisions (each reversible; cut the line to reopen it):
+  - Q1 (b): only the person's own unsent text is retained, computed by withdrawing their unadmitted changes from a copy of the replica; with none, the banner alone.
+  - Q2 (a): while the Task panel is open the drop is narrated by a narration inside the panel (`task-detail__narration`); the latest mounted narration speaks.
+  - Q3 (a): one REST read of the active Space after each pre-`welcome` failure, still current; `404` access ended, anything else continues the backoff (a `401` is the handler's).
+  - Q4: copy as recommended: "Access ended.", "Your text below was not saved.", "Dismiss", "This Task was deleted." (no text) and the existing `TaskDeletedWhileEditing`.
+  - Q5 (a): `4401` goes through `SessionState.SessionEndedAsync()`.
+  - Q6 (a): `EndTask` tells present connections too.
+  - Q7 (a): Account deletion suspends, ends `4401` after the erase commits, resumes on a refusal; a suspended Account's invalidations are held, not decided.
+  - Q8 (a): separate three-pair contrast case; the UX-DR7 table amendment re-owned to UX.
+  - Q9 (a): Space creation and registration publish the Owner Membership.
+  - Q10 (a): create and rename drafts re-owned to UX.
+  - Q11 (a): request start stamps against the latest `welcome` stamp; narration bound 2 s.
+  - Q12 (a): the pushed Offer indicator re-owned to Lee.
+  - Q13 (a): only the open panel's text is retained; other buffered sessions go with the purge.
+  - Q14 (b) for now: `SpaceArrival.Refuse` does not purge, because a page's own `404` also comes through it; ledgered to epic 7.
+  - The channel's `welcome` Role is reconciled before the rejoin, so a demoted tab never rejoins as an editor.
+  - The demoted panel renders the replica's admitted text, with no REST reread.
+  - Presence uses a repeatable-read hold on the Membership row instead of the Memberships lock (see Debug Log).
 
 ### File List
+
+- `Yello.Application/Accounts/DeleteAccount/DeleteAccountHandler.cs`
+- `Yello.Application/Invitations/AcceptInvitation/AcceptInvitationHandler.cs`
+- `Yello.Application/Memberships/IMembershipChanges.cs`
+- `Yello.Application/Memberships/ISyncSessions.cs`
+- `Yello.Client/Components/AccessEndedSurface.razor` (new)
+- `Yello.Client/Components/AccessEnding.cs` (new)
+- `Yello.Client/Components/BoardView.Gone.cs` (new)
+- `Yello.Client/Components/BoardView.Paging.cs`
+- `Yello.Client/Components/BoardView.razor`
+- `Yello.Client/Components/DescriptionBuffer.cs`
+- `Yello.Client/Components/DescriptionEditor.razor`
+- `Yello.Client/Components/DescriptionEditor.razor.cs`
+- `Yello.Client/Components/DescriptionSession.cs`
+- `Yello.Client/Components/DescriptionUnsaved.cs` (new)
+- `Yello.Client/Components/IDescriptionView.cs`
+- `Yello.Client/Components/MembershipRow.razor`
+- `Yello.Client/Components/RoleNarration.razor`
+- `Yello.Client/Components/SpaceArrival.razor`
+- `Yello.Client/Components/TaskDetail.razor`
+- `Yello.Client/Components/TaskGoneNotice.razor` (new)
+- `Yello.Client/Components/TextDiff.cs`
+- `Yello.Client/Layout/MainLayout.razor`
+- `Yello.Client/Localisation/ClientCopy.resx`
+- `Yello.Client/Pages/SpaceHome.razor`
+- `Yello.Client/Program.cs`
+- `Yello.Client/Sessions/SessionState.cs`
+- `Yello.Client/Sessions/YelloApiHandler.cs`
+- `Yello.Client/Spaces/AccessEnded.cs` (new)
+- `Yello.Client/Spaces/ActiveSpaceState.cs`
+- `Yello.Client/Spaces/RoleNarrator.cs`
+- `Yello.Client/Sync/SyncConnection.cs`
+- `Yello.Client/Sync/SyncEndedEventArgs.cs` (new)
+- `Yello.Client/Sync/SyncEnding.cs` (new)
+- `Yello.Client/Sync/SyncEndings.cs` (new)
+- `Yello.Client/Sync/SyncInbound.cs`
+- `Yello.Client/Sync/SyncOutcome.cs`
+- `Yello.Client/Sync/SyncProbe.cs` (new)
+- `Yello.Client/Sync/SyncReconnect.cs`
+- `Yello.Client/Sync/SyncSockets.cs`
+- `Yello.Client/Sync/TaskChanges.cs`
+- `Yello.Client/Sync/TaskDeletedEventArgs.cs` (new)
+- `Yello.Client/wwwroot/css/components.css`
+- `Yello.Host/Sync/SyncConnection.cs`
+- `Yello.Host/Sync/SyncEndpoints.cs`
+- `Yello.Host/Sync/SyncLeaseInvalidation.cs`
+- `Yello.Host/Sync/SyncLeaseRegistry.cs`
+- `Yello.Host/Sync/SyncLeaseRegistry.Presence.cs`
+- `Yello.Host/Sync/SyncLeaseRegistry.Suspension.cs` (new)
+- `Yello.Host/Sync/SyncSessionExpiry.cs` (new)
+- `Yello.Infrastructure/Memberships/MembershipChangePublisher.cs`
+- `Yello.Infrastructure/Persistence/AccountRegistrationStore.cs`
+- `Yello.Infrastructure/Persistence/ApplicationLocks.cs`
+- `Yello.Infrastructure/Persistence/InvitationStore.cs`
+- `Yello.Infrastructure/Persistence/MembershipLostException.cs` (new)
+- `Yello.Infrastructure/Persistence/ReferenceConflict.cs`
+- `Yello.Infrastructure/Persistence/SpaceCreationScope.cs`
+- `Yello.Infrastructure/Persistence/SpacePresenceRegister.cs`
+- `Yello.Infrastructure/Persistence/SpaceStore.cs`
+- `Yello.Infrastructure/SpaceContentStores.cs`
+- `tests/TESTING-CONVENTIONS.md`
+- `tests/Yello.Tests.Architecture/AccessEndedClientGateTests.cs`
+- `tests/Yello.Tests.Architecture/DesignFoundationGateTests.DescriptionEditorReadonly.cs`
+- `tests/Yello.Tests.Architecture/RoleReconcileTests.cs`
+- `tests/Yello.Tests.Architecture/SessionSeamTests.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.AccessEnded.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.ConcurrentEditing.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.Demotion.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.Reconnect.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.TaskDeletedWhileOpen.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.cs`
+- `tests/Yello.Tests.Client/FakeYelloApi.RoleHeader.cs`
+- `tests/Yello.Tests.Client/MembershipSectionTests.cs`
+- `tests/Yello.Tests.Client/RoleDropTests.cs`
+- `tests/Yello.Tests.Slices/Accounts/DeleteAccount/DeleteAccountHandlerTests.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.AccessEnded.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.ChangeMembershipRole.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.ChangeMembershipRoleRace.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.LeaveSpace.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.RemoveMembership.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.RemoveMembershipRace.cs`
+- `_bmad-output/planning-artifacts/architecture/architecture-YelloBMAD-2026-08-17/ARCHITECTURE-SPINE.md`
+- `_bmad-output/implementation-artifacts/deferred-work.md`
+- `_bmad-output/implementation-artifacts/sprint-status.yaml`
+- `_bmad-output/implementation-artifacts/7-7-access-ends-while-the-door-is-still-open.md`
 
 ## Change Log
 
 - 2026-12-12: Story created (create-story). Dominant finding: a disconnected client cannot hear "access ended", because a browser WebSocket hides the upgrade's `404`; without a REST probe it would show the reconciliation failure UX-DR30 forbids (Q3 (a)). Second finding: the server half of FR-34 exists since 7.3, and the client has no invalidation path at all (no purge, no announcement, the field removed rather than `readonly`); purging first would destroy the retained text unless it is captured first. 14 open questions with recommendations (Q8/Q10 re-own to UX, Q12 to Lee). Ledger entries folded: `:24-28`, `:706`, `:721`, `:797`, `:832`, `:833`, `:834`, `:835`, `:853`, `:901`, `:902`, `:908`, `:910`, `:960`, `:1187`, `:1211`, `:1214`, `:1221`, `:1226`, `:1250`, `:1290`, `:1305`. No migration expected.
+- 2026-12-12: Developed (dev-story). Client access-ended path (purge, then announce; probe after a pre-`welcome` failure; `4401` to the Session end), demotion with the panel's own narration and kept unsent text, Task deleted while open, readonly editor styling; Host: present connections told of a Task deletion, Session-expiry deadline, Account deletion suspend/end after commit, Memberships lock in the accept and the Space deletion, presence held on the Membership row (gone answers the boundary `404`), Owner inserts publish. 22 ledger entries closed or re-owned; one new entry (Q14) to epic 7. One full run without the browser suite: 3249 passed, 0 failed, 13 skipped. Status review.

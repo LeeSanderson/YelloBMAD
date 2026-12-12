@@ -16,8 +16,8 @@ namespace Yello.Infrastructure.Memberships;
 /// </para>
 /// <para>
 /// <b>One publish per affected Account</b> (AD-9): a pair recorded twice in one unit of work publishes once. Each publish
-/// is delivered to every registered <see cref="IMembershipChangeSubscriber"/> - none in production until stories 7.3 and
-/// 7.7 - and writes one log line naming the Account and the Space. A subscriber that throws is logged and the rest still
+/// is delivered to every registered <see cref="IMembershipChangeSubscriber"/> - in production, the sync lease
+/// invalidation - and writes one log line naming the Account and the Space. A subscriber that throws is logged and the rest still
 /// run: the change is already committed, and the request's answer must say so.
 /// </para>
 /// </remarks>

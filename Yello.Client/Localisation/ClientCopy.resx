@@ -2243,4 +2243,20 @@
     <value>Yello could not be reached.</value>
     <comment>Stated when a read failed without a refusal: a network failure, a timeout, a 5xx or an answer that could not be read. Never the Space-boundary refusal.</comment>
   </data>
+  <data name="AccessEnded" xml:space="preserve">
+    <value>Access ended.</value>
+    <comment>The banner a tab shows when its Account no longer belongs to the active Space, or the Space is gone. Names no Space.</comment>
+  </data>
+  <data name="AccessEndedNotSaved" xml:space="preserve">
+    <value>Your text below was not saved.</value>
+    <comment>Said after "Access ended." or a Role drop when the person's own unsent text is kept below as text they can copy.</comment>
+  </data>
+  <data name="AccessEndedDismiss" xml:space="preserve">
+    <value>Dismiss</value>
+    <comment>Closes the access-ended banner, or the deleted-Task statement; the kept text stays until the person navigates.</comment>
+  </data>
+  <data name="TaskDeletedWhileOpen" xml:space="preserve">
+    <value>This Task was deleted.</value>
+    <comment>Stated on the Board when the Task open in the panel is deleted and nothing the person typed was left unsent.</comment>
+  </data>
 </root>

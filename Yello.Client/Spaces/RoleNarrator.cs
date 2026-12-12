@@ -33,12 +33,44 @@ public sealed class RoleNarrator
     public bool HoldsFocus { get; private set; }
 
     /// <summary>
+    /// The one narration element that shows the sentence, or <c>null</c> for every one: a drop narrated inside an open
+    /// modal panel is shown there alone, so it is not said twice.
+    /// </summary>
+    public object? Speaker { get; private set; }
+
+    /// <summary>
+    /// Whether <paramref name="element"/> shows the sentence.
+    /// </summary>
+    /// <param name="element">A narration element.</param>
+    /// <returns>Whether it does.</returns>
+    public bool ShownBy(object element) => Speaker is null || ReferenceEquals(Speaker, element);
+
+    /// <summary>
     /// Replaces the sentence shown, and with it any focus the narration held.
     /// </summary>
     /// <param name="sentence">The sentence, in the client's own words.</param>
     /// <param name="polite">Whether it is said politely.</param>
     /// <param name="survivesNextNavigation">Whether the navigation the caller makes next keeps it.</param>
     public void Say(string sentence, bool polite, bool survivesNextNavigation)
+    {
+        Speaker = null;
+        SayCore(sentence, polite, survivesNextNavigation);
+    }
+
+    /// <summary>
+    /// <see cref="Say(string, bool, bool)"/>, shown by <paramref name="speaker"/> alone.
+    /// </summary>
+    /// <param name="sentence">The sentence, in the client's own words.</param>
+    /// <param name="polite">Whether it is said politely.</param>
+    /// <param name="survivesNextNavigation">Whether the navigation the caller makes next keeps it.</param>
+    /// <param name="speaker">The narration element that shows it.</param>
+    public void Say(string sentence, bool polite, bool survivesNextNavigation, object? speaker)
+    {
+        Speaker = speaker;
+        SayCore(sentence, polite, survivesNextNavigation);
+    }
+
+    private void SayCore(string sentence, bool polite, bool survivesNextNavigation)
     {
         Sentence = sentence;
         Polite = polite;
@@ -77,6 +109,7 @@ public sealed class RoleNarrator
         }
 
         Sentence = null;
+        Speaker = null;
         HoldsFocus = false;
         _survivesNavigation = false;
         Changed?.Invoke(this, EventArgs.Empty);

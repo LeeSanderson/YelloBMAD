@@ -111,6 +111,13 @@
     /// </summary>
     private void OnActiveSpaceChanged(object? sender, EventArgs args)
     {
+        // Purged under the page without a navigation - access ended - the page renders nothing of the Space at once.
+        if (_arrived && ActiveSpace.Current is null)
+        {
+            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
         if (!_arrived || _refused || ActiveSpace.Current is not { } current || current.Id != _arrivedIn)
         {
             return;
@@ -313,11 +320,9 @@
             return;
         }
 
-        // A re-arrival's Role goes through the one Role entry point, so an answer that carried no Role header is still
-        // narrated before it is applied.
         if (!firstArrival)
         {
-            await ActiveSpace.ReconcileAsync(answer.Id, answer.Role, token);
+            answer = await ReconcileReArrivalAsync(response, answer, token);
         }
 
         if (token.IsCancellationRequested || !ActiveSpace.Arrive(answer))
@@ -341,6 +346,20 @@
         {
             HeadingFocus.RequestFocus();
         }
+    }
+
+    /// <summary>
+    /// A re-arrival's Role goes through the one Role entry point, so an answer that carried no Role header is still narrated
+    /// before it is applied; and only through it, so an answer older than the channel's welcome changes nothing.
+    /// </summary>
+    /// <returns>The answer, with the Role the tab holds now.</returns>
+    private async Task<ActiveSpaceResponse> ReconcileReArrivalAsync(HttpResponseMessage response, ActiveSpaceResponse answer, CancellationToken token)
+    {
+        var startedAt = response.RequestMessage?.Options.TryGetValue(YelloApiHandler.StartedAt, out var stamp) == true ? stamp : long.MaxValue;
+
+        await ActiveSpace.ReconcileAsync(answer.Id, answer.Role, startedAt, token);
+
+        return answer with { Role = ActiveSpace.Current?.Role ?? answer.Role };
     }
 
     private SpaceArrivalContext ArrivalContext =>

@@ -56,6 +56,11 @@ public sealed class TaskChanges : IDisposable
     public event EventHandler? Changed;
 
     /// <summary>
+    /// Raised when the channel says a Task was deleted, for the surface that has it open.
+    /// </summary>
+    public event EventHandler<TaskDeletedEventArgs>? Deleted;
+
+    /// <summary>
     /// Gets how many distinct Tasks other people changed since the surface last reread.
     /// </summary>
     public int Count => _counted.Count;
@@ -83,6 +88,12 @@ public sealed class TaskChanges : IDisposable
         Restart();
         Changed?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>
+    /// A Task the channel says was deleted.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    internal void TakeDeleted(Guid taskId) => Deleted?.Invoke(this, new TaskDeletedEventArgs(taskId));
 
     /// <summary>
     /// Tasks the channel says changed; the wait for them to settle starts again.

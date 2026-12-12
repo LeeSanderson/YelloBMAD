@@ -1164,6 +1164,80 @@ public sealed class MembershipSectionTests(ClientSurfaceFixture surface)
     }
 
     /// <summary>
+    /// The sentence Space settings hands to Space home is never left as an empty region above a refusal: an Admin demoted
+    /// meanwhile is routed to Space home, whose read of the Space is then refused; the refusal renders alone.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    [Trait("Requirement", "UX-DR29")]
+    [Trait("Requirement", "AD-3")]
+    public async Task A_narration_handed_to_Space_home_is_not_rendered_above_a_refusal()
+    {
+        var api = TwoSpaces("admin");
+        var member = Row("Mo Member", "member");
+
+        api.SpaceMemberships[Northwind] = [Row("Olu Owner", "owner"), Row("Ada Admin", "admin", isYou: true), member];
+
+        var (context, page) = await surface.OpenAsync(EnglishLocale);
+
+        await using (context)
+        {
+            await OpenSettingsAsync(api, page, Northwind);
+            await ChangeRoleButton(RowOf(page, member)).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
+
+            api.Roles[Northwind] = "member";
+            api.NextRoleChangeRefusal = (403, ProblemTypes.InsufficientRole, MembershipWire.CapabilityCode);
+            api.ArrivalRefusals[Northwind] = 404;
+
+            await ChooseRoleAsync(page, member, "Viewer");
+            await page.GetByText("Not available.", new PageGetByTextOptions { Exact = true }).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
+
+            Assert.Equal(0, await page.Locator(".space-home__narration").CountAsync());
+        }
+    }
+
+    /// <summary>
+    /// An Owner's Role picker open on an Admin's row, when a re-read lowers the viewer to Admin: an Admin offers nothing on
+    /// another Admin's row, so the picker closes rather than showing Change and Cancel over no option, and focus goes to the
+    /// row, not the page body.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    [Trait("Requirement", "UX-DR39")]
+    [Trait("Requirement", "FR-13")]
+    public async Task A_Role_picker_left_with_nothing_to_offer_closes_and_focus_goes_to_its_row()
+    {
+        var api = TwoSpaces("owner");
+        var admin = Row("Ada Admin", "admin");
+
+        api.SpaceMemberships[Northwind] = [Row("Olu Owner", "owner", isYou: true), admin];
+
+        var (context, page) = await surface.OpenAsync(EnglishLocale);
+
+        await using (context)
+        {
+            await OpenSettingsAsync(api, page, Northwind);
+            await ChangeRoleButton(RowOf(page, admin)).ClickAsync(new LocatorClickOptions { Timeout = Timeout });
+
+            var picker = RowOf(page, admin).Locator("fieldset");
+
+            await picker.WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
+
+            api.Roles[Northwind] = "admin";
+
+            await page.EvaluateAsync("path => Blazor.navigateTo(path)", $"/spaces/{Northwind:D}/settings");
+            await page.Locator(RoleChip, new PageLocatorOptions { HasText = "Admin" }).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
+            await Assertions.Expect(picker).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = Timeout });
+            await page.WaitForFunctionAsync(
+                "email => { const a = document.activeElement; return !!a && a.matches('li') && a.textContent.includes(email); }",
+                admin.EmailAddress,
+                new PageWaitForFunctionOptions { Timeout = Timeout, PollingInterval = 50 });
+
+            Assert.Equal(0, await RowOf(page, admin).GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Change" }).CountAsync());
+        }
+    }
+
+    /// <summary>
     /// A signed-in Account holding <paramref name="northwindRole"/> in Northwind Redesign and Member of Harbour Ops.
     /// </summary>
     private static FakeYelloApi TwoSpaces(string northwindRole)

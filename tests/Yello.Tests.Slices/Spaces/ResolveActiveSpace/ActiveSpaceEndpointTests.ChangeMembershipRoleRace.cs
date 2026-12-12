@@ -171,16 +171,15 @@ public sealed partial class ActiveSpaceEndpointTests
     }
 
     /// <summary>
-    /// AC11 race 3, Q17 (a) - a Role change never blocks an acceptance in the same Space, and the two never deadlock: with the
-    /// Space's Memberships lock held, an accept (which takes <c>Yello/Invitations/{spaceId}</c>, 4.3) answers <c>200</c>
-    /// before the lock is released. That proves the two locks independent. <b>Green today, left active</b> (see the file's
-    /// remarks). If Q17 ever chooses one shared lock, this case is inverted and the order stated.
+    /// AC11 race 3 - an acceptance queues on the Space's Memberships lock, so a Space deletion reads every Member it adds,
+    /// and the two never deadlock: with the lock held, an accept (which takes <c>Yello/Invitations/{spaceId}</c> first) is
+    /// blocked until the release, then answers <c>200</c>. The order is the Invitations lock, then the Memberships lock.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
     [Trait("Requirement", "FR-11")]
     [Trait("Requirement", "FR-13")]
-    public async Task An_acceptance_answers_while_the_Spaces_Memberships_lock_is_held()
+    public async Task An_acceptance_waits_on_the_Spaces_Memberships_lock_and_completes_after_it()
     {
         var database = Available();
         var wire = Wire();
@@ -226,7 +225,7 @@ public sealed partial class ActiveSpaceEndpointTests
             accepted = await accept;
         });
 
-        Assert.True(answeredWhileHeld, $"The accept waited on the held Memberships lock; it answered {Described(accepted)} only after the release.");
+        Assert.False(answeredWhileHeld, $"The accept answered while the Memberships lock was held: {Described(accepted)}.");
         Assert.True(accepted?.StatusCode == HttpStatusCode.OK, $"The accept: {Described(accepted)}");
         Assert.Equal("Member", (await wire.MembershipOfAsync(spaceId, await AccountIdOfAsync(database, inviteeAddress))).Role);
     }

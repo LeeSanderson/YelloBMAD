@@ -77,7 +77,7 @@ public sealed partial class DescriptionEditorTests
     /// text others wrote; no further <c>changes</c> frame is sent and no socket is opened again.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1/AC3 - a 4403 only sets SyncStatus.Ended; nothing purges, announces or keeps the text readonly")]
+    [Fact]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "FR-14")]
     [Trait("Requirement", "NFR-2")]
@@ -133,7 +133,7 @@ public sealed partial class DescriptionEditorTests
     /// said after "Access ended." carries them. The recorder is first proved against a plant.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC2 - no invalidation path: queued frames are still dispatched and nothing is purged before an announcement")]
+    [Fact]
     [Trait("Requirement", "UX-DR30")]
     [Trait("Requirement", "UX-DR31")]
     [Trait("Requirement", "FR-34")]
@@ -189,7 +189,7 @@ public sealed partial class DescriptionEditorTests
     /// text muted, its ground the page ground, in both themes.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - no readonly description field or description-editor-readonly style exists yet")]
+    [Fact]
     [Trait("Requirement", "UX-DR10")]
     [Trait("Requirement", "NFR-9")]
     [Trait("Requirement", "FR-34")]
@@ -240,7 +240,7 @@ public sealed partial class DescriptionEditorTests
     /// order. Dismiss removes the banner and leaves the field; no Space name is in the banner or the context bar.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC8 - no access-ended banner exists; ClientCopy holds no \"Access ended.\"")]
+    [Fact]
     [Trait("Requirement", "X-7")]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Requirement", "UX-DR39")]
@@ -292,7 +292,7 @@ public sealed partial class DescriptionEditorTests
     /// With nothing unsent, a <c>4403</c> shows the banner alone: no kept field and no "not saved" sentence.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC3 - no access-ended surface exists yet")]
+    [Fact]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "UX-DR30")]
     [Trait("Priority", "P1")]
@@ -321,7 +321,7 @@ public sealed partial class DescriptionEditorTests
     /// reason stated, and "Access ended." is never shown.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1 - a 4401 on the channel only sets SyncStatus.Ended; SessionEndedAsync is not called")]
+    [Fact]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "FR-6")]
     [Trait("Priority", "P1")]
@@ -353,7 +353,7 @@ public sealed partial class DescriptionEditorTests
     /// "could not be sent", never "sent", and no <c>changes</c> frame is ever sent.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - a failed upgrade is retried until the window ends; no REST probe resolves it to Access ended")]
+    [Fact]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "UX-DR30")]
     [Trait("Requirement", "AD-3")]

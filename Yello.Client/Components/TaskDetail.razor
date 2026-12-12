@@ -63,11 +63,16 @@
     A VIEWER OPENS IT TOO, and reads the attributes as text: no input, no picker, no clear control, no
     button but Close - absent, never disabled (UX-DR27). A Role re-read lower while the panel is open removes
     the controls in place (AC14).
+
+    A ROLE DROP IS NARRATED INSIDE THE PANEL, by its own narration, before any control goes: the panel is aria-modal, so a
+    sentence said under the context bar would be outside what a screen reader presents while it is open.
 *@
 
 <div class="task-detail-layer">
     <div class="task-detail" role="dialog" aria-modal="true" aria-labelledby="@HeadingId" @onkeydown="KeyDownAsync">
         <div class="task-detail__sentinel" tabindex="0" @onfocus="FocusLastAsync"></div>
+
+        <RoleNarration InPanel="true" />
 
         @if (_confirming)
         {

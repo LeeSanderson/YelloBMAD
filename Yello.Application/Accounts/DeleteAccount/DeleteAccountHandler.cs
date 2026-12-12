@@ -19,9 +19,11 @@ namespace Yello.Application.Accounts.DeleteAccount;
 /// the sequence with the owned-Spaces refusal, read again so it names what is owned now. Spaces already left stay left.
 /// </para>
 /// <para>
-/// <b>The Account's sync connections end before the first leave</b>, once the deletion is past the ownership check: each
-/// leave would otherwise close one Space's connection as a lost Membership, and the client would be told the wrong reason
-/// for an Account that is going.
+/// <b>The Account's sync connections are suspended before the first leave and ended only once the erase has
+/// committed.</b> Suspended, they admit nothing and a leave's own Membership change does not close them as a lost
+/// Membership, which would tell the client the wrong reason for an Account that is going; ended after the commit, a
+/// deletion refused or interrupted part-way has closed no tab with a final code. Released either way, the suspension lets
+/// a connection stand again or closes it if a leave did end its access.
 /// </para>
 /// </remarks>
 /// <param name="deletion">The three steps.</param>
@@ -48,14 +50,19 @@ public sealed class DeleteAccountHandler(IAccountDeletion deletion, ISyncSession
     {
         var holdings = await deletion.CheckAsync(accountId, cancellationToken).ConfigureAwait(false);
 
+        if (holdings.Owned.Count > 0)
+        {
+            return AccountDeletionResult.OwnsSpaces(holdings.Owned);
+        }
+
+        using var suspended = syncSessions.SuspendAccount(accountId);
+
         for (var pass = 0; pass < Passes; pass++)
         {
             if (holdings.Owned.Count > 0)
             {
                 return AccountDeletionResult.OwnsSpaces(holdings.Owned);
             }
-
-            syncSessions.EndAccount(accountId);
 
             if (!await LeaveEveryAsync(accountId, holdings.Held, cancellationToken).ConfigureAwait(false))
             {
@@ -68,6 +75,8 @@ public sealed class DeleteAccountHandler(IAccountDeletion deletion, ISyncSession
 
             if (erasure.Erased)
             {
+                syncSessions.EndAccount(accountId);
+
                 return AccountDeletionResult.Deleted;
             }
 

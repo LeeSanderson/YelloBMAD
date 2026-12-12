@@ -518,7 +518,7 @@ public sealed partial class ActiveSpaceEndpointTests
             removed = await RemoveOverWireAsync(owner, spaceId, (await wire.MembershipOfAsync(spaceId, memberId)).Id);
         });
 
-        var publishes = log.Split('\n').Where(line => line.Contains(MembershipWire.PublishedEvent, StringComparison.Ordinal)).ToList();
+        var publishes = PublishesIn(log, spaceId);
 
         Assert.True(removed?.StatusCode == HttpStatusCode.NoContent, $"The removal: {Described(removed)}");
         Assert.True(publishes.Count == 1, $"Expected exactly one publish line in the run; found {publishes.Count}: {string.Join(" | ", publishes)}");
@@ -587,7 +587,7 @@ public sealed partial class ActiveSpaceEndpointTests
             Assert.True(answers[arm].StatusCode == status, $"The {arm} arm: expected {status:D}, got {Described(answers[arm])}");
         }
 
-        var publishes = log.Split('\n').Where(line => line.Contains(MembershipWire.PublishedEvent, StringComparison.Ordinal)).ToList();
+        var publishes = PublishesIn(log, spaceId);
 
         Assert.True(publishes.Count == 1, $"Expected one publish (the committed removal's) across five requests; found {publishes.Count}: {string.Join(" | ", publishes)}");
         Assert.Equal(1, PublishesNaming(log, memberId, spaceId));

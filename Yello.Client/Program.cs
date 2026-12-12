@@ -148,7 +148,8 @@ builder.Services.AddScoped(services => new SyncConnection(
     services.GetRequiredService<ActiveSpaceState>(),
     services.GetRequiredService<TaskPresence>(),
     services.GetRequiredService<SyncStatus>(),
-    services.GetRequiredService<TaskChanges>()));
+    services.GetRequiredService<TaskChanges>(),
+    new SyncEndings((spaceId, token) => SyncProbe.ProbeAsync(services.GetRequiredService<HttpClient>(), spaceId, token))));
 builder.Services.AddScoped(services =>
 {
     var sync = services.GetRequiredService<SyncConnection>();
@@ -164,6 +165,16 @@ builder.Services.AddScoped<DescriptionBuffer>(services => new DescriptionBuffer(
     services.GetRequiredService<HttpClient>(),
     services.GetRequiredService<ITextMergeStrategy>(),
     services.GetRequiredService<SyncConnection>()));
+
+// What the tab shows once access to the active Space has ended: outlives the Space's purge, holds nothing of the Space.
+builder.Services.AddScoped<AccessEnded>();
+builder.Services.AddScoped(services => new AccessEnding(
+    services.GetRequiredService<SyncConnection>(),
+    services.GetRequiredService<DescriptionBuffer>(),
+    services.GetRequiredService<TaskPresence>(),
+    services.GetRequiredService<ActiveSpaceState>(),
+    services.GetRequiredService<SessionState>(),
+    services.GetRequiredService<AccessEnded>()));
 
 var host = builder.Build();
 
@@ -200,12 +211,14 @@ sessionState.AnnounceSignOutWith(() =>
 var activeSpace = host.Services.GetRequiredService<ActiveSpaceState>();
 var spaceDirectory = host.Services.GetRequiredService<SpaceDirectory>();
 var departureNarration = host.Services.GetRequiredService<DepartureNarration>();
+var accessEnded = host.Services.GetRequiredService<AccessEnded>();
 
 sessionState.RegisterPurge(() =>
 {
     activeSpace.Purge();
     spaceDirectory.Forget();
     departureNarration.Forget();
+    accessEnded.Clear();
 
     return Task.CompletedTask;
 });
@@ -223,8 +236,10 @@ _ = activeSpace.RegisterPurge(roleNarrator.Forget);
 // so it sees the first arrival whichever component asks for it first.
 _ = host.Services.GetRequiredService<OwnershipOfferState>();
 
-// THE SYNC CHANNEL, resolved before anything renders so the first arrival in a Space opens it.
+// THE SYNC CHANNEL, resolved before anything renders so the first arrival in a Space opens it, with what ends the Space
+// when the channel says access or the Session ended.
 _ = host.Services.GetRequiredService<SyncConnection>();
+_ = host.Services.GetRequiredService<AccessEnding>();
 
 // The browser's visibility and network events, which bring the channel's detection forward.
 _ = host.Services.GetRequiredService<ConnectivityEvents>().ObserveAsync(host.Services.GetRequiredService<IJSRuntime>());

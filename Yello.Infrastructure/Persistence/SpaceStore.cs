@@ -42,6 +42,9 @@ namespace Yello.Infrastructure.Persistence;
 /// <para>
 /// <b>Every Member's <c>MembershipChanged</c> is recorded before the cascade</b>, while the rows still name them, and published
 /// only once the deletion commits: each Member's open sync connection is closed rather than left open on a Space that is gone.
+/// The Members are read under the Space's Memberships lock, taken after the Projects-per-Space lock, so a Member an
+/// Invitation accept is inserting either commits first and is read here, or queues behind the deletion and meets the
+/// foreign key.
 /// </para>
 /// </remarks>
 /// <param name="dbContext">The request's unit of work.</param>
@@ -56,6 +59,10 @@ internal sealed class SpaceStore(YelloDbContext dbContext, IMembershipChanges me
         dbContext.Spaces.Add(provisioned.Space);
         dbContext.Memberships.Add(provisioned.OwnerMembership);
         dbContext.StatusDefinitions.AddRange(provisioned.Statuses);
+
+        // No lease can exist on a Space that is being created, so nothing acts on it; it is published because every write
+        // of a Membership is, after the creation's commit.
+        membershipChanges.Record(provisioned.OwnerMembership.AccountId, provisioned.Space.Id);
 
         return dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -90,6 +97,7 @@ internal sealed class SpaceStore(YelloDbContext dbContext, IMembershipChanges me
     private async Task<SpaceDeletion> DeleteCoreAsync(Guid spaceId, CancellationToken cancellationToken)
     {
         await ApplicationLocks.TakeProjectsPerSpaceAsync(dbContext, cancellationToken).ConfigureAwait(false);
+        await ApplicationLocks.TakeMembershipsAsync(dbContext, cancellationToken).ConfigureAwait(false);
 
         var members = await dbContext.Memberships
             .AsNoTracking()

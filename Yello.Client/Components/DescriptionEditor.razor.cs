@@ -52,6 +52,7 @@ public sealed partial class DescriptionEditor : IAsyncDisposable, IDescriptionVi
     private bool _windowOpen;
     private bool _attached;
     private bool _failureShown;
+    private bool _focusRegion;
 
     // What the field showed when it was last written or recorded: the text a keystroke is compared with.
     private string _written = string.Empty;
@@ -198,8 +199,9 @@ public sealed partial class DescriptionEditor : IAsyncDisposable, IDescriptionVi
         _session.Detach(this);
 
         // A failure that cannot be mended has been shown with the text to copy; closing the panel is the person's choice to
-        // move on, so the Task opens afresh next time instead of staying frozen until the Space is left.
-        if (_failureShown && _session.FailedForGood)
+        // move on, so the Task opens afresh next time instead of staying frozen until the Space is left. Text a lowered Role
+        // left unsent goes the same way.
+        if ((_failureShown && _session.FailedForGood) || _session.Demoted)
         {
             Buffer.Drop(_session);
         }
@@ -223,10 +225,31 @@ public sealed partial class DescriptionEditor : IAsyncDisposable, IDescriptionVi
         _loaded = true;
     }
 
+    /// <summary>
+    /// A Role lowered while the field is open: its last keystrokes are recorded and it is let go before the render that
+    /// removes it, the session ends with the person's unsent text kept as not saved, and focus goes to the region once the
+    /// rendered text is in place, so it lands neither on the page body nor outside the panel.
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        if (!CanEdit && _session is { Replica: not null, Demoted: false } session)
+        {
+            Freeze();
+            session.Demote();
+            _focusRegion = true;
+        }
+    }
+
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         _failureShown |= _session is { FailedForGood: true };
+
+        if (_focusRegion && !Editing)
+        {
+            _focusRegion = false;
+            await QuietlyAsync(() => _heading.FocusAsync().AsTask());
+        }
 
         if (!Editing)
         {
@@ -291,6 +314,19 @@ public sealed partial class DescriptionEditor : IAsyncDisposable, IDescriptionVi
             Detach();
             StateHasChanged();
         });
+
+    /// <inheritdoc />
+    void IDescriptionView.Freeze() => Freeze();
+
+    private void Freeze()
+    {
+        if (_attached)
+        {
+            Record();
+        }
+
+        Detach();
+    }
 
     private void StatusChanged(object? sender, EventArgs args) =>
         _ = InvokeAsync(() =>

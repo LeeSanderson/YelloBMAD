@@ -2,6 +2,8 @@ using System.Data.Common;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Xunit;
 using Yello.Contracts;
 using Yello.Contracts.Spaces;
@@ -132,7 +134,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <c>present</c> and never joined receives <c>task-deleted { taskId }</c> after the Owner deletes the Task.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - EndTask sends task-deleted to editing leases only; present connections are not told yet")]
+    [Fact]
     [Trait("Requirement", "FR-23")]
     [Trait("Requirement", "AD-8")]
     [Trait("Priority", "P1")]
@@ -173,7 +175,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// answers a <c>ping</c> afterwards.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC11 - Account deletion ends the Account's connections before its first leave, so a refusal after it has already closed them")]
+    [Fact]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "AD-9")]
     [Trait("Requirement", "FR-6")]
@@ -234,7 +236,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// welcome, is closed <c>4401 session-ended</c> by the Host's in-memory deadline, well before the idle limit.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC11 - the Session's expiry is checked only when a frame arrives, so an idle socket outlives its Session")]
+    [Fact]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "AD-8")]
     [Trait("Requirement", "AD-10")]
@@ -269,7 +271,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// the deletion answers <c>204</c> and the accepted Account holds no Membership in a Space that no longer exists.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC11 - the Invitation accept inserts the Membership without taking the Memberships lock")]
+    [Fact]
     [Trait("Requirement", "FR-34")]
     [Trait("Requirement", "AD-9")]
     [Trait("Requirement", "FR-14")]
@@ -332,7 +334,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// the created Space.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC11 - Space creation and registration insert the Owner Membership without a publish (Q9)")]
+    [Fact]
     [Trait("Requirement", "AD-9")]
     [Trait("Priority", "P2")]
     public async Task Registration_and_Space_creation_publish_the_Owner_Membership_they_insert()
@@ -358,6 +360,135 @@ public sealed partial class ActiveSpaceEndpointTests
 
         Assert.Equal(1, PublishesNaming(log, accountId, personalSpace));
         Assert.Equal(1, PublishesNaming(log, accountId, createdSpace));
+    }
+
+    /// <summary>
+    /// A request already past the boundary puts no presence back for an Account removed under it: a Member who has never
+    /// been present asks for the Space while a held transaction deletes its Membership; the request's presence entry waits
+    /// on that row (<c>LCK_M_%</c>), and once the removal commits it writes nothing and the request is answered as the next
+    /// one would be: the boundary <c>404</c>, never a <c>500</c>.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    [Trait("Requirement", "FR-34")]
+    [Trait("Requirement", "NFR-8")]
+    [Trait("Priority", "P2")]
+    public async Task A_request_past_the_boundary_puts_no_presence_back_for_a_Member_removed_under_it()
+    {
+        var database = Available();
+        var wire = Wire();
+        var world = default(SyncWorld);
+        var joinerId = Guid.Empty;
+        WireResponse? read = null;
+
+        await fixture.Hosts.RunAsync(fixture.ConnectionString!, Configured, async client =>
+        {
+            world = await SyncWorldAsync(client, database, wire, "member");
+
+            var address = RandomAddress();
+            var joiner = await SignedInAsync(client, address);
+
+            joinerId = await AccountIdOfAsync(database, address);
+            await wire.AddMembershipAsync(world.SpaceId, joinerId, "member");
+
+            var membershipId = (await wire.MembershipOfAsync(world.SpaceId, joinerId)).Id;
+            var cancellationToken = TestContext.Current.CancellationToken;
+
+            await using var holder = await database.OpenForSpaceAsync(world.SpaceId, cancellationToken);
+            await using var observer = await database.OpenWithoutSpaceContextAsync(cancellationToken);
+            await using var held = await holder.BeginTransactionAsync(cancellationToken);
+
+            await RemoveUncommittedAsync(holder, held, membershipId, cancellationToken);
+
+            var reading = joiner.GetAsync(SpaceRoutes.ActiveOf(world.SpaceId));
+
+            await TaskWire.WaitUntilBlockedOnALockAsync(observer, 1, reading, cancellationToken);
+            await held.CommitAsync(cancellationToken);
+
+            read = await reading;
+        });
+
+        Assert.True(read?.StatusCode is HttpStatusCode.NotFound, Described(read));
+        Assert.Equal(0, await PresenceRowsAsync(database, world.SpaceId, joinerId));
+    }
+
+    /// <summary>
+    /// A <c>MembershipChanged</c> is delivered only once its commit is visible: a subscriber that, on delivery, reads the
+    /// Membership on a fresh connection sees the Role the unit of work wrote, through the product's resolver and publisher.
+    /// Published before the commit, the read would see the Role from before it.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    [Trait("Requirement", "AD-9")]
+    [Trait("Priority", "P2")]
+    public async Task A_Membership_change_is_delivered_only_once_its_commit_is_visible_to_another_connection()
+    {
+        var database = Available();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var account = SpaceSeeding.NewAccount();
+        var spaceId = Guid.NewGuid();
+        var membership = SpaceSeeding.NewMembership(spaceId, account.Id, Yello.Domain.Memberships.Role.Member);
+
+        await SpaceSeeding.SeedAsync(database, spaceId, context =>
+        {
+            context.Accounts.Add(account);
+            context.Spaces.Add(SpaceSeeding.NewSpace(spaceId));
+            context.Memberships.Add(membership);
+        }, cancellationToken);
+
+        var seen = new List<string?>();
+        var subscriber = new ReadingSubscriber(change => seen.Add(RoleOnAFreshConnection(fixture.ConnectionString!, change)));
+        var publisher = new Yello.Infrastructure.Memberships.MembershipChangePublisher(
+            [subscriber],
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Yello.Infrastructure.Memberships.MembershipChangePublisher>.Instance);
+        var scope = new Yello.Infrastructure.Persistence.SpaceScope();
+
+        await using (var context = database.CreateContext(scope))
+        {
+            await using var unitOfWork = await new Yello.Infrastructure.Persistence.MembershipActiveSpaceResolver(context, scope, membershipChanges: publisher)
+                .BeginAsync(account.Id, spaceId, cancellationToken);
+
+            Assert.NotNull(unitOfWork);
+
+            await using var update = context.Database.GetDbConnection().CreateCommand();
+
+            update.Transaction = context.Database.CurrentTransaction!.GetDbTransaction();
+            update.CommandText = "UPDATE dbo.[Membership] SET Role = 'Viewer' WHERE Id = @id";
+            update.Parameters.Add(new SqlParameter("@id", membership.Id));
+
+            Assert.Equal(1, await update.ExecuteNonQueryAsync(cancellationToken));
+
+            publisher.Record(account.Id, spaceId);
+            await unitOfWork.CompleteAsync(cancellationToken);
+        }
+
+        Assert.Equal(["Viewer"], seen);
+    }
+
+    /// <summary>
+    /// The Membership's Role read on its own connection, synchronously, under the Space's key: the subscriber runs inside the
+    /// publish, so the read happens exactly where delivery does.
+    /// </summary>
+    private static string? RoleOnAFreshConnection(string connectionString, Yello.Application.Memberships.MembershipChanged change)
+    {
+        using var connection = new SqlConnection(connectionString);
+
+        connection.Open();
+
+        using (var context = connection.CreateCommand())
+        {
+            context.CommandText = "EXEC sp_set_session_context @key = N'SpaceId', @value = @value, @read_only = 1";
+            context.Parameters.Add(new SqlParameter("@value", System.Data.SqlDbType.Variant) { Value = change.SpaceId });
+            context.ExecuteNonQuery();
+        }
+
+        using var read = connection.CreateCommand();
+
+        read.CommandText = "SELECT Role FROM dbo.[Membership] WHERE SpaceId = @space AND AccountId = @account";
+        read.Parameters.Add(new SqlParameter("@space", change.SpaceId));
+        read.Parameters.Add(new SqlParameter("@account", change.AccountId));
+
+        return read.ExecuteScalar() as string;
     }
 
     /// <summary>
@@ -387,5 +518,14 @@ public sealed partial class ActiveSpaceEndpointTests
         command.Parameters.Add(new SqlParameter("@space", spaceId));
 
         return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// A subscriber that hands each delivered change to a callback, on the publishing thread.
+    /// </summary>
+    private sealed class ReadingSubscriber(Action<Yello.Application.Memberships.MembershipChanged> delivered)
+        : Yello.Application.Memberships.IMembershipChangeSubscriber
+    {
+        public void OnMembershipChanged(Yello.Application.Memberships.MembershipChanged change) => delivered(change);
     }
 }

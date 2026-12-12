@@ -20,7 +20,7 @@ public sealed partial class DesignFoundationGateTests
     /// </summary>
     /// <param name="property">The property, or its prefix for the border.</param>
     /// <param name="token">The token its value names.</param>
-    [Theory(Skip = "red: AC4 - no description-editor-readonly rule exists yet")]
+    [Theory]
     [InlineData("background", "var(--surface-page)")]
     [InlineData("color", "var(--text-muted)")]
     [InlineData("border", "var(--revoked-edge)")]
@@ -40,7 +40,7 @@ public sealed partial class DesignFoundationGateTests
     /// <summary>
     /// The read-only variant never takes the danger colour and declares no transition or animation.
     /// </summary>
-    [Fact(Skip = "red: AC4 - no description-editor-readonly rule exists yet")]
+    [Fact]
     [Trait("Requirement", "UX-DR10")]
     [Trait("Requirement", "FR-34")]
     public void The_read_only_description_editor_never_takes_the_danger_colour_and_never_moves()

@@ -534,7 +534,7 @@ public sealed partial class ActiveSpaceEndpointTests
             changed = await ChangeRoleOverWireAsync(owner, spaceId, (await wire.MembershipOfAsync(spaceId, memberId)).Id, "viewer");
         });
 
-        var publishes = log.Split('\n').Where(line => line.Contains(MembershipWire.PublishedEvent, StringComparison.Ordinal)).ToList();
+        var publishes = PublishesIn(log, spaceId);
 
         Assert.True(changed?.StatusCode == HttpStatusCode.OK, $"The change: {Described(changed)}");
         Assert.True(PublishesNaming(log, memberId, spaceId) == 1, $"Expected one publish naming the target and the Space; the publish lines were: {string.Join(" | ", publishes)}");
@@ -603,7 +603,7 @@ public sealed partial class ActiveSpaceEndpointTests
             Assert.True(answers[arm].StatusCode == status, $"The {arm} arm: expected {status:D}, got {Described(answers[arm])}");
         }
 
-        var publishes = log.Split('\n').Where(line => line.Contains(MembershipWire.PublishedEvent, StringComparison.Ordinal)).ToList();
+        var publishes = PublishesIn(log, spaceId);
 
         Assert.True(publishes.Count == 1, $"Expected one publish (the committed change's) across six requests; found {publishes.Count}: {string.Join(" | ", publishes)}");
         Assert.Equal(1, PublishesNaming(log, memberId, spaceId));
@@ -917,6 +917,15 @@ public sealed partial class ActiveSpaceEndpointTests
             "BLOCK AFTER INSERT must stay Space-only (AD-24); Membership's predicates are: " + described);
         Assert.True(predicates.Count(row => row[0] == "FILTER") == 1, "The FILTER predicate is unchanged; Membership's predicates are: " + described);
     }
+
+    /// <summary>
+    /// The <see cref="MembershipWire.PublishedEvent"/> lines in <paramref name="log"/> that name the Space: registering an
+    /// Account publishes its Personal Space's Owner Membership, which a count of the case's own Space must leave out.
+    /// </summary>
+    private static List<string> PublishesIn(string log, Guid spaceId) =>
+        [.. log.Split('\n').Where(line =>
+            line.Contains(MembershipWire.PublishedEvent, StringComparison.Ordinal)
+            && line.Contains(spaceId.ToString("D"), StringComparison.OrdinalIgnoreCase))];
 
     /// <summary>
     /// How many <see cref="MembershipWire.PublishedEvent"/> lines in <paramref name="log"/> name both the Account and the

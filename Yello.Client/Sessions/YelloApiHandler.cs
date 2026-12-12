@@ -45,6 +45,12 @@ namespace Yello.Client.Sessions;
 /// <param name="activeSpace">The tab's active Space, told the Role each Space-scoped answer was judged under.</param>
 public sealed class YelloApiHandler(SessionState session, ActiveSpaceState activeSpace) : DelegatingHandler
 {
+    /// <summary>
+    /// The <see cref="ActiveSpaceState.Stamp"/> of the request an answer came from, on <see cref="HttpRequestMessage.Options"/>,
+    /// so a page that reads a Role from the answer's body can judge its age as this handler judges the header's.
+    /// </summary>
+    public static readonly HttpRequestOptionsKey<long> StartedAt = new("yello-started-at");
+
     /// <inheritdoc />
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -77,6 +83,10 @@ public sealed class YelloApiHandler(SessionState session, ActiveSpaceState activ
         // disclosure UX-DR30 forbids, reached by the other door. Found at code review on 2026-09-19.
         using var linked = session.LinkToSession(cancellationToken);
 
+        var startedAt = activeSpace.Stamp();
+
+        request.Options.Set(StartedAt, startedAt);
+
         var response = await base.SendAsync(request, linked.Token).ConfigureAwait(false);
 
         if (IsSessionEnded(request, response))
@@ -87,7 +97,7 @@ public sealed class YelloApiHandler(SessionState session, ActiveSpaceState activ
         {
             // Before the caller reads the answer, so a drop is narrated and applied before any surface acts on it - a
             // refusal's copy included.
-            await activeSpace.ReconcileAsync(spaceId, role, cancellationToken).ConfigureAwait(false);
+            await activeSpace.ReconcileAsync(spaceId, role, startedAt, cancellationToken).ConfigureAwait(false);
         }
         else
         {

@@ -191,18 +191,19 @@ internal sealed partial class SyncLeaseRegistry(IServiceScopeFactory scopes, ILo
     internal void Invalidate(MembershipChanged change)
     {
         var affected = ConnectionsOf(key => key.AccountId == change.AccountId && key.SpaceId == change.SpaceId);
+        var deciding = OwedUnlessSuspended(affected);
 
-        if (affected.Count == 0)
+        if (deciding.Count == 0)
         {
             return;
         }
 
-        foreach (var connection in affected)
+        foreach (var connection in deciding)
         {
             connection.Lease.MarkPending();
         }
 
-        _ = Task.Run(() => DecideAsync(change, affected, confirmSession: false));
+        _ = Task.Run(() => DecideAsync(change, deciding, confirmSession: false));
     }
 
     /// <summary>
@@ -232,14 +233,16 @@ internal sealed partial class SyncLeaseRegistry(IServiceScopeFactory scopes, ILo
 
     /// <summary>
     /// Ends every editing lease on a deleted Task: the places are freed at once, and each connection is told
-    /// <c>task-deleted</c> off the caller's thread, after any frame it is serving. The connections stay open: a Task's end
-    /// is per Task, not per connection.
+    /// <c>task-deleted</c> off the caller's thread, after any frame it is serving. A connection present on the Task without
+    /// an editing lease - a Viewer, or an editor that never joined - is told too, so no open panel is left on a Task that is
+    /// gone. The connections stay open: a Task's end is per Task, not per connection.
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <param name="taskId">The deleted Task.</param>
     internal void EndTask(Guid spaceId, Guid taskId)
     {
         List<SyncConnection> editors = [];
+        List<SyncConnection> present = [];
 
         Guarded(() =>
         {
@@ -247,11 +250,18 @@ internal sealed partial class SyncLeaseRegistry(IServiceScopeFactory scopes, ILo
             {
                 editors.AddRange(held);
             }
+
+            present.AddRange(PresentOnGuarded(spaceId, taskId).Where(connection => !editors.Contains(connection)));
         });
 
         foreach (var connection in editors)
         {
             connection.TaskEnded(taskId);
+        }
+
+        foreach (var connection in present)
+        {
+            connection.TellTaskDeletedWhilePresent(taskId);
         }
     }
 

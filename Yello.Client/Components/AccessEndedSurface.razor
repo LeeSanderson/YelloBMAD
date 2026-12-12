@@ -1,0 +1,95 @@
+@using Yello.Client.Spaces
+
+@inject AccessEnded Ended
+@inject ActiveSpaceState ActiveSpace
+@inject NavigationManager Navigation
+@inject IStringLocalizer<ClientCopy> Localizer
+
+@implements IDisposable
+
+@*
+    ACCESS ENDED: what a tab shows once the Space it was in has been purged under it. The banner says it, names no Space,
+    takes focus when it appears and stays until Dismiss; the person's own text that was never admitted follows it in
+    reading order, in the description field made readonly.
+
+    READONLY, NEVER INERT OR DISABLED: both take the text out of the accessibility tree and leave it selectable only by
+    pointer, and the person must be able to reach it by keyboard and copy it.
+
+    THE ALERT IS IN THE DOM, EMPTY, FROM THE FIRST RENDER, so its sentence is a change to a live region and is heard; a
+    region inserted already holding it is not announced by every screen reader.
+
+    THE WAY ON is the context bar's switcher, which reads the Spaces afresh; nothing here routes to a remembered Space.
+*@
+
+<section class="@(Ended.Active ? "access-notice" : "access-notice access-notice--idle")">
+    <div class="access-notice__banner" role="alert" tabindex="-1" @ref="_banner">
+        @if (Ended.BannerShown)
+        {
+            <p>@Localizer["AccessEnded"]</p>
+
+            @if (Ended.Retained is not null)
+            {
+                <p>@Localizer["AccessEndedNotSaved"]</p>
+            }
+
+            <button type="button" class="button-secondary" @onclick="Ended.Dismiss">@Localizer["AccessEndedDismiss"]</button>
+        }
+    </div>
+
+    @if (Ended.Active && Ended.Retained is { } retained)
+    {
+        <textarea class="description-editor description-editor-readonly" readonly aria-label="@Localizer["AccessEndedNotSaved"]" value="@retained"></textarea>
+    }
+</section>
+
+@code {
+    private ElementReference _banner;
+    private int _focused;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        Ended.Changed += OnEndedChanged;
+        ActiveSpace.Changed += OnActiveSpaceChanged;
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Ended.Changed -= OnEndedChanged;
+        ActiveSpace.Changed -= OnActiveSpaceChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Ended.BannerShown && Ended.Shown != _focused)
+        {
+            _focused = Ended.Shown;
+
+            try
+            {
+                await _banner.FocusAsync();
+            }
+            catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException)
+            {
+                // The banner is still heard as an alert.
+            }
+        }
+    }
+
+    private void OnEndedChanged(object? sender, EventArgs args) => _ = InvokeAsync(StateHasChanged);
+
+    // An arrival in a Space, this one again included, is a fresh start.
+    private void OnActiveSpaceChanged(object? sender, EventArgs args)
+    {
+        if (ActiveSpace.Current is not null)
+        {
+            Ended.Clear();
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) => Ended.Clear();
+}

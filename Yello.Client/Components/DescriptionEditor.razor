@@ -25,6 +25,9 @@
 
     A TASK DELETED WHILE IT IS EDITED: the region says so and keeps the person's text, unsent included, as text.
 
+    A ROLE LOWERED WHILE IT IS EDITED: the field goes and the description is rendered in its place, under the same heading,
+    which takes focus; the person's own text the server never admitted follows it as text, said to be not saved.
+
     THE CHANNEL'S STATE is one polite status in the region, present from the first render so its first sentence is heard:
     disconnected past the grace, sent once the reconnect's resend is admitted, or not sent - with the person's text kept
     below as text they can select and copy, and a Try again where trying again can help. Never a dialog, never focus.
@@ -65,6 +68,12 @@
     @if (!Editing && Shown.Length > 0)
     {
         <p class="task-detail__description-text">@Shown</p>
+    }
+
+    @if (_session?.NotSaved is { } notSaved)
+    {
+        <p class="task-detail__description-not-saved">@Localizer["AccessEndedNotSaved"]</p>
+        <p class="task-detail__description-text">@notSaved</p>
     }
 
     @if (!Editing && Shown.Length == 0 && _loaded && _session is { ReadFailed: true })

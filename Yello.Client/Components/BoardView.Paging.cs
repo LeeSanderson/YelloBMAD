@@ -288,8 +288,9 @@ public sealed partial class BoardView
     private async Task UseRereadBoardAsync(BoardResponse board, int generation)
     {
         var held = EndHeld();
-        var kept = held ?? _activeTaskId ?? _focusCard;
+        var kept = held ?? _activeTaskId ?? _focusCard ?? _openTaskId;
         var keptIn = kept is { } keptId ? CountedIn(keptId) : null;
+        var openIn = _openTaskId is { } openId ? CountedIn(openId) : null;
 
         _columns = [.. board.Columns.Select(column => new ColumnState(column.StatusId, column.Name, column.Total, [.. column.Tasks.Where(task => !_deleted.Contains(task.Id))], column.NextAfter))];
         ForgetSelectionThatLeft();
@@ -303,6 +304,13 @@ public sealed partial class BoardView
         }
 
         Readmit();
+
+        // A re-read that no longer finds the open Task says so, rather than letting the panel vanish with it still open.
+        if (_openTaskId is { } open && OpenTask is null)
+        {
+            _ = TaskGone(open, openIn);
+        }
+
         KeepFocusIdentity(kept, keptIn);
         Returned(held);
     }

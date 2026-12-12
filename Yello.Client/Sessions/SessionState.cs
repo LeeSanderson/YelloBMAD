@@ -68,6 +68,9 @@ public sealed class SessionState : IDisposable
     /// </remarks>
     private CancellationTokenSource _inFlight = new();
 
+    // Moves on every sign-in and every end, so whatever was filled under one Session can tell it is no longer the tab's.
+    private int _identity;
+
     /// <summary>
     /// Whether this client believes it holds a Session.
     /// </summary>
@@ -132,6 +135,7 @@ public sealed class SessionState : IDisposable
     /// </remarks>
     public void SignedIn()
     {
+        _identity++;
         IsSignedIn = true;
         AntiforgeryRequestToken = null;
     }
@@ -145,6 +149,19 @@ public sealed class SessionState : IDisposable
     /// <param name="antiforgeryRequestToken">The token from the anti-forgery endpoint.</param>
     public void HoldAntiforgeryToken(string? antiforgeryRequestToken) =>
         AntiforgeryRequestToken = antiforgeryRequestToken;
+
+    /// <summary>
+    /// Marks the Session the tab holds now, for <see cref="Holds"/>.
+    /// </summary>
+    /// <returns>The mark.</returns>
+    public int Mark() => _identity;
+
+    /// <summary>
+    /// Whether the Session marked by <paramref name="mark"/> is still the tab's: no sign-out, Session end or sign-in since.
+    /// </summary>
+    /// <param name="mark">A <see cref="Mark"/>.</param>
+    /// <returns>Whether it is.</returns>
+    public bool Holds(int mark) => mark == _identity;
 
     /// <summary>
     /// Registers something to be discarded when a Session ends.
@@ -206,6 +223,7 @@ public sealed class SessionState : IDisposable
 
     private async Task EndAsync(Func<Task>? announce)
     {
+        _identity++;
         IsSignedIn = false;
         AntiforgeryRequestToken = null;
 

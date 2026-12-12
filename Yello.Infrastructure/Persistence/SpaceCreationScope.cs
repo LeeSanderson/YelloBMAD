@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore.Storage;
 using Yello.Application.Spaces;
+using Yello.Infrastructure.Memberships;
 
 namespace Yello.Infrastructure.Persistence;
 
@@ -34,7 +35,15 @@ namespace Yello.Infrastructure.Persistence;
 /// <param name="dbContext">The request's unit of work.</param>
 /// <param name="accountScope">The request's Account scope.</param>
 /// <param name="spaceScope">The request's Space scope.</param>
-internal sealed class SpaceCreationScope(YelloDbContext dbContext, AccountScope accountScope, SpaceScope spaceScope)
+/// <param name="membershipChanges">
+/// The request's <c>MembershipChanged</c> publisher: the new Owner Membership is published once the creation has committed,
+/// never on a rollback. Optional, so a scope built outside a request still constructs.
+/// </param>
+internal sealed class SpaceCreationScope(
+    YelloDbContext dbContext,
+    AccountScope accountScope,
+    SpaceScope spaceScope,
+    MembershipChangePublisher? membershipChanges = null)
     : ISpaceCreationScope
 {
     /// <inheritdoc />
@@ -50,7 +59,7 @@ internal sealed class SpaceCreationScope(YelloDbContext dbContext, AccountScope 
             accountScope.Narrow(accountId);
             spaceScope.Narrow(spaceId);
 
-            return new UnitOfWork(transaction, new SpaceCreationContext(accountId, spaceId), accountScope, spaceScope);
+            return new UnitOfWork(transaction, new SpaceCreationContext(accountId, spaceId), accountScope, spaceScope, new CommitHooks(null, membershipChanges));
         }
         catch
         {
@@ -68,20 +77,34 @@ internal sealed class SpaceCreationScope(YelloDbContext dbContext, AccountScope 
         IDbContextTransaction transaction,
         SpaceCreationContext context,
         AccountScope accountScope,
-        SpaceScope spaceScope)
+        SpaceScope spaceScope,
+        CommitHooks hooks)
         : ISpaceCreationUnitOfWork
     {
+        private bool _completed;
+
         /// <inheritdoc />
         public SpaceCreationContext Context => context;
 
         /// <inheritdoc />
-        public Task CompleteAsync(CancellationToken cancellationToken) => transaction.CommitAsync(cancellationToken);
+        public async Task CompleteAsync(CancellationToken cancellationToken)
+        {
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            _completed = true;
+
+            hooks.Committed();
+        }
 
         /// <inheritdoc />
         public ValueTask DisposeAsync()
         {
             accountScope.Clear();
             spaceScope.Clear();
+
+            if (!_completed)
+            {
+                hooks.Discarded();
+            }
 
             return transaction.DisposeAsync();
         }

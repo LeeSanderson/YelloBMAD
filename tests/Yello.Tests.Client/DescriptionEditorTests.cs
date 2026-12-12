@@ -320,8 +320,8 @@ public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
     }
 
     /// <summary>
-    /// A Role re-read lower while the panel is open swaps the editor for the rendered text in place: the panel, the region and
-    /// its heading stay, and the textarea goes.
+    /// A Role re-read lower while the panel is open is narrated inside the panel first, then swaps the editor for the
+    /// rendered text in place: the panel, the region and its heading stay, and the textarea goes.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -342,10 +342,18 @@ public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
 
             api.Roles[Northwind] = "viewer";
 
+            await page.EvaluateAsync(LogNarrationAndFieldRemoval, NowAViewerCopy);
             await page.EvaluateAsync("path => Blazor.navigateTo(path)", ClientBoard());
             await page.Locator(RoleChip, new PageLocatorOptions { HasText = "Viewer" }).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
             await page.Locator($"{Dialog} {Editor}").WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached, Timeout = Timeout });
 
+            var log = await DemotionLogAsync(page);
+            var narration = Array.Find(log, entry => entry.Kind == "narration");
+            var removal = Array.Find(log, entry => entry.Kind == "removed");
+
+            Assert.NotNull(narration);
+            Assert.NotNull(removal);
+            Assert.True(narration.Batch < removal.Batch, $"The narration (callback {narration.Batch}) did not render before the field left (callback {removal.Batch}).");
             Assert.Equal(1, await page.Locator(Dialog).CountAsync());
             Assert.Equal(1, await page.Locator($"{Dialog} {Region}").CountAsync());
             Assert.Contains("still readable", await page.Locator($"{Dialog} {Region}").InnerTextAsync(), StringComparison.Ordinal);

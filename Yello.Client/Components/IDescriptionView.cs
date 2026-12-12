@@ -18,4 +18,10 @@ internal interface IDescriptionView
     /// </summary>
     /// <returns>A task.</returns>
     Task DeletedAsync();
+
+    /// <summary>
+    /// Records whatever the field holds that was not yet recorded and lets go of it, synchronously: the field is about to go,
+    /// and its last keystrokes must be kept rather than dropped.
+    /// </summary>
+    void Freeze();
 }

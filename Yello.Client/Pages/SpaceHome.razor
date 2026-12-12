@@ -29,15 +29,15 @@
     creation meets renders the one refusal surface. Each row links to its Board (story 2.2).
 *@
 
-@* Rendered empty from this page's first render and filled once the Space has answered (story 4.4, ledger :550,
-   Q15 (a)): a status region inserted already holding its sentence is not announced by every screen reader. Only when
-   there is a sentence to say, so a page that says nothing - a refusal included - is exactly as it was (AD-3). *@
-@if (_narration is not null)
-{
-    <p class="space-home__narration" role="status">@_shown</p>
-}
-
 <SpaceArrival SpaceId="@SpaceId" Context="arrival">
+    @* Rendered empty with the arrival's content and filled a render later (AfterArrival): a status region inserted
+       already holding its sentence is not announced by every screen reader. Inside the arrival, so a refusal never has an
+       empty region above it; and only when there is a sentence to say, so a page that says nothing is exactly as it was. *@
+    @if (_narration is not null)
+    {
+        <p class="space-home__narration" role="status">@_shown</p>
+    }
+
     <div class="space-home">
         <PageHeading>@Localizer["SpaceHomeHeading"]</PageHeading>
 

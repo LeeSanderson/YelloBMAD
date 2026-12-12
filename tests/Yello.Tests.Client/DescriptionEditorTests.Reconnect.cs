@@ -485,8 +485,8 @@ public sealed partial class DescriptionEditorTests
     }
 
     /// <summary>
-    /// A removal during the reconnect (<c>4403 access-ended</c>) ends the channel: nothing is resent, the text stays visible,
-    /// and it is not the reconciliation failure, nor "sent".
+    /// A removal during the reconnect (<c>4403 access-ended</c>) ends the channel: nothing is resent, the access-ended banner
+    /// shows the text typed while away <c>readonly</c>, and it is not the reconciliation failure, nor "sent".
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -519,9 +519,10 @@ public sealed partial class DescriptionEditorTests
 
             Assert.Equal(attempts + 1, api.SyncUrls.Count);
             Assert.Empty(api.SyncFramesOfType(ChangesFrame));
-            Assert.Contains("after the removal", await region.InnerTextAsync(), StringComparison.Ordinal);
-            Assert.Equal(0, await region.GetByText(NotSentCopy).CountAsync());
-            Assert.Equal(0, await region.GetByText(SentCopy).CountAsync());
+            await Assertions.Expect(Banner(page)).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = Timeout });
+            Assert.Contains("after the removal", await page.Locator(Retained).InputValueAsync(), StringComparison.Ordinal);
+            Assert.Equal(0, await page.GetByText(NotSentCopy).CountAsync());
+            Assert.Equal(0, await page.GetByText(SentCopy).CountAsync());
         }
     }
 

@@ -1057,6 +1057,25 @@ needs no container and runs in seconds.
 - **A read that fails without a refusal** is the held read released with another status (`HoldSpaceReadAsync`,
   `ReleaseSpaceRead`), and every such case has a control proving that a `404` still shows "Not available.".
 
+## When access ends - added by story 7.7
+
+- **Removal and Session end arrive as close codes, queued behind what was already sent.** `FakeSyncHub.Close(page, code,
+  reason)` closes after the frames already queued, so a burst that ends in `4403 access-ended` is a real burst.
+  `api.CloseSync(code, reason)` closes the one page's socket at once.
+- **Removed while disconnected is `KeepSyncDown` plus `ArrivalRefusals[space] = 404`.** A browser socket hides the
+  upgrade's status, so the client reads the active Space once per failed attempt before `welcome`; the `404` on that read
+  is what resolves it. A case that wants a tab idle (no request at all) gives it a channel (`InstallWithSyncAsync`):
+  without one, each failed attempt reads the Space.
+- **A Task deleted under an open panel** is `api.SendTaskDeleted(taskId)` for a page that joined the Task and
+  `api.SendTaskDeletedToThePresent(taskId)` for one only present on it (a Viewer, or a Member who never typed).
+- **A Role from an older request** is `HoldSpaceReadAsync` with `ReleaseSpaceReadCarrying(role)`: only the held answer
+  carries the older Role, so a read the client sends meanwhile is never made to look stale.
+- **The order "purge, then announce" has a plant**: announcing before `ActiveSpaceState.Purge` in `AccessEnding` turns
+  `A_burst_ending_in_4403_discloses_nothing_of_the_Space_after_the_banner` red, through a `MutationObserver` that records
+  the page's whole text at every mutation once the banner is in it.
+- **Server races still wait on `LCK_M_%`**: the Invitation accept against a Space deletion, and a request past the
+  boundary against a removal of its Member, never on timing.
+
 ## CI: the PR stage - built by story 1.10
 
 `.github/workflows/ci.yml` runs on every push and pull request to `main`. Its `test` job runs these
