@@ -16,7 +16,12 @@ namespace Yello.Tests.Client;
 /// <para>
 /// <b>It admits as the Host does</b>: strictly, change by change, answering the refused positions, the version and what the
 /// sender lacks, and relaying only what it newly appended. A single page keeps using <see cref="FakeYelloApi"/>'s own
-/// channel unchanged; a page opts in with <see cref="ConnectAsync"/>.
+/// channel unchanged; a page opts in with <see cref="ConnectAsync(FakeYelloApi, IPage)"/>.
+/// </para>
+/// <para>
+/// <b>Presence as the Host fans it out</b>: one Task per connection, a full state per Task sent to every page with the
+/// page's own Membership left out, a snapshot after the welcome, and people with no page added by
+/// <see cref="PresentElsewhere"/>. The frame types are literals until the contract declares them.
 /// </para>
 /// <para>
 /// <b>Latency is the hub's own awaited delay</b>, never a delay in the test: a frame a page sends is served
@@ -37,6 +42,12 @@ internal sealed class FakeSyncHub
     private readonly Dictionary<Guid, ITextReplica> _replicas = [];
 
     private readonly Dictionary<Guid, HashSet<Peer>> _editors = [];
+
+    private readonly HashSet<Peer> _peers = [];
+
+    private readonly Dictionary<Peer, Guid> _presentOn = [];
+
+    private readonly Dictionary<Guid, HashSet<Guid>> _presentElsewhere = [];
 
     private readonly ConcurrentDictionary<Guid, string> _seeds = new();
 
@@ -108,7 +119,17 @@ internal sealed class FakeSyncHub
     /// <param name="api">The page's fake API.</param>
     /// <param name="page">The page.</param>
     /// <returns>A task.</returns>
-    public Task ConnectAsync(FakeYelloApi api, IPage page)
+    public Task ConnectAsync(FakeYelloApi api, IPage page) => ConnectAsync(api, page, Guid.NewGuid());
+
+    /// <summary>
+    /// As <see cref="ConnectAsync(FakeYelloApi, IPage)"/>, with the Membership the page's person holds in the Space, which is
+    /// how the hub names that person to the others in a <c>presence</c> frame and leaves them out of their own.
+    /// </summary>
+    /// <param name="api">The page's fake API.</param>
+    /// <param name="page">The page.</param>
+    /// <param name="membershipId">The page's person's Membership.</param>
+    /// <returns>A task.</returns>
+    public Task ConnectAsync(FakeYelloApi api, IPage page, Guid membershipId)
     {
         ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(page);
@@ -118,7 +139,43 @@ internal sealed class FakeSyncHub
             _seeds.TryAdd(taskId, text);
         }
 
-        return page.RouteWebSocketAsync(SyncAddress, socket => Serve(api, socket));
+        return page.RouteWebSocketAsync(SyncAddress, socket => Serve(api, socket, membershipId));
+    }
+
+    /// <summary>
+    /// People with no page in the test have the Task open: <paramref name="membershipIds"/> replaces who is present on it from
+    /// elsewhere, and every page hears the Task's new state, as the Host fans it out.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    /// <param name="membershipIds">The Memberships present from elsewhere; none to clear them.</param>
+    public void PresentElsewhere(Guid taskId, params Guid[] membershipIds)
+    {
+        lock (_gate)
+        {
+            _presentElsewhere[taskId] = [.. membershipIds];
+            FanOutPresence(taskId);
+        }
+    }
+
+    /// <summary>
+    /// The Task a page's connection is present on, by its person's Membership, or <c>null</c>.
+    /// </summary>
+    /// <param name="membershipId">The page's person's Membership.</param>
+    /// <returns>The Task, or <c>null</c>.</returns>
+    public Guid? PresentOn(Guid membershipId)
+    {
+        lock (_gate)
+        {
+            foreach (var (peer, taskId) in _presentOn)
+            {
+                if (peer.MembershipId == membershipId)
+                {
+                    return taskId;
+                }
+            }
+
+            return null;
+        }
     }
 
     /// <summary>
@@ -175,10 +232,10 @@ internal sealed class FakeSyncHub
 
     private static TaskCompletionSource Released() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private void Serve(FakeYelloApi api, IWebSocketRoute socket)
+    private void Serve(FakeYelloApi api, IWebSocketRoute socket, Guid membershipId)
     {
         var spaceId = Guid.Parse(socket.Url.Split('/')[^2]);
-        var peer = new Peer(socket, this);
+        var peer = new Peer(socket, this, membershipId);
 
         socket.OnClose((_, _) =>
         {
@@ -188,12 +245,83 @@ internal sealed class FakeSyncHub
                 {
                     editors.Remove(peer);
                 }
+
+                _peers.Remove(peer);
+
+                if (_presentOn.Remove(peer, out var left))
+                {
+                    FanOutPresence(left);
+                }
             }
         });
 
         socket.OnMessage(frame => peer.Receive(frame.Text ?? string.Empty));
 
-        peer.Send(new WelcomeFrame(SyncProtocol.Current, api.Roles.TryGetValue(spaceId, out var role) ? role : "owner"));
+        lock (_gate)
+        {
+            peer.Send(new WelcomeFrame(SyncProtocol.Current, api.Roles.TryGetValue(spaceId, out var role) ? role : "owner"));
+            _peers.Add(peer);
+
+            // The snapshot: one frame per Task anyone has open, straight after the welcome.
+            foreach (var taskId in _presentOn.Values.Concat(_presentElsewhere.Where(pair => pair.Value.Count > 0).Select(pair => pair.Key)).Distinct())
+            {
+                peer.Send(PresenceFor(taskId, peer));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Under the gate: every page hears who else is on the Task, never its own person.
+    /// </summary>
+    private void FanOutPresence(Guid taskId)
+    {
+        foreach (var peer in _peers)
+        {
+            peer.Send(PresenceFor(taskId, peer));
+        }
+    }
+
+    /// <summary>
+    /// Under the gate: the Task's full state for one recipient, its own Membership left out.
+    /// </summary>
+    private object PresenceFor(Guid taskId, Peer recipient)
+    {
+        var others = _presentOn.Where(pair => pair.Value == taskId).Select(pair => pair.Key.MembershipId)
+            .Concat(_presentElsewhere.GetValueOrDefault(taskId) ?? [])
+            .Where(membershipId => membershipId != recipient.MembershipId)
+            .Distinct()
+            .ToArray();
+
+        return new { type = "presence", taskId, others };
+    }
+
+    private void Present(Peer peer, Guid taskId)
+    {
+        lock (_gate)
+        {
+            var moved = _presentOn.TryGetValue(peer, out var previous) && previous != taskId;
+
+            _presentOn[peer] = taskId;
+
+            if (moved)
+            {
+                FanOutPresence(previous);
+            }
+
+            FanOutPresence(taskId);
+        }
+    }
+
+    private void Absent(Peer peer, Guid taskId)
+    {
+        lock (_gate)
+        {
+            if (_presentOn.TryGetValue(peer, out var on) && on == taskId)
+            {
+                _presentOn.Remove(peer);
+                FanOutPresence(taskId);
+            }
+        }
     }
 
     private async Task ServeFrameAsync(Peer peer, string text)
@@ -221,6 +349,14 @@ internal sealed class FakeSyncHub
         else if (type == SyncFrameTypes.Changes)
         {
             await ChangesAsync(peer, taskId, root).ConfigureAwait(false);
+        }
+        else if (type == "present")
+        {
+            Present(peer, taskId);
+        }
+        else if (type == "absent")
+        {
+            Absent(peer, taskId);
         }
         else
         {
@@ -357,8 +493,10 @@ internal sealed class FakeSyncHub
     /// One page's socket: what it sent is served in order after the upstream delay, and what is sent to it arrives in order
     /// after the downstream delay.
     /// </summary>
-    private sealed class Peer(IWebSocketRoute socket, FakeSyncHub hub)
+    private sealed class Peer(IWebSocketRoute socket, FakeSyncHub hub, Guid membershipId)
     {
+        internal Guid MembershipId => membershipId;
+
         private readonly Lock _order = new();
 
         private Task _inbound = Task.CompletedTask;

@@ -306,6 +306,37 @@ Each has a recommendation, which is the default. The dev phase decides each as a
 - `_bmad-output/implementation-artifacts/7-3-the-sync-channel-that-carries-no-authority.md` (Q11, AC6, AC11), `7-4-edit-a-description-at-the-same-time-as-someone-else.md` (Previous story intelligence, Review Findings)
 - `_bmad-output/implementation-artifacts/deferred-work.md:59`, `:61`, `:315`, `:842`, `:1002`, `:1019`, `:1023`, `:1202`
 
+### ATDD artifacts - red-phase scaffolds already in the tree
+
+Checklist: `_bmad-output/test-artifacts/atdd-checklist-7-5-see-who-else-is-here.md` (stand-ins, seed constraints, findings, and the existing gates this story must amend).
+
+| Scaffold file | Cases | ACs | Today |
+|---|---|---|---|
+| `tests/Yello.Tests.Slices/Sync/PresenceTimingTests.cs` (`SyncTimingCollection`) | 2 methods, 5 rows: appear (first, after-reconnect), disappear (absent, close, silent) at the default settings | AC2 (P-8, NFR-3) | all skipped |
+| `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.Presence.cs` | 13 methods, 15 rows: fan-out per recipient, snapshot, one Task per connection, Viewer and bound refusals, foreign Task refused, removal, lowered silence deadline, I-16 two Spaces with a planted signal, log, socket-only refresh (present, changes), refresh never inserts, newcomer RACE at 49, already-present fast path | AC1, AC2, AC3, AC9 | 14 rows skipped; **1 green**: `An_Account_already_present_is_served_while_the_newcomer_lock_is_held` |
+| `tests/Yello.Tests.Architecture/PresenceContractGateTests.cs` | 3: locked shapes, no name/email/AccountId member, `present` catalogued to `TaskRoutes.Task` | AC1, AC3 | all skipped (reflection stand-ins) |
+| `tests/Yello.Tests.Architecture/DesignFoundationGateTests.Presence.cs` | 8: sans-family gate, mixed-type markup gate + plant, `presence-arrive` keyframe, widened keyframe translucency gate + plant, avatar size gate + plant | AC7 (ledger `:59`, `:1023`) | 2 skipped; **6 green** (the three gates and their plants) |
+| `tests/Yello.Tests.Client/DescriptionEditorTests.Presence.cs` | 8: two-page panel indicator with no email (plant), unknown-id re-read, cards burst silent (plant), debounce settles once, typing suppresses, other Task never said, present/absent/reconnect, 3 s heartbeat | AC4, AC5, AC6, AC8 | all skipped |
+| `tests/Yello.Tests.Isolation/IsolationCases.Sync.cs` | 2 rows: `ISO-SYNC-PRESENT-FOREIGN-SPACE`, `ISO-SYNC-PRESENT-FOREIGN-TASK-IN-OWN-SPACE` | AC3 | `PendingUntil: "7.5"` (GATE-003 at review) |
+
+Supporting: `SyncWire` (Presence frame builders, `ReceivePresenceAsync`, `PresenceSilenceSetting = "Sync__PresenceSilence"`), `FakeSyncHub` (Presence fan-out, `ConnectAsync(api, page, membershipId)`, `PresentElsewhere`), `FakeYelloApi.Presence.cs` (`SendPresence`), `FakeYelloApi.Sync.cs` (accepts `present`/`absent`).
+
+Green today and left active as standing gates: the newcomer-lock fast path (meaningful once the lock exists: it fails if the refresh path takes it), the mixed-type markup gate, the widened keyframe translucency gate, and the tombstone/live avatar size gate, each with its detector plant.
+
+Dominant finding: the isolation catalogue gate (`IsolationCaseListTests.Every_route_a_frame_reaches_is_mapped_and_its_rows_run_a_socket`) is keyed by route template only, so mapping `present` to `TaskRoutes.Task` turns red every PATCH and DELETE row on that template too. Make the catalogue and the gate method-aware (GET only), and give `SyncCases.Frame` a `present` branch.
+
+Activation order (riskiest assumption first):
+
+1. `PresenceTimingTests.Presence_disappears_from_another_socket_within_ten_seconds` (silent), with `A_silent_present_tab_drops_out_of_the_others_and_keeps_its_connection`: the 3 s heartbeat and 8 s Presence-only deadline are the only way to meet 10 s inside AD-10.
+2. The three `PresenceContractGateTests`, then amend `SyncChannelGateTests`.
+3. Registry and dispatcher cases in `ActiveSpaceEndpointTests.Presence.cs`, then the rest of P-8.
+4. Isolation: the method-aware catalogue gate, the two pending rows, then the I-16 Slices case.
+5. NFR-8: the newcomer RACE case, then the two refresh cases.
+6. Client: present/absent/reconnect, heartbeat, panel indicator, unknown-id re-read, cards, then the three debounce cases.
+7. The sans-family and `presence-arrive` gates once the CSS exists.
+
+Activate one at a time, confirm it fails for the stated reason, then implement. A scaffold that is wrong is corrected and the correction recorded in the Debug Log, not deleted.
+
 ## Dev Agent Record
 
 ### Agent Model Used

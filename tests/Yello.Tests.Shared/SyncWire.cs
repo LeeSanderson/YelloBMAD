@@ -226,6 +226,37 @@ public static class SyncWire
     public static string Ping() => Serialize(new { type = "ping" });
 
     /// <summary>
+    /// The Host setting, by environment-variable name, that lowers the Presence silence deadline for a behaviour case. A
+    /// timing case runs at the default and never sets it.
+    /// </summary>
+    public static string PresenceSilenceSetting => "Sync__PresenceSilence";
+
+    /// <summary>
+    /// <c>present { taskId }</c>: this connection has the Task open. The type is a literal until the contract declares
+    /// <c>SyncFrameTypes.Present</c>.
+    /// </summary>
+    public static string Present(Guid taskId) => Serialize(new { type = "present", taskId });
+
+    /// <summary>
+    /// <c>absent { taskId }</c>: this connection closed the Task. A literal until <c>SyncFrameTypes.Absent</c> exists.
+    /// </summary>
+    public static string Absent(Guid taskId) => Serialize(new { type = "absent", taskId });
+
+    /// <summary>
+    /// Whether a frame is <c>presence</c> for <paramref name="taskId"/>.
+    /// </summary>
+    public static bool IsPresenceFor(JsonElement frame, Guid taskId) =>
+        StringIn(frame, "type") == "presence" && Guid.TryParse(StringIn(frame, "taskId"), out var named) && named == taskId;
+
+    /// <summary>
+    /// The MembershipIds a <c>presence</c> frame names in <c>others</c>; empty when it names none.
+    /// </summary>
+    public static IReadOnlyList<Guid> OthersIn(JsonElement frame) =>
+        frame.TryGetProperty("others", out var others) && others.ValueKind == JsonValueKind.Array
+            ? [.. others.EnumerateArray().Select(item => item.GetGuid())]
+            : [];
+
+    /// <summary>
     /// <c>changes { taskId, changes[], version }</c>: a batch of encoded merge changes and the editor's encoded version,
     /// never text.
     /// </summary>
@@ -364,6 +395,38 @@ public sealed class SyncSocket(ClientWebSocket socket) : IAsyncDisposable
 
         throw new InvalidOperationException(
             $"The channel closed ({CloseCode} {CloseReason}) before a '{type}' frame; received: {string.Join(", ", frames.Select(frame => SyncWire.StringIn(frame, "type")))}.");
+    }
+
+    /// <summary>
+    /// Reads frames until a <c>presence</c> frame for <paramref name="taskId"/> whose <c>others</c> satisfies
+    /// <paramref name="settled"/>, and returns every frame read, that one last.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    /// <param name="settled">What the awaited frame's <c>others</c> must hold.</param>
+    /// <returns>The frames up to and including the awaited one.</returns>
+    public Task<IReadOnlyList<JsonElement>> ReceivePresenceAsync(Guid taskId, Func<IReadOnlyList<Guid>, bool> settled)
+    {
+        ArgumentNullException.ThrowIfNull(settled);
+
+        return ReceivePresenceCoreAsync(taskId, settled);
+    }
+
+    private async Task<IReadOnlyList<JsonElement>> ReceivePresenceCoreAsync(Guid taskId, Func<IReadOnlyList<Guid>, bool> settled)
+    {
+        var frames = new List<JsonElement>();
+
+        while (await ReceiveAsync().ConfigureAwait(false) is { } frame)
+        {
+            frames.Add(frame);
+
+            if (SyncWire.IsPresenceFor(frame, taskId) && settled(SyncWire.OthersIn(frame)))
+            {
+                return frames;
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"The channel closed ({CloseCode} {CloseReason}) before the awaited 'presence' frame for {taskId:D}; received: {string.Join(", ", frames.Select(frame => frame.GetRawText()))}.");
     }
 
     /// <summary>

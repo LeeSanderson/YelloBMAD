@@ -1,6 +1,7 @@
 using System.Net;
 using Yello.Contracts;
 using Yello.Contracts.Sync;
+using Yello.Contracts.Tasks;
 using Yello.Tests.Shared;
 
 namespace Yello.Tests.Isolation;
@@ -57,5 +58,51 @@ internal static partial class IsolationCases
                 return new CaseRequest(writer, HttpMethod.Post, [new(path, path)], TargetSpaceId: null, Body: OneInsert);
             },
             Http(new Served(HttpStatusCode.OK, (_, _, _) => Task.CompletedTask, "200, the change admitted"), new SyncFrameServed(SyncFrameTypes.Changes))),
+
+        // Presence: present is equivalent to the Task's own read, so its foreign-Task attempts are that route's rows. Pending
+        // until the frame exists; the dev phase converts both (GATE-003 fails the suite at review otherwise), and gives every
+        // other active GET row on TaskRoutes.Task its Sync expectation, as the catalogue gate demands.
+        new IsolationCase(
+            "ISO-SYNC-PRESENT-FOREIGN-SPACE", "I-1, I-16, FR-32", IsolationVector.DirectIdentifier, HttpMethod.Get, TaskRoutes.Task,
+            async world =>
+            {
+                var foreign = await world.NewActorAsync("Pf");
+                var (_, taskId) = await SeedProjectWithTaskAsync(foreign);
+
+                return new CaseRequest(
+                    world.A,
+                    HttpMethod.Get,
+                    [new(TaskRoutes.TaskOf(foreign.SpaceId, taskId), TaskRoutes.TaskOf(Guid.NewGuid(), taskId))],
+                    foreign.SpaceId,
+                    Other: foreign);
+            },
+            Http(
+                new Pending("the boundary 404, as ISO-DIRECT-TASK"),
+                new Pending("present refused not-available, byte-identical to an unknown Task; no presence frame reaches the actor's Space or the other's")),
+            PendingUntil: "7.5",
+            PendingReason: "the present frame does not exist until story 7.5's dev phase"),
+
+        new IsolationCase(
+            "ISO-SYNC-PRESENT-FOREIGN-TASK-IN-OWN-SPACE", "I-1, I-4, I-16, FR-32", IsolationVector.DeepLink, HttpMethod.Get, TaskRoutes.Task,
+            async world =>
+            {
+                var own = await world.NewActorAsync("Pu");
+                var foreign = await world.NewActorAsync("Px");
+                var (_, foreignTask) = await SeedProjectWithTaskAsync(foreign);
+
+                _ = await SeedProjectWithTaskAsync(own);
+
+                return new CaseRequest(
+                    own,
+                    HttpMethod.Get,
+                    [new(TaskRoutes.TaskOf(own.SpaceId, foreignTask), TaskRoutes.TaskOf(own.SpaceId, Guid.NewGuid()))],
+                    TargetSpaceId: null,
+                    Other: foreign);
+            },
+            Http(
+                new Pending("the in-Space 404 not-available, as ISO-TASK-FOREIGN-ID-IN-OWN-SPACE"),
+                new Pending("present refused not-available, byte-identical to an unknown Task; no presence frame reaches the actor's Space or the other's")),
+            PendingUntil: "7.5",
+            PendingReason: "the present frame does not exist until story 7.5's dev phase"),
     ];
 }
