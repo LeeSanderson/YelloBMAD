@@ -4,7 +4,7 @@ namespace Yello.Infrastructure.Persistence;
 
 /// <summary>
 /// Whether a failure is a statement refused by a foreign-key reference (SQL Server error 547), or a deadlock victim (1205) -
-/// the failures a Space-scoped write meets when its Space was deleted under it. Story 3.3, AC13, open question 4 (a).
+/// the failures a Space-scoped write meets when its Space was deleted under it.
 /// </summary>
 /// <remarks>
 /// <b>Classified here, so the Host does not learn the provider</b> - as <see cref="DatabaseUnavailability"/> is. The

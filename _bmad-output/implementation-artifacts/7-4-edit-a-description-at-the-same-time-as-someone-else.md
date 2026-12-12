@@ -4,7 +4,7 @@ baseline_commit: 98b06375ab0437479e730f756115a3c0edeab2f1
 
 # Story 7.4: Edit a description at the same time as someone else
 
-Status: review
+Status: done
 
 Epic: 7 — Write the same Task at the same time, and lose access the moment access ends (the fourth of eight stories)
 Story key: `7-4-edit-a-description-at-the-same-time-as-someone-else`
@@ -165,6 +165,50 @@ So that concurrent editing is the normal case rather than an error to be reporte
   - [x] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
   - [x] Merge and Architecture whole. Isolation whole (new route and table). Slices filtered to `*Sync*`, `*TaskDescription*`, `*DeleteRace*`, `*DeleteSpaceRace*`, `*ProjectEndpointTests*`. Client filtered to `*DescriptionEditorTests*` and the new classes. Run the two Nightly budget cases explicitly once and record the figures.
   - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background, log `artifacts/test-runs/7-4-edit-a-description-at-the-same-time-as-someone-else-develop.log`.
+
+### Review Findings
+
+Code review 2026-11-30 (Blind Hunter, Edge Case Hunter, Acceptance Auditor over 060de4a..HEAD). 49 raw findings, 35 after
+deduplication: 4 patched, 5 deferred at medium to their owners, 20 deferred as low, 6 dismissed (pre-existing origins unbound
+until first use is Q7's accepted choice; minimal withdrawal is the specified `:1181` behaviour; `NextBatch` already caps bytes;
+the deletion recording placement is D3; 1205 rethrows while the Membership stands; a delete creates no identity, so the
+allowance needs no delete check).
+
+Review verification: build 0 warnings, 0 errors; Architecture 619/619; Client `DescriptionEditorTests` 24/24; the 13
+concurrent-editing Slices methods 18/18. Final full run: Architecture 619/619, Merge 75 (74, 1 Explicit), Revocation 44/44,
+Isolation 888/888 (`artifacts/test-runs/7-4-edit-a-description-at-the-same-time-as-someone-else-review.log`). Slices was
+killed for low host memory in that run, and Client did not run. Both were rerun alone on 2026-12-12: Slices 1537 passed,
+12 skipped, 0 failed (`7-4-review-rerun-slices.log`); Client 669 passed, 5 skipped, 0 failed (`7-4-review-rerun-client.log`).
+
+- [x] [Review][Patch] The append read every origin binding of the Task on each batch, and each join adds one, so appends slowed with every panel opened; it now reads only the batch's origins [Yello.Infrastructure/Persistence/DescriptionAdmission.cs:62]
+- [x] [Review][Patch] `BindAsync` read any `DbUpdateException` (deadlock, timeout, RLS) as "the Task was deleted" and answered `not-available`; it now takes only the foreign-key refusal, and anything else ends the frame as other database failures do [Yello.Infrastructure/Persistence/DescriptionAdmission.cs:104]
+- [x] [Review][Patch] The "typing while a batch is out" case never had a batch out (the hold was cleared inside the 50 ms window); `FakeSyncHub.ChangesFrameHeld` now lets it type after a frame is held [tests/Yello.Tests.Client/DescriptionEditorTests.ConcurrentEditing.cs:134]
+- [x] [Review][Patch] Comments this diff rewrote kept story and AC ids, and one XML doc restated its member [Yello.Infrastructure/Persistence/CommitHooks.cs:9, Yello.Infrastructure/Persistence/ReferenceConflict.cs:7, Yello.Application/Tasks/ITaskDeletions.cs:80]
+- [x] [Review][Defer] A Task deleted while the socket is down: the rejoin refusal is dropped and the next `not-joined` withdraws every pending change [Yello.Client/Components/DescriptionSession.cs:217] — deferred, medium, owner story 7.6
+- [x] [Review][Defer] A batch that gets no answer is not retried until the person acts again [Yello.Client/Components/DescriptionEditor.razor.cs:268] — deferred, medium, owner story 7.6
+- [x] [Review][Defer] IME composition is not guarded (not new: the bound value did the same) [Yello.Client/wwwroot/js/description-editor.js:30] — deferred, medium, pre-existing, owner epic 7
+- [x] [Review][Defer] P-7 cannot see the post-paint `Absorb` cost (keys pressed sequentially, keydown timed in the handler); touches Lee's settled P-7 method [tests/Yello.Tests.Client/DescriptionEditorBudgetTests.cs] — deferred, medium, owner epic 7 (Lee)
+- [x] [Review][Defer] P-6's browser half never samples a keystroke with a batch in flight, and the composed figure is asserted nowhere [tests/Yello.Tests.Client/DescriptionEditorBudgetTests.cs] — deferred, medium, owner epic 7 (Lee)
+- [x] [Review][Defer] Origin binding rows are never collected [Yello.Infrastructure/Persistence/DescriptionAdmission.cs:115] — deferred, low severity
+- [x] [Review][Defer] `valueOf` fails open to `''` for a missing element [Yello.Client/wwwroot/js/description-editor.js:77] — deferred, low severity
+- [x] [Review][Defer] Deletion end: `_serving` published late, fire-and-forget `TaskEnded`, `_editing` changed on the publishing thread under a lock [Yello.Host/Sync/SyncConnection.cs:167] — deferred, low severity
+- [x] [Review][Defer] `SaveUnlessGoneAsync` clears the whole tracker; a not-found move may commit earlier statements [Yello.Infrastructure/Persistence/YelloDbContext.cs:145] — deferred, low severity
+- [x] [Review][Defer] Empty `_waitingOn` lists after withdrawing a waiting change [Yello.Merge/Sequence/SequenceReplica.cs:178] — deferred, low severity
+- [x] [Review][Defer] `WaitForSameValueAsync` polls with no back-off [tests/Yello.Tests.Client/DescriptionEditorTests.ConcurrentEditing.cs] — deferred, low severity
+- [x] [Review][Defer] `TaskDeletionPublisher.Record` dedupe is quadratic [Yello.Infrastructure/Tasks/TaskDeletionPublisher.cs:43] — deferred, low severity
+- [x] [Review][Defer] No async fallback when the field module cannot load (Trap T4) [Yello.Client/Components/DescriptionEditor.razor.cs:163] — deferred, low severity
+- [x] [Review][Defer] Keystrokes before `attach` are overwritten [Yello.Client/wwwroot/js/description-editor.js:28] — deferred, low severity
+- [x] [Review][Defer] `isWellFormed` assumed [Yello.Client/wwwroot/js/description-editor.js:80] — deferred, low severity
+- [x] [Review][Defer] `DrainAsync` skips an answered but unsettled batch [Yello.Client/Components/DescriptionSession.cs:234] — deferred, low severity
+- [x] [Review][Defer] `FlushAsync` recursion under continuous typing [Yello.Client/Components/DescriptionEditor.razor.cs:275] — deferred, low severity
+- [x] [Review][Defer] `CanEdit` turning false drops unrecorded keystrokes [Yello.Client/Components/DescriptionEditor.razor.cs:151] — deferred, low severity
+- [x] [Review][Defer] Failed selection read maps an `after` position through `Map` [Yello.Client/Components/DescriptionEditor.razor.cs:350] — deferred, low severity
+- [x] [Review][Defer] Space-deletion race no longer reaches the lost-Space path; 1205 untested over the wire [tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.EditDeleteRace.cs] — deferred, low severity
+- [x] [Review][Defer] 7.2/7.3 frame-count cases not updated to the flush window [tests/Yello.Tests.Client/DescriptionEditorTests.Sync.cs] — deferred, low severity
+- [x] [Review][Defer] An unreadable value discards other characters of the same frame [Yello.Client/Components/DescriptionEditor.razor.cs:291] — deferred, low severity
+- [x] [Review][Defer] M-10 absence checked only after convergence [tests/Yello.Tests.Client/DescriptionEditorTests.ConcurrentEditing.cs] — deferred, low severity
+- [x] [Review][Defer] `Diverged` read by no test; hub lacks refuse-all and fail-batch controls [tests/Yello.Tests.Client/FakeSyncHub.cs] — deferred, low severity
+- [x] [Review][Defer] No case for a rolled-back deletion or the withdraw-until-free loop [Yello.Infrastructure/Tasks/TaskDeletionPublisher.cs:85] — deferred, low severity
 
 ## Dev Notes
 

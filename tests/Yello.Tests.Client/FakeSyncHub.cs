@@ -42,6 +42,8 @@ internal sealed class FakeSyncHub
 
     private TaskCompletionSource _released = Released();
 
+    private TaskCompletionSource _held = Released();
+
     private bool _holding;
 
     /// <summary>
@@ -72,12 +74,28 @@ internal sealed class FakeSyncHub
                     if (_released.Task.IsCompleted)
                     {
                         _released = Released();
+                        _held = Released();
                     }
                 }
                 else
                 {
                     _released.TrySetResult();
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Completes once a <c>changes</c> frame is being held since <see cref="HoldEveryChangesFrame"/> was last set, so a case
+    /// knows a batch is out rather than assuming the flush window has passed.
+    /// </summary>
+    public Task ChangesFrameHeld
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _held.Task;
             }
         }
     }
@@ -233,6 +251,11 @@ internal sealed class FakeSyncHub
         lock (_gate)
         {
             released = _holding ? _released.Task : Task.CompletedTask;
+
+            if (_holding)
+            {
+                _held.TrySetResult();
+            }
         }
 
         await released.ConfigureAwait(false);

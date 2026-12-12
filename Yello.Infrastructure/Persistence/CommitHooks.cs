@@ -5,8 +5,8 @@ using Yello.Infrastructure.Tasks;
 namespace Yello.Infrastructure.Persistence;
 
 /// <summary>
-/// What a unit of work tells once its transaction has committed - the outbox kick (story 4.1, AC6), the
-/// <c>MembershipChanged</c> publish (story 4.4, AC6) and the Task deletions - and tells when it ends without committing.
+/// What a unit of work tells once its transaction has committed - the outbox kick, the <c>MembershipChanged</c> publish
+/// and the Task deletions - and tells when it ends without committing.
 /// </summary>
 /// <param name="OutboxSignal">The request's outbox signal, when the unit of work can enqueue email.</param>
 /// <param name="MembershipChanges">The request's <c>MembershipChanged</c> publisher.</param>

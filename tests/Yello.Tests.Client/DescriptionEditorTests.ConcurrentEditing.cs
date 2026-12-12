@@ -132,7 +132,9 @@ public sealed partial class DescriptionEditorTests
             await WaitUntilAsync(() => hub.TextOf(taskId) == "world", "The typed text never reached the hub.");
 
             hub.HoldEveryChangesFrame = true;
-            await editor.PressSequentiallyAsync("abc");
+            await editor.PressSequentiallyAsync("a");
+            await hub.ChangesFrameHeld.WaitAsync(TimeSpan.FromMilliseconds(Timeout), TestContext.Current.CancellationToken);
+            await editor.PressSequentiallyAsync("bc");
             hub.Insert(taskId, 0, ">> ", relay: false);
             hub.HoldEveryChangesFrame = false;
 

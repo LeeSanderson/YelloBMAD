@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Yello.Domain.Tasks;
 using Yello.Merge;
@@ -15,6 +16,8 @@ namespace Yello.Infrastructure.Persistence;
 /// </remarks>
 internal static class DescriptionAdmission
 {
+    private const int ForeignKeyViolationErrorNumber = 547;
+
     /// <summary>
     /// Takes the Space's Memberships lock Shared and re-reads the author's Membership under it.
     /// </summary>
@@ -60,9 +63,17 @@ internal static class DescriptionAdmission
         DescriptionBatch batch,
         CancellationToken cancellationToken)
     {
+        // Every join binds a fresh identity, so a Task's bindings grow with each panel opened: read only the batch's.
+        var named = batch.Changes
+            .Select(payload => merge.DecodeChange(payload.Span))
+            .Where(decoded => decoded is { Admission: ChangeAdmission.Admitted, Value: not null })
+            .Select(decoded => decoded.Value!.Id.Origin.Value)
+            .Distinct()
+            .ToList();
+
         var owners = await dbContext.Set<TaskDescriptionOrigin>()
             .AsNoTracking()
-            .Where(origin => origin.TaskId == author.TaskId)
+            .Where(origin => origin.TaskId == author.TaskId && named.Contains(origin.Origin))
             .ToDictionaryAsync(origin => origin.Origin, origin => origin.AccountId, cancellationToken)
             .ConfigureAwait(false);
 
@@ -95,9 +106,9 @@ internal static class DescriptionAdmission
 
             return true;
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: ForeignKeyViolationErrorNumber })
         {
-            // The Task's key refused it: the Task was deleted after the read.
+            // The Task's key refused it: the Task was deleted after the read. Any other failure is the frame's to end.
             binding.State = EntityState.Detached;
 
             return false;

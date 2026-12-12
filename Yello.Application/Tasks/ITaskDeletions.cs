@@ -34,7 +34,7 @@ public sealed record TaskDeleted(Guid SpaceId, Guid TaskId);
 public interface ITaskDeletionSubscriber
 {
     /// <summary>
-    /// Handles one committed deletion.
+    /// Called once for each Task the committed unit of work deleted.
     /// </summary>
     /// <param name="deleted">The deleted Task.</param>
     void OnTaskDeleted(TaskDeleted deleted);
