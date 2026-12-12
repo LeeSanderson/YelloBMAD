@@ -1,6 +1,5 @@
 using System.Net.Sockets;
 using System.Net.WebSockets;
-using System.Reflection;
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -26,18 +25,13 @@ namespace Yello.Tests.Slices.Sync;
 /// </remarks>
 public sealed partial class SyncLeaseRegistryTests
 {
-    /// <summary>
-    /// The outbox capacity's name on <see cref="SyncOptions"/>: a stand-in, read by reflection until the setting exists.
-    /// </summary>
-    private const string OutboxCapacityProperty = "OutboxCapacity";
-
     private const int FloodedPings = 50_000;
 
     /// <summary>
     /// A relay that lands while the lease is pending a decision is held, and is delivered, in order, ahead of the next
     /// answer once the decision finds nothing changed and re-issues the lease.
     /// </summary>
-    [Fact(Skip = "red: AC9 - a relay while the lease is pending is dropped, not held")]
+    [Fact]
     [Trait("Requirement", "AD-8")]
     [Trait("Requirement", "AD-9")]
     [Trait("Priority", "P1")]
@@ -74,7 +68,7 @@ public sealed partial class SyncLeaseRegistryTests
     /// A connection accepted after <c>ApplicationStopping</c> fired is closed <c>4503 restarting</c> at once: it is never
     /// served, so its <c>ping</c> is not answered.
     /// </summary>
-    [Fact(Skip = "red: AC9 - the registry does not remember that it is stopping")]
+    [Fact]
     [Trait("Requirement", "AD-14")]
     [Trait("Requirement", "AD-8")]
     [Trait("Priority", "P1")]
@@ -122,18 +116,14 @@ public sealed partial class SyncLeaseRegistryTests
     /// A peer that floods <c>ping</c> without reading fills the outbox; when it reaches the configured capacity the
     /// connection is closed <c>4503 restarting</c>. The close is the assertion: fewer answers than pings arrive before it.
     /// </summary>
-    [Fact(Skip = "red: AC9 - the outbox is unbounded and SyncOptions has no capacity")]
+    [Fact]
     [Trait("Requirement", "AD-8")]
     [Trait("Requirement", "AD-14")]
     [Trait("Priority", "P1")]
     public async Task A_peer_that_floods_without_reading_is_closed_restarting_at_the_outbox_capacity()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        var options = new SyncOptions();
-        var capacity = typeof(SyncOptions).GetProperty(OutboxCapacityProperty, BindingFlags.Public | BindingFlags.Instance);
-
-        Assert.True(capacity is not null, $"SyncOptions declares no {OutboxCapacityProperty} yet.");
-        capacity.SetValue(options, 16);
+        var options = new SyncOptions { OutboxCapacity = 16 };
 
         var registry = Registry();
         using var outbound = new TcpClient { ReceiveBufferSize = 1024 };

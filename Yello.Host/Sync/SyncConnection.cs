@@ -31,7 +31,7 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
 
     private const int ReceiveBufferBytes = 16 * 1024;
 
-    private readonly SyncOutbox _outbox = new(socket, lease);
+    private readonly SyncOutbox _outbox = new(socket, lease, options.OutboxCapacity);
 
     // Locked on every touch: the frame loop changes it, and a deleted Task's end reaches it from the deleting request.
     private readonly Dictionary<Guid, Guid> _editing = [];
@@ -138,18 +138,22 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
     /// Queues a frame to send.
     /// </summary>
     /// <param name="frame">The frame.</param>
-    internal void Send(object frame) => _outbox.Send(frame, relayed: false);
+    internal void Send(object frame) => Queue(frame, relayed: false);
 
     /// <summary>
-    /// Queues another editor's frame, which is sent only while this connection's lease stands.
+    /// Queues another editor's frame, which is sent only if this connection's lease stands: one relayed while the lease
+    /// waits on a decision is held until the decision, and goes only if the lease is re-issued.
     /// </summary>
     /// <param name="frame">The frame.</param>
     internal void Relay(object frame)
     {
-        if (lease.IsUsable)
+        // Presence is not held: the re-issue sends every Task's state again, and the stale states would only precede it.
+        if (lease.HasEnded || (frame is PresenceFrame && !lease.IsUsable))
         {
-            _outbox.Send(frame, relayed: true);
+            return;
         }
+
+        Queue(frame, relayed: true);
     }
 
     /// <summary>
@@ -299,6 +303,15 @@ internal sealed class SyncConnection(WebSocket socket, SyncLease lease, SyncOpti
     }
 
     private void Silence() => Volatile.Read(ref _registry)?.Silent(this);
+
+    private void Queue(object frame, bool relayed)
+    {
+        // Off the caller's thread: a fan-out queues under the registry's gate, which the end's departure takes too.
+        if (!_outbox.Send(frame, relayed))
+        {
+            _ = Task.Run(() => End(SyncEnds.Restarting));
+        }
+    }
 
     private async Task EndTaskAsync(Guid taskId)
     {

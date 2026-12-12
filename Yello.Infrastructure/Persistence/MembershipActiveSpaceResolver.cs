@@ -58,12 +58,17 @@ namespace Yello.Infrastructure.Persistence;
 /// The request's Task deletion publisher, told once the unit of work has committed and never on a rollback. Optional for
 /// the same reason as <paramref name="outboxSignal"/>.
 /// </param>
+/// <param name="taskChanges">
+/// The request's Board-visible Task change publisher, told once the unit of work has committed and never on a rollback.
+/// Optional for the same reason as <paramref name="outboxSignal"/>.
+/// </param>
 internal sealed class MembershipActiveSpaceResolver(
     YelloDbContext dbContext,
     SpaceScope spaceScope,
     OutboxCommitSignal? outboxSignal = null,
     MembershipChangePublisher? membershipChanges = null,
-    TaskDeletionPublisher? taskDeletions = null)
+    TaskDeletionPublisher? taskDeletions = null,
+    TaskChangePublisher? taskChanges = null)
     : IActiveSpaceResolver
 {
     /// <inheritdoc />
@@ -104,7 +109,7 @@ internal sealed class MembershipActiveSpaceResolver(
             var context = new ActiveSpaceContext(accountId, spaceId, membership.Role);
             spaceScope.Resolve(context);
 
-            return new UnitOfWork(transaction, context, spaceScope, new CommitHooks(outboxSignal, membershipChanges, taskDeletions));
+            return new UnitOfWork(transaction, context, spaceScope, new CommitHooks(outboxSignal, membershipChanges, taskDeletions, taskChanges));
         }
         catch
         {

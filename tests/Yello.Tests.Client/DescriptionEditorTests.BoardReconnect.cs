@@ -15,8 +15,7 @@ namespace Yello.Tests.Client;
 /// <b>The copy</b> is the story's recommended wording (Q7), each a constant here so a change of wording is one edit.
 /// </para>
 /// <para>
-/// <b>The summary's source is the fake's <c>tasks-changed</c></b> (<c>SendTasksChanged</c>), a literal type until the
-/// contract declares it.
+/// <b>The summary's source is the fake's <c>tasks-changed</c></b> (<c>SendTasksChanged</c>), as the Host sends it.
 /// </para>
 /// </remarks>
 public sealed partial class DescriptionEditorTests
@@ -36,7 +35,7 @@ public sealed partial class DescriptionEditorTests
     /// reconnect it offers a Refresh instead, and a Task the fake added during the gap appears only once Refresh is used.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC7 - the Board says nothing while the channel is down and offers no Refresh")]
+    [Fact]
     [Trait("Requirement", "UX-DR35")]
     [Trait("Requirement", "NFR-9")]
     [Trait("Priority", "P1")]
@@ -80,7 +79,7 @@ public sealed partial class DescriptionEditorTests
     /// says "Only you here"; after the reconnect's snapshot the count is shown again and nothing was said.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC7 - a socket's end clears the others and the settle announces Only you here")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Requirement", "UX-DR35")]
     [Trait("Requirement", "UX-DR38")]
@@ -129,7 +128,7 @@ public sealed partial class DescriptionEditorTests
     /// politely; no announcement names a Task. The recorder is first proved against a planted announcement.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC8 - tasks-changed has no route on the client and the Board has no summary")]
+    [Fact]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Requirement", "X-7")]
     [Trait("Requirement", "NFR-9")]
@@ -173,7 +172,7 @@ public sealed partial class DescriptionEditorTests
     /// summary; the fence is another Task's change afterwards, which is summarised as "1 Task changed".
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC8 - tasks-changed has no route on the client and the Board has no summary")]
+    [Fact]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Priority", "P1")]
     public async Task The_tabs_own_edit_produces_no_summary()

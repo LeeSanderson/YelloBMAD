@@ -41,6 +41,8 @@ internal sealed partial class SyncLeaseRegistry(IServiceScopeFactory scopes, ILo
 
     private int _contending;
 
+    private bool _stopping;
+
     /// <summary>
     /// Runs between the editors count and the admission, inside the gate. For the registry's own race test only.
     /// </summary>
@@ -62,13 +64,16 @@ internal sealed partial class SyncLeaseRegistry(IServiceScopeFactory scopes, ILo
         new(context.AccountId, context.SpaceId, context.Role, sessionExpires, sessionIssued);
 
     /// <summary>
-    /// Holds a connection until <see cref="Remove"/>.
+    /// Holds a connection until <see cref="Remove"/>. Once the process has begun to stop, the connection is ended
+    /// <c>restarting</c> at once: the stop already ended everything it found, and this one came after.
     /// </summary>
     /// <param name="connection">The connection.</param>
     internal void Add(SyncConnection connection)
     {
         var key = (connection.Lease.AccountId, connection.Lease.SpaceId);
+        var stopping = false;
 
+        // Read under the gate the stop sets it under, so a connection is either among those the stop ends or sees the flag.
         Guarded(() =>
         {
             if (!_connections.TryGetValue(key, out var held))
@@ -77,7 +82,13 @@ internal sealed partial class SyncLeaseRegistry(IServiceScopeFactory scopes, ILo
             }
 
             held.Add(connection);
+            stopping = _stopping;
         });
+
+        if (stopping)
+        {
+            connection.End(SyncEnds.Restarting);
+        }
     }
 
     /// <summary>
@@ -250,6 +261,8 @@ internal sealed partial class SyncLeaseRegistry(IServiceScopeFactory scopes, ILo
     /// </summary>
     internal void EndAll()
     {
+        Guarded(() => _stopping = true);
+
         foreach (var connection in ConnectionsOf(_ => true))
         {
             connection.End(SyncEnds.Restarting);

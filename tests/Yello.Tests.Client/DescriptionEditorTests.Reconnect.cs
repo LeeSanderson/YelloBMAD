@@ -48,7 +48,7 @@ public sealed partial class DescriptionEditorTests
     /// dialog, no focus move and no change to the field: the person keeps typing, and it renders at once.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC2 - the client has no connection state and says nothing while the channel is down")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "FR-31")]
     [Trait("Requirement", "AD-11")]
@@ -87,7 +87,7 @@ public sealed partial class DescriptionEditorTests
     /// said once, and only after the server's answer admitted the resend, never before.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC2 - nothing is said on disconnecting or after reconciling")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "X-7")]
     [Trait("Requirement", "UX-DR38")]
@@ -133,7 +133,7 @@ public sealed partial class DescriptionEditorTests
     /// Space shows it, and on reconnect it is sent once, without a keystroke.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC3 - closing the panel awaits a drain that never ends while the channel is down")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "UX-DR31")]
     [Trait("Priority", "P1")]
@@ -167,7 +167,7 @@ public sealed partial class DescriptionEditorTests
     /// nothing typed before the switch is ever sent.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC3 - there is no buffer, so the purge has nothing to prove until it exists")]
+    [Fact]
     [Trait("Requirement", "UX-DR31")]
     [Trait("Requirement", "AD-7")]
     [Trait("Priority", "P1")]
@@ -208,7 +208,7 @@ public sealed partial class DescriptionEditorTests
     /// text, with each typed run exactly once; A received B's run without typing after the reconnect.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - a rejoin's answer is dropped and pending text waits for the next keystroke")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "NFR-4")]
     [Trait("Priority", "P0")]
@@ -252,7 +252,7 @@ public sealed partial class DescriptionEditorTests
     /// it once, clearing the failure.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC6 - the client retries forever and never states a failure")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "NFR-4")]
     [Trait("Priority", "P0")]
@@ -294,7 +294,7 @@ public sealed partial class DescriptionEditorTests
     /// keeps the text, and sends nothing.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - a rejoin's edit-refused is dropped and the next batch is withdrawn as not-joined")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "NFR-8")]
     [Trait("Priority", "P0")]
@@ -329,7 +329,7 @@ public sealed partial class DescriptionEditorTests
     /// replica's text, unsent changes included, kept as text. Nothing is withdrawn first.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - a rejoin's refused not-available is dropped and the pending text is withdrawn")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "FR-17")]
     [Trait("Priority", "P0")]
@@ -366,7 +366,7 @@ public sealed partial class DescriptionEditorTests
     /// failure and keeps the text as it was before the withdrawal.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - a refused resend is withdrawn silently")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "AD-11")]
     [Trait("Priority", "P0")]
@@ -394,11 +394,11 @@ public sealed partial class DescriptionEditorTests
     }
 
     /// <summary>
-    /// A change the editor cannot apply (it arrived ahead of the change it depends on) re-bootstraps the editor from the
-    /// server's state, and its own pending text is re-applied: the page and the hub converge with the pending text once.
+    /// A change the editor cannot apply re-bootstraps the editor from the server's state, and its own pending text is
+    /// re-applied: the page and the hub converge with the pending text once.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - a Diverged change is counted and ignored, so the editor never converges")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "AD-12")]
@@ -419,10 +419,10 @@ public sealed partial class DescriptionEditorTests
             await page.Locator($"{Dialog} {Editor}").PressSequentiallyAsync("mine");
             await hub.ChangesFrameHeld.WaitAsync(TimeSpan.FromMilliseconds(Timeout), TestContext.Current.CancellationToken);
 
-            hub.RelayAheadOfItsCause(taskId, "cause ", "effect ");
+            hub.RelayACorruptChange(taskId, "theirs ");
             hub.HoldEveryChangesFrame = false;
 
-            await WaitUntilAsync(() => Occurrences(hub.TextOf(taskId), "mine") == 1 && hub.TextOf(taskId).Contains("cause effect ", StringComparison.Ordinal), "The hub never held both the pending text and the gap.");
+            await WaitUntilAsync(() => Occurrences(hub.TextOf(taskId), "mine") == 1 && hub.TextOf(taskId).Contains("theirs ", StringComparison.Ordinal), "The hub never held both the pending text and the unrelayed change.");
             await Assertions.Expect(page.Locator($"{Dialog} {Editor}")).ToHaveValueAsync(hub.TextOf(taskId), new LocatorAssertionsToHaveValueOptions { Timeout = Timeout });
         }
     }
@@ -432,7 +432,7 @@ public sealed partial class DescriptionEditorTests
     /// and it is not the reconciliation failure, nor "sent".
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - there is no Ended state, and the reconnect resends nothing only because it never resends")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "FR-34")]
     [Trait("Priority", "P0")]
@@ -473,7 +473,7 @@ public sealed partial class DescriptionEditorTests
     /// reconnects, rejoins and resends it, and it is stored once. No retry timer sends it on the same socket.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4, AC9 - an unanswered batch waits for the next keystroke")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "AD-10")]
     [Trait("Priority", "P1")]
@@ -507,7 +507,7 @@ public sealed partial class DescriptionEditorTests
     /// reconnects; the browser's own socket has no keep-alive to notice.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1 - the client never checks for a pong")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "NFR-3")]
     [Trait("Requirement", "AD-10")]
@@ -537,7 +537,7 @@ public sealed partial class DescriptionEditorTests
     /// driven by <c>visibilitychange</c>; a hidden tab is not "here".
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - visibilitychange is not observed")]
+    [Fact]
     [Trait("Requirement", "FR-32")]
     [Trait("Requirement", "AD-10")]
     [Trait("Priority", "P2")]
@@ -565,7 +565,7 @@ public sealed partial class DescriptionEditorTests
     /// is followed by a reconnect and a rejoin.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC9 - a non-object frame faults the reconnect loop")]
+    [Fact]
     [Trait("Requirement", "AD-8")]
     [Trait("Priority", "P2")]
     public async Task A_frame_that_is_not_an_object_is_skipped_and_the_reconnect_loop_survives()

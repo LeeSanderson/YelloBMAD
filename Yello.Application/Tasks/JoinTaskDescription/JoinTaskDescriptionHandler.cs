@@ -11,7 +11,8 @@ namespace Yello.Application.Tasks.JoinTaskDescription;
 /// <b>No Role here</b>: the channel's dispatcher checked the collaborative-edit capability and the editors bound first.
 /// </remarks>
 /// <param name="log">The description log.</param>
-public sealed class JoinTaskDescriptionHandler(ITaskDescriptionLog log)
+/// <param name="rejoins">Reads for an editor coming back under an identity it holds.</param>
+public sealed class JoinTaskDescriptionHandler(ITaskDescriptionLog log, ITaskDescriptionRejoins rejoins)
 {
     /// <summary>
     /// Reads the state and binds the identity.
@@ -26,5 +27,21 @@ public sealed class JoinTaskDescriptionHandler(ITaskDescriptionLog log)
         ArgumentNullException.ThrowIfNull(context);
 
         return log.JoinAsync(context.SpaceId, taskId, origin, context.AccountId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads the state for an editor coming back under an identity it already holds, binding nothing: a reconnect costs no
+    /// new identity, and only the Account the identity is bound to may come back under it.
+    /// </summary>
+    /// <param name="context">The active Space and the Account rejoining.</param>
+    /// <param name="taskId">The Task.</param>
+    /// <param name="origin">The identity the editor offers.</param>
+    /// <param name="cancellationToken">The frame's cancellation token.</param>
+    /// <returns>The outcome, with the description when the identity is the Account's.</returns>
+    public Task<DescriptionRejoin> RejoinAsync(ActiveSpaceContext context, Guid taskId, Guid origin, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        return rejoins.RejoinAsync(taskId, origin, context.AccountId, cancellationToken);
     }
 }

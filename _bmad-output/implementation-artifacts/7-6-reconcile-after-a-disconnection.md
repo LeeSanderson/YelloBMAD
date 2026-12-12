@@ -1,6 +1,10 @@
+---
+baseline_commit: 8f803f4ce3137c505ce50d19815d6c7a6a5d0b72
+---
+
 # Story 7.6: Reconcile after a disconnection
 
-Status: ready-for-dev
+Status: review
 
 Epic: 7 — Write the same Task at the same time, and lose access the moment access ends (the sixth of eight stories)
 Story key: `7-6-reconcile-after-a-disconnection`
@@ -183,34 +187,34 @@ So that a network fault costs me nothing.
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Connection state and detection** (AC1, AC9)
-  - [ ] A scoped connection-state service (Connected/Down/Failed/Ended plus `Changed`), set from `ConnectAndReadAsync` (Connected after `welcome`) and `RunAsync`, and purge-registered.
-  - [ ] The inbound-silence deadline after each `ping`, as a client setting (8 s while a Task is open, 65 s otherwise). The `offline`/`online` and `visibilitychange` events go through a small JS module, with no polling.
-  - [ ] Bound `JoinAsync`/`SendChangesAsync`/`DrainAsync` by the state. Remove the `Task.Yield` spin. Add the generation guard to the teardown. Contain callback exceptions. Reset the backoff only after `welcome`. Reconnect at once on `4409`.
-- [ ] **T2. Contracts and Host** (AC4, AC8, AC9; Q1, Q3)
-  - [ ] `JoinFrame` gains optional `replicaId` and `version` (additive). `TasksChangedFrame(TaskIds)` and `SyncFrameTypes.TasksChanged`. Update `SyncChannelGateTests` (vocabulary, locked shapes) and add a contract gate that `tasks-changed` carries only `taskIds`.
-  - [ ] `JoinAsync` on the Host: with a `replicaId`, verify that the origin is bound to this Account for this Task. Reuse it, bind no row, and answer `joined` with that id and the state. Otherwise behave as today. A foreign or unknown identity is refused and binds nothing.
-  - [ ] A post-commit Task-change publisher (an Application port, an Infrastructure implementation beside `TaskDeletionPublisher`, and a Host fan-out through the registry and `Relay`). Called from every Board-visible write handler. A rollback publishes nothing.
-  - [ ] Relays held while pending (bounded), flushed on re-issue and dropped on invalidation. Bounded `SyncOutbox` with a `SyncOptions` capacity. The stopping flag in the registry and the check in `SyncSessionResult`.
-- [ ] **T3. Durable buffer and editor** (AC2, AC3, AC4, AC5, AC6)
-  - [ ] Move the session's replica, pending changes and flight into a scoped, purge-registered, Session-keyed buffer service. The editor attaches to it. `DisposeAsync` no longer awaits a drain while not Connected.
-  - [ ] Rejoin with identity and version. Consume `joined`, `edit-refused` and `refused` on rejoin. Apply what is missing and resend pending changes on reconnect. Add the answer deadline.
-  - [ ] Re-bootstrap on `Diverged`. Keep the pre-withdrawal text when a buffered change is refused.
-  - [ ] The banner, the "sent" confirmation, the failure state with Try again, and the 5-minute window. Copy goes in `ClientCopy.resx`.
-- [ ] **T4. Board and List** (AC7, AC8)
-  - [ ] The disconnected notice, Presence hidden while Down and not settled before the snapshot, and the reconnect Refresh offer.
-  - [ ] The `tasks-changed` route in `SyncInbound`, a scoped collector excluding the tab's own writes, the 5 s debounce, the summary with Refresh, and one polite utterance.
-- [ ] **T5. Not-a-refusal failures** (AC10): `Home`, `SpaceArrival`, `BoardView.LoadAsync`, `TaskListView.LoadAsync`, the description read.
-- [ ] **T6. Tests**
-  - [ ] Slices: the rejoin with identity (reuse, foreign refused, no row bound); the 5-minute workload reconnection (M-6 INT); others' changes present without typing (M-7); failure-cause answers (M-8); `tasks-changed` fan-out, rollback silence, and cross-Space absence with a plant; relays held while pending (re-issued and invalidated); the bounded outbox close; the stopping registry case.
-  - [ ] Isolation: the `tasks-changed` Space-boundary row, not pending.
-  - [ ] Architecture: the buffer's scope and purge registration; the copy-word gate for the banner (no "held"/"saved"); the `tasks-changed` contract gate; the existing storage and static-state gates green.
-  - [ ] Client: the `FakeSyncHub` controls; banner, grace and non-blocking typing; M-7 reconcile on two pages; the buffer surviving a panel close and purged by a Space switch; each failure cause with Try again; divergence re-bootstrap; Board notice, Presence across a slow reconnect, Refresh; the summary debounce with a plant; hidden-tab `absent`/`present`; not-a-refusal pages and the `404` control case; the revised `A_restarting_close_…` case.
-- [ ] **T7. Docs and ledger** (AC11).
-- [ ] **T8. Verify**
-  - [ ] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
-  - [ ] Architecture whole. Isolation whole (a new frame and fan-out). Merge whole if anything in `Yello.Merge` changed. Slices filtered to `*Sync*`, `*ActiveSpaceEndpointTests*`, `*TaskEndpointTests*` and the write handlers that publish. Client filtered to `*DescriptionEditorTests*`, `*TaskDetailTests*`, `*BoardView*`/card classes, `*ListView*` and `*SpaceArrival*`/`*Home*` classes.
-  - [ ] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background, logged to `artifacts/test-runs/7-6-reconcile-after-a-disconnection-develop.log`.
+- [x] **T1. Connection state and detection** (AC1, AC9)
+  - [x] A scoped connection-state service (Connected/Down/Failed/Ended plus `Changed`), set from `ConnectAndReadAsync` (Connected after `welcome`) and `RunAsync`, and purge-registered.
+  - [x] The inbound-silence deadline after each `ping`, as a client setting (8 s while a Task is open, 65 s otherwise). The `offline`/`online` and `visibilitychange` events go through a small JS module, with no polling.
+  - [x] Bound `JoinAsync`/`SendChangesAsync`/`DrainAsync` by the state. Remove the `Task.Yield` spin. Add the generation guard to the teardown. Contain callback exceptions. Reset the backoff only after `welcome`. Reconnect at once on `4409`.
+- [x] **T2. Contracts and Host** (AC4, AC8, AC9; Q1, Q3)
+  - [x] `JoinFrame` gains optional `replicaId` and `version` (additive). `TasksChangedFrame(TaskIds)` and `SyncFrameTypes.TasksChanged`. Update `SyncChannelGateTests` (vocabulary, locked shapes) and add a contract gate that `tasks-changed` carries only `taskIds`.
+  - [x] `JoinAsync` on the Host: with a `replicaId`, verify that the origin is bound to this Account for this Task. Reuse it, bind no row, and answer `joined` with that id and the state. Otherwise behave as today. A foreign or unknown identity is refused and binds nothing.
+  - [x] A post-commit Task-change publisher (an Application port, an Infrastructure implementation beside `TaskDeletionPublisher`, and a Host fan-out through the registry and `Relay`). Called from every Board-visible write handler. A rollback publishes nothing.
+  - [x] Relays held while pending (bounded), flushed on re-issue and dropped on invalidation. Bounded `SyncOutbox` with a `SyncOptions` capacity. The stopping flag in the registry and the check in `SyncSessionResult`.
+- [x] **T3. Durable buffer and editor** (AC2, AC3, AC4, AC5, AC6)
+  - [x] Move the session's replica, pending changes and flight into a scoped, purge-registered, Session-keyed buffer service. The editor attaches to it. `DisposeAsync` no longer awaits a drain while not Connected.
+  - [x] Rejoin with identity and version. Consume `joined`, `edit-refused` and `refused` on rejoin. Apply what is missing and resend pending changes on reconnect. Add the answer deadline.
+  - [x] Re-bootstrap on `Diverged`. Keep the pre-withdrawal text when a buffered change is refused.
+  - [x] The banner, the "sent" confirmation, the failure state with Try again, and the 5-minute window. Copy goes in `ClientCopy.resx`.
+- [x] **T4. Board and List** (AC7, AC8)
+  - [x] The disconnected notice, Presence hidden while Down and not settled before the snapshot, and the reconnect Refresh offer.
+  - [x] The `tasks-changed` route in `SyncInbound`, a scoped collector excluding the tab's own writes, the 5 s debounce, the summary with Refresh, and one polite utterance.
+- [x] **T5. Not-a-refusal failures** (AC10): `Home`, `SpaceArrival`, `BoardView.LoadAsync`, `TaskListView.LoadAsync`, the description read.
+- [x] **T6. Tests**
+  - [x] Slices: the rejoin with identity (reuse, foreign refused, no row bound); the 5-minute workload reconnection (M-6 INT); others' changes present without typing (M-7); failure-cause answers (M-8); `tasks-changed` fan-out, rollback silence, and cross-Space absence with a plant; relays held while pending (re-issued and invalidated); the bounded outbox close; the stopping registry case.
+  - [x] Isolation: the `tasks-changed` Space-boundary row, not pending.
+  - [x] Architecture: the buffer's scope and purge registration; the copy-word gate for the banner (no "held"/"saved"); the `tasks-changed` contract gate; the existing storage and static-state gates green.
+  - [x] Client: the `FakeSyncHub` controls; banner, grace and non-blocking typing; M-7 reconcile on two pages; the buffer surviving a panel close and purged by a Space switch; each failure cause with Try again; divergence re-bootstrap; Board notice, Presence across a slow reconnect, Refresh; the summary debounce with a plant; hidden-tab `absent`/`present`; not-a-refusal pages and the `404` control case; the revised `A_restarting_close_…` case.
+- [x] **T7. Docs and ledger** (AC11).
+- [x] **T8. Verify**
+  - [x] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
+  - [x] Architecture whole. Isolation whole (a new frame and fan-out). Merge whole if anything in `Yello.Merge` changed. Slices filtered to `*Sync*`, `*ActiveSpaceEndpointTests*`, `*TaskEndpointTests*` and the write handlers that publish. Client filtered to `*DescriptionEditorTests*`, `*TaskDetailTests*`, `*BoardView*`/card classes, `*ListView*` and `*SpaceArrival*`/`*Home*` classes.
+  - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background, logged to `artifacts/test-runs/7-6-reconcile-after-a-disconnection-develop.log`.
 
 ## Dev Notes
 
@@ -420,14 +424,123 @@ and the correction recorded in the Debug Log, not deleted.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (bmad-dev-story, unattended story cycle).
+
 ### Debug Log References
+
+- Iteration logs: `artifacts/test-runs/7-6-iter-slices.log`, `7-6-iter-slices-sync.log`, `7-6-iter-isolation.log`, `7-6-iter-client-scaffolds.log`, `7-6-iter-client-fixes.log`, `7-6-iter-client-affected.log`, `7-6-iter-client-editor.log`. Full run: `artifacts/test-runs/7-6-reconcile-after-a-disconnection-develop.log`.
+- Activation followed the ATDD order. Each scaffold was activated, failed for its stated reason, then passed.
+- Scaffold corrected: `A_change_the_editor_cannot_apply_re_bootstraps_it_and_keeps_its_pending_text`. `RelayAheadOfItsCause` cannot force a re-bootstrap: the merge's `Apply` holds a change that arrives before its cause and converges once the cause comes in an answer's `missing`, so the case would pass with no re-bootstrap. The hub gains `RelayACorruptChange` (admits a change, relays bytes no replica can read) and the case uses it. `RelayAheadOfItsCause` stays, its summary corrected.
+- Scaffold corrected: `ReconnectionClientGateTests` (static-field check) now skips compiler-generated types: the cached factory delegate of the buffer's registration names the buffer in its type but holds none.
+- Existing gate corrected: `MergePortGateTests` counted `GetRequiredService<ITextMergeStrategy>` (a resolve, in the buffer's factory) as a registration; it now counts the `Add` family only.
+- Existing gate tripped: `ClientStaticStateGateTests` flagged a static backoff array; replaced by a computed backoff.
+- Existing browser cases amended to the new behaviour: `A_failed_batch_is_kept_and_sent_again_with_the_next` (the dropped batch is now resent by the reconnect without a keystroke) and `SpaceDeleteTests` switcher-failed cases (Home now says "Yello could not be reached." with Try again instead of "Not available."). `A_restarting_close_reconnects_rejoins_and_shows_nothing_new` summary amended (Q4).
+- Fake corrected: `FakeYelloApi.Sync` counted only page-initiated closes (Playwright calls a route's close handler only for those), so `OpenSyncSockets` never came back to 1 after a fake-initiated close.
+- Bugs found by the browser cases and fixed: the rejoin's flush ran on the read loop and blocked it until the answer deadline; a socket given up on was aborted without a close; "Your changes are sent." showed after a reconnect inside the grace.
 
 ### Completion Notes List
 
-- Ultimate context engine analysis completed - comprehensive developer guide created.
+- All 11 ACs implemented. Host/contracts: `tasks-changed` ids-only frame and post-commit publisher, rejoin with identity and version, relays held while pending, bounded outbox, stopping check. Client: `SyncStatus` with grace, silence deadline, backoff and 5-minute window; `DescriptionBuffer` (scoped, purged with the Space and the Session) holding sessions across a closed panel; rebuild on rejoin and on divergence; stated failures with Try again; Board/List `SyncNotice` (disconnected, reconnected + Refresh, debounced "N Tasks changed"); Presence hidden while unknown; `visibilitychange`/`online` via `connectivity.js`; could-not-reach surfaces on Home, arrival, Board, List and the description read.
+- Decision (cut if unwanted): Q1 (a) - ids-only `tasks-changed` to the whole Space audience, the author included; the client leaves out its own writes, recognised from the write path's `tasks/{id}` (`OwnTaskWrites`).
+- Decision (cut if unwanted): Q2 (a) - one scoped `SyncStatus` service holds the connection state.
+- Decision (cut if unwanted): Q3 (a) - the rejoin carries `replicaId` and `version`; the client rebuilds from the `joined` state, with no extra `changes` frame.
+- Decision (cut if unwanted): Q4 (a) - grace 1 s; silence 8 s with a Task open, 65 s otherwise; answer 10 s; window 5 min; backoff 1/2/4/30 s reset after `welcome`; `4409`/`4503` reconnect at once, only after a welcomed socket.
+- Decision (cut if unwanted): Q5 - each state is said politely, once per transition; "sent" only after a stated disconnect.
+- Decision (cut if unwanted): Q6 - the buffer is in memory only.
+- Decision (cut if unwanted): Q7 - the copy as recommended.
+- Decision (cut if unwanted): Q8 (a) - a hidden tab sends `absent`.
+- Decision (cut if unwanted): Q9 (a) - `:1157`, `:1180` (editor half) and the rest of `:1235` re-owned to Lee.
+- Decision (cut if unwanted): Q10 (a) - Presence hidden while Down and until the reconnect's snapshot.
+- Decision (cut if unwanted): Q11 (a) - the story kept whole; AC8 fitted.
+- Decision (cut if unwanted): Try again is offered for retryable failures (the window, the bound), not for a refused resend.
+- Known limits (deferred, `epic 7`): a blip inside the grace offers no Refresh; the tab's own create may be summarised (the `Location` header is not exposed cross-origin).
 
 ### File List
+
+- `Yello.Application/Tasks/ITaskChanges.cs`
+- `Yello.Application/Tasks/JoinTaskDescription/JoinTaskDescriptionHandler.cs`
+- `Yello.Client/Components/BoardView.razor`
+- `Yello.Client/Components/DescriptionBuffer.cs`
+- `Yello.Client/Components/DescriptionEditor.razor`
+- `Yello.Client/Components/DescriptionEditor.razor.cs`
+- `Yello.Client/Components/DescriptionRead.cs`
+- `Yello.Client/Components/DescriptionSession.cs`
+- `Yello.Client/Components/IDescriptionView.cs`
+- `Yello.Client/Components/SpaceArrival.razor`
+- `Yello.Client/Components/SyncNotice.razor`
+- `Yello.Client/Components/TaskDetail.Presence.cs`
+- `Yello.Client/Components/TaskListView.razor`
+- `Yello.Client/Components/TaskListView.razor.cs`
+- `Yello.Client/Components/UnreachableSurface.razor`
+- `Yello.Client/Localisation/ClientCopy.resx`
+- `Yello.Client/Pages/Home.razor`
+- `Yello.Client/Program.cs`
+- `Yello.Client/Spaces/OwnTaskWrites.cs`
+- `Yello.Client/Spaces/SpaceWrites.cs`
+- `Yello.Client/Sync/ConnectivityEvents.cs`
+- `Yello.Client/Sync/SyncConnection.cs`
+- `Yello.Client/Sync/SyncEditorLink.cs`
+- `Yello.Client/Sync/SyncFrames.cs`
+- `Yello.Client/Sync/SyncInbound.cs`
+- `Yello.Client/Sync/SyncOutcome.cs`
+- `Yello.Client/Sync/SyncReconnect.cs`
+- `Yello.Client/Sync/SyncSockets.cs`
+- `Yello.Client/Sync/SyncState.cs`
+- `Yello.Client/Sync/SyncStatus.cs`
+- `Yello.Client/Sync/SyncTimings.cs`
+- `Yello.Client/Sync/TaskChanges.cs`
+- `Yello.Client/Sync/TaskPresence.cs`
+- `Yello.Client/wwwroot/css/components.css`
+- `Yello.Client/wwwroot/js/connectivity.js`
+- `Yello.Contracts/Sync/JoinFrame.cs`
+- `Yello.Contracts/Sync/SyncFrameTypes.cs`
+- `Yello.Contracts/Sync/TasksChangedFrame.cs`
+- `Yello.Domain/Tasks/ITaskDescriptionLog.cs`
+- `Yello.Host/Sync/SyncConnection.cs`
+- `Yello.Host/Sync/SyncEndpoints.cs`
+- `Yello.Host/Sync/SyncFrameDispatcher.Joining.cs`
+- `Yello.Host/Sync/SyncFrameDispatcher.cs`
+- `Yello.Host/Sync/SyncLeaseInvalidation.cs`
+- `Yello.Host/Sync/SyncLeaseRegistry.TaskChanges.cs`
+- `Yello.Host/Sync/SyncLeaseRegistry.cs`
+- `Yello.Host/Sync/SyncLog.cs`
+- `Yello.Host/Sync/SyncOptions.cs`
+- `Yello.Host/Sync/SyncOutbox.cs`
+- `Yello.Host/Sync/SyncServices.cs`
+- `Yello.Infrastructure/Persistence/CommitHooks.cs`
+- `Yello.Infrastructure/Persistence/DescriptionAdmission.cs`
+- `Yello.Infrastructure/Persistence/MembershipActiveSpaceResolver.cs`
+- `Yello.Infrastructure/Persistence/ProjectStatusStore.cs`
+- `Yello.Infrastructure/Persistence/SpaceDefaultStatusRemovalStore.cs`
+- `Yello.Infrastructure/Persistence/TaskAssignmentStore.cs`
+- `Yello.Infrastructure/Persistence/TaskDescriptionRejoins.cs`
+- `Yello.Infrastructure/Persistence/TaskStatusMigration.cs`
+- `Yello.Infrastructure/Persistence/TaskStore.cs`
+- `Yello.Infrastructure/TaskDescriptionServices.cs`
+- `Yello.Infrastructure/Tasks/TaskChangePublisher.cs`
+- `_bmad-output/implementation-artifacts/7-6-reconcile-after-a-disconnection.md`
+- `_bmad-output/implementation-artifacts/deferred-work.md`
+- `_bmad-output/implementation-artifacts/sprint-status.yaml`
+- `_bmad-output/planning-artifacts/architecture/architecture-YelloBMAD-2026-08-17/ARCHITECTURE-SPINE.md`
+- `tests/TESTING-CONVENTIONS.md`
+- `tests/Yello.Tests.Architecture/MergePortGateTests.cs`
+- `tests/Yello.Tests.Architecture/ReconnectionClientGateTests.cs`
+- `tests/Yello.Tests.Architecture/ReconnectionContractGateTests.cs`
+- `tests/Yello.Tests.Architecture/SyncChannelGateTests.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.BoardReconnect.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.Reconnect.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.Sync.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.Unreachable.cs`
+- `tests/Yello.Tests.Client/DescriptionEditorTests.cs`
+- `tests/Yello.Tests.Client/FakeSyncHub.cs`
+- `tests/Yello.Tests.Client/FakeYelloApi.Sync.cs`
+- `tests/Yello.Tests.Client/SpaceDeleteTests.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.Sync.cs`
+- `tests/Yello.Tests.Shared/SyncWire.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.Reconnect.cs`
+- `tests/Yello.Tests.Slices/Sync/SyncLeaseRegistryTests.Reconnect.cs`
 
 ## Change Log
 
 - 2026-12-12: Story created (create-story). Dominant finding: AC8's Board summary has no source, because nothing pushes other people's Task changes; Q1 (a) adds an ids-only `tasks-changed` frame (a new isolation surface). Second finding: the server already admits resends exactly once, so reconciliation is client plumbing, a rejoin carrying the held identity and version, and an in-memory Space-scoped, Session-keyed buffer. 11 open questions with recommendations, none [LEE] (Q9 re-owns tombstone collection to Lee). Ledger entries folded: `:369`, `:1157`, `:1180`, `:1182`, `:1184`, `:1186`, `:1204`, `:1208`-`:1210`, `:1212`, `:1213`, `:1215`, `:1218`-`:1220`, `:1233`-`:1235`, `:1256`, `:1263`, `:1268`. No migration expected.
+- 2026-12-12: Implemented (dev-story). Host: `tasks-changed`, rejoin with identity, relays held while pending, bounded outbox, stopping check. Client: connection state, durable buffer, reconcile and stated failures, Board/List notice and summary, could-not-reach surfaces. 22 ledger lines updated; 3 new deferrals. Status: review.

@@ -70,7 +70,7 @@ internal sealed partial class SyncFrameDispatcher(IServiceScopeFactory scopes, S
             }
             else if (type == SyncFrameTypes.Join)
             {
-                await _joining.JoinAsync(connection, root.Deserialize<JoinFrame>(SyncJson.Options)!.TaskId).ConfigureAwait(false);
+                await _joining.JoinAsync(connection, root.Deserialize<JoinFrame>(SyncJson.Options)!).ConfigureAwait(false);
             }
             else if (type == SyncFrameTypes.Leave)
             {

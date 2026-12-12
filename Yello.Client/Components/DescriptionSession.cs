@@ -1,15 +1,15 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using Yello.Client.Sync;
+using Yello.Contracts;
 using Yello.Contracts.Sync;
-using Yello.Contracts.Tasks;
 using Yello.Merge;
 
 namespace Yello.Client.Components;
 
 /// <summary>
-/// One opened panel's editing session of a Task's description: a local replica of the merge, the changes not yet admitted,
-/// and the exchange over the sync channel that sends them and takes back what the editor lacks.
+/// The editing session of one Task's description in the active Space: a local replica of the merge, the changes not yet
+/// admitted, and the exchange over the sync channel that sends them and takes back what the replica lacks. Held by the
+/// <see cref="DescriptionBuffer"/>, so it outlives the panel that opened it while anything is unsent.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,38 +19,91 @@ namespace Yello.Client.Components;
 /// replica's. A Role that may not edit reads the projection over REST.
 /// </para>
 /// <para>
-/// <b>One batch at a time.</b> A batch that gets no answer is kept, in order, for the next send. A batch's answer is handed
-/// back to the editor, which settles it between reading and writing its field: refused changes are withdrawn, latest first,
-/// and the changes this replica lacks are applied.
+/// <b>One batch at a time.</b> A batch that gets no answer is kept, in order, for the next send. A batch's answer is settled
+/// between reading and writing the panel's field, when a panel shows it: refused changes are withdrawn, latest first, and the
+/// changes this replica lacks are applied.
+/// </para>
+/// <para>
+/// <b>On every new connection it joins again with the identity and version it holds</b>, rebuilds its replica from the
+/// server's whole state with its own unsent changes applied on top, and sends those at once. The server admits a change it
+/// already holds without appending it, so a resend never duplicates. A rebuild keeps the identity: the rebuilt replica
+/// holds every change this one sent and the server kept, so its counter is never behind them; an identity it withdrew and
+/// the server never held may be issued again, which no replica can mistake, since none ever saw it.
+/// </para>
+/// <para>
+/// <b>What was typed while disconnected is never dropped in silence.</b> A refusal of it, a rejoin refused at the editors
+/// bound or a rebuild that cannot take it back ends the session in a failure that keeps the text on screen. A refusal of a
+/// change typed while connected is still taken back without a word, as it always was.
 /// </para>
 /// <para>
 /// <b>A deleted Task ends the session where it stands.</b> Nothing more is sent and nothing pending is withdrawn: what the
 /// person typed stays in the replica, for the panel to keep on screen.
 /// </para>
 /// </remarks>
-/// <param name="http">The API client, for a Role that reads.</param>
-/// <param name="merge">The merge port.</param>
-/// <param name="sync">The tab's sync channel.</param>
-/// <param name="spaceId">The Space the Task is in.</param>
-/// <param name="taskId">The Task.</param>
-internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy merge, SyncConnection sync, Guid spaceId, Guid taskId)
+internal sealed class DescriptionSession
 {
     private const int MostChangesPerBatch = 256;
 
     // The server refuses a frame over 256 KiB. Base64 grows the changes by a third, and the version and JSON need room.
     private const int MostChangeBytesPerBatch = 160 * 1024;
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly HttpClient _http;
+
+    private readonly ITextMergeStrategy _merge;
+
+    private readonly SyncConnection _sync;
+
+    private readonly Action<DescriptionSession> _idle;
 
     private readonly List<TextChange> _pending = [];
 
+    private readonly SyncEditorLink.Callbacks _callbacks;
+
     private Task<Batch?>? _flight;
 
-    private SyncEditorLink.Callbacks? _callbacks;
+    private IDescriptionView? _view;
+
+    private bool _joining;
+
+    private bool _rebuilding;
+
+    // The unsent changes a new connection found: each must be answered before "sent" is said, and none may be refused in
+    // silence.
+    private int _unconfirmed;
 
     // Another editor's change can be relayed between the server's read for the join and the joined frame itself, so it
     // is in neither; it is held until the replica loads, and applying it twice is harmless.
     private List<ArrivedFrame>? _early;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DescriptionSession"/> class.
+    /// </summary>
+    /// <param name="http">The API client, for a Role that reads.</param>
+    /// <param name="merge">The merge port.</param>
+    /// <param name="sync">The tab's sync channel.</param>
+    /// <param name="spaceId">The Space the Task is in.</param>
+    /// <param name="taskId">The Task.</param>
+    /// <param name="idle">Told when nothing is left to send and no panel shows the session.</param>
+    internal DescriptionSession(HttpClient http, ITextMergeStrategy merge, SyncConnection sync, Guid spaceId, Guid taskId, Action<DescriptionSession> idle)
+    {
+        _http = http;
+        _merge = merge;
+        _sync = sync;
+        SpaceId = spaceId;
+        TaskId = taskId;
+        _idle = idle;
+        _callbacks = new SyncEditorLink.Callbacks(ArrivedAsync, DeletedAsync, Rejoin, RejoinedAsync);
+    }
+
+    /// <summary>
+    /// Gets the Space the Task is in.
+    /// </summary>
+    internal Guid SpaceId { get; }
+
+    /// <summary>
+    /// Gets the Task.
+    /// </summary>
+    internal Guid TaskId { get; }
 
     /// <summary>
     /// Gets the local replica, or <c>null</c> until the editing lease has been granted.
@@ -63,6 +116,11 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     internal string? ReadText { get; private set; }
 
     /// <summary>
+    /// Gets a value indicating whether the projection's read failed, as opposed to answering an empty description.
+    /// </summary>
+    internal bool ReadFailed { get; private set; }
+
+    /// <summary>
     /// Gets the editors-per-Task limit when the editing lease was refused at that bound, or <c>null</c>.
     /// </summary>
     internal int? EditorsLimit { get; private set; }
@@ -73,9 +131,20 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     internal bool Deleted { get; private set; }
 
     /// <summary>
-    /// Gets how many changes the server sent that this replica refused.
+    /// Gets the person's text when changes typed while disconnected could not be sent, or <c>null</c>.
     /// </summary>
-    internal int Diverged { get; private set; }
+    internal string? Unsent { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the failure in <see cref="Unsent"/> may be tried again: a rejoin refused at the bound
+    /// may find a place later, a refused change will be refused again.
+    /// </summary>
+    internal bool Retryable { get; private set; }
+
+    /// <summary>
+    /// Gets how many times changes typed while disconnected were all admitted: the panel says so once for each.
+    /// </summary>
+    internal int Sent { get; private set; }
 
     /// <summary>
     /// Gets a value indicating whether changes are waiting to be admitted.
@@ -88,62 +157,114 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     internal bool InFlight => _flight is { IsCompleted: false };
 
     /// <summary>
+    /// Gets a value indicating whether the session was discarded with its Space or its Session: it never sends again.
+    /// </summary>
+    internal bool Discarded { get; private set; }
+
+    private bool Open => !Deleted && !Discarded && Unsent is null;
+
+    private bool CanSend => Open && !InFlight && HasPending;
+
+    /// <summary>
+    /// Gets a value indicating whether the session can be dropped: nothing unsent, nothing out, and no failure to show.
+    /// </summary>
+    internal bool Settled => !HasPending && !InFlight && Unsent is null;
+
+    /// <summary>
     /// Joins the Task for editing and bootstraps the replica from the <c>joined</c> frame; refused at the editors bound, or
-    /// for a Role that may not edit, reads the projection instead.
+    /// for a Role that may not edit, reads the projection instead. A session that already holds a replica, or is waiting for
+    /// the channel to come back to join, does nothing.
     /// </summary>
     /// <param name="edit">Whether the Role held may edit.</param>
-    /// <param name="arrived">What runs when another editor's committed changes arrive.</param>
-    /// <param name="deleted">What runs when the Task is deleted while it is being edited.</param>
     /// <param name="cancellationToken">The Space's token.</param>
     /// <returns>A task.</returns>
-    internal async Task LoadAsync(bool edit, Func<ArrivedFrame, Task> arrived, Func<Task> deleted, CancellationToken cancellationToken)
+    internal async Task LoadAsync(bool edit, CancellationToken cancellationToken)
     {
-        if (edit)
+        if (Replica is not null || _joining || Deleted)
         {
-            _callbacks = new SyncEditorLink.Callbacks(arrived, () => TaskDeletedAsync(deleted));
-            _early = [];
-
-            var answer = await sync.JoinAsync(spaceId, new JoinFrame(taskId), _callbacks, cancellationToken);
-
-            if (answer is { } frame
-                && SyncFrames.Joined(frame) is { } joined
-                && merge.LoadReplica(new ReplicaId(joined.ReplicaId), joined.State.Span) is { Admission: ChangeAdmission.Admitted, Value: { } replica })
-            {
-                Replica = replica;
-
-                foreach (var early in _early)
-                {
-                    ApplyArrived(early);
-                }
-
-                _early = null;
-
-                return;
-            }
-
-            _early = null;
-
-            // Not editing after all: the link must not rejoin on a reconnect and take a place an editor needs.
-            Leave();
-
-            if (answer is { } refused && SyncFrames.BoundLimit(refused) is { } limit)
-            {
-                EditorsLimit = limit;
-            }
+            return;
         }
 
-        await ReadAsync(cancellationToken);
+        if (!edit || !await JoinAsync(cancellationToken))
+        {
+            await ReadAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Joins for editing; held for the reconnect while the channel is down, when the text is read meanwhile.
+    /// </summary>
+    /// <returns>Whether the replica loaded.</returns>
+    private async Task<bool> JoinAsync(CancellationToken cancellationToken)
+    {
+        _early = [];
+        _joining = true;
+
+        var answer = await _sync.JoinAsync(SpaceId, new JoinFrame(TaskId), _callbacks, cancellationToken);
+
+        if (answer is null && _sync.Status.State is SyncState.Down or SyncState.Failed && !Discarded)
+        {
+            return false;
+        }
+
+        _joining = false;
+
+        if (answer is { } frame && Bootstrap(frame))
+        {
+            return true;
+        }
+
+        _early = null;
+
+        // Not editing after all: the link must not rejoin on a reconnect and take a place an editor needs.
+        Leave();
+
+        if (answer is { } refused && SyncFrames.BoundLimit(refused) is { } limit)
+        {
+            EditorsLimit = limit;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Reads the projection again, after a read that failed.
+    /// </summary>
+    /// <param name="cancellationToken">The Space's token.</param>
+    /// <returns>A task.</returns>
+    internal Task ReadAgainAsync(CancellationToken cancellationToken) => ReadAsync(cancellationToken);
+
+    /// <summary>
+    /// A panel shows this session from now on, and is where its changes are applied.
+    /// </summary>
+    /// <param name="view">The panel's editor.</param>
+    internal void Attach(IDescriptionView view) => _view = view;
+
+    /// <summary>
+    /// The panel showing this session closed.
+    /// </summary>
+    /// <param name="view">The panel's editor.</param>
+    internal void Detach(IDescriptionView view)
+    {
+        if (ReferenceEquals(_view, view))
+        {
+            _view = null;
+        }
     }
 
     /// <summary>
     /// Releases the editing lease.
     /// </summary>
-    internal void Leave()
+    internal void Leave() => _sync.Leave(TaskId, _callbacks);
+
+    /// <summary>
+    /// The Space or the Session ended: the session never sends again.
+    /// </summary>
+    internal void Discard()
     {
-        if (_callbacks is { } callbacks)
-        {
-            sync.Leave(taskId, callbacks);
-        }
+        Discarded = true;
+        _pending.Clear();
+        _view = null;
     }
 
     /// <summary>
@@ -153,79 +274,36 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
     /// <param name="after">The text it holds now.</param>
     internal void Record(string before, string after)
     {
-        if (Replica is not null)
+        if (Replica is not null && !Discarded)
         {
             TextDiff.Record(Replica, before, after, _pending);
         }
     }
 
     /// <summary>
-    /// Applies another editor's committed changes to the replica.
-    /// </summary>
-    /// <param name="arrived">The changes, as the frame carried them.</param>
-    internal void ApplyArrived(ArrivedFrame arrived)
-    {
-        ArgumentNullException.ThrowIfNull(arrived);
-
-        if (Replica is null)
-        {
-            _early?.Add(arrived);
-            return;
-        }
-
-        foreach (var bytes in arrived.Changes)
-        {
-            Apply(bytes);
-        }
-    }
-
-    /// <summary>
-    /// Sends the next batch of pending changes and waits for what it came to, without settling it.
+    /// Sends what is pending, one batch at a time, each as soon as the one before is answered, and settles each answer
+    /// through the panel when one shows the session. A batch that gets no answer stays pending for the next connection.
     /// </summary>
     /// <param name="cancellationToken">The Space's token.</param>
-    /// <returns>The batch and its answer to settle, or <c>null</c> when nothing was sent or no answer came.</returns>
-    internal Task<Batch?> SendAsync(CancellationToken cancellationToken)
+    /// <returns>A task.</returns>
+    internal async Task FlushAsync(CancellationToken cancellationToken)
     {
-        if (Replica is null || Deleted || InFlight || _pending.Count == 0)
+        while (await SendAsync(cancellationToken) is { } batch)
         {
-            return Task.FromResult<Batch?>(null);
+            if (Discarded || Deleted)
+            {
+                return;
+            }
+
+            await ChangeAsync(() => Settle(batch));
         }
 
-        _flight = SendBatchAsync(Replica, cancellationToken);
-
-        return _flight;
-    }
-
-    /// <summary>
-    /// Settles a batch's answer: the batch leaves the pending changes, the refused ones are withdrawn, and the changes this
-    /// replica lacks are applied. An answer that says the Task was deleted settles nothing.
-    /// </summary>
-    /// <param name="batch">The batch and its answer.</param>
-    internal void Settle(Batch batch)
-    {
-        ArgumentNullException.ThrowIfNull(batch);
-
-        if (Replica is not { } replica || Deleted)
-        {
-            return;
-        }
-
-        // A refused frame is the server's final word on the whole batch (not a batch, the Role lowered).
-        var answer = SyncFrames.Answered(batch.Answer) ?? new AnswerFrame(taskId, [.. Enumerable.Range(0, batch.Changes.Count)], ReadOnlyMemory<byte>.Empty, []);
-        var refused = answer.Refused.Where(position => position >= 0 && position < batch.Changes.Count).Select(position => batch.Changes[position]).ToList();
-
-        _pending.RemoveRange(0, batch.Changes.Count);
-        Withdraw(replica, batch.Changes, refused);
-
-        foreach (var bytes in answer.Missing)
-        {
-            Apply(bytes);
-        }
+        IdleIfUnseen();
     }
 
     /// <summary>
     /// Lets the batch that is out settle, then sends every pending change, batch by batch, until none is left or a send
-    /// fails: what closing the panel owes the person.
+    /// fails: what closing the panel owes the person while the channel is up.
     /// </summary>
     /// <param name="cancellationToken">The Space's token.</param>
     /// <returns>A task.</returns>
@@ -242,56 +320,300 @@ internal sealed class DescriptionSession(HttpClient http, ITextMergeStrategy mer
         }
     }
 
-    private Task TaskDeletedAsync(Func<Task> deleted)
+    /// <summary>
+    /// The person asked to try again after a rejoin was refused at the editors bound: one more join.
+    /// </summary>
+    /// <param name="cancellationToken">The Space's token.</param>
+    /// <returns>A task.</returns>
+    internal async Task TryAgainAsync(CancellationToken cancellationToken)
     {
-        if (Deleted)
-        {
-            return Task.CompletedTask;
-        }
-
-        Deleted = true;
-        Leave();
-
-        return deleted();
-    }
-
-    private void Apply(ReadOnlyMemory<byte> bytes)
-    {
-        if (Replica is not { } replica)
+        if (!Retryable || Discarded)
         {
             return;
         }
 
-        // A change the server admitted that this replica refuses means the two have diverged; re-bootstrapping is
-        // reconciliation's, so it is only counted here.
-        if (merge.DecodeChange(bytes.Span) is not { Admission: ChangeAdmission.Admitted, Value: { } change } || replica.Apply(change) != ChangeAdmission.Admitted)
+        var answer = await _sync.JoinAsync(SpaceId, Rejoin(), _callbacks, cancellationToken);
+
+        if (answer is { } frame)
         {
-            Diverged++;
+            await RejoinedAsync(frame);
         }
+    }
+
+    private JoinFrame Rejoin() => Replica is { } replica ? new JoinFrame(TaskId, replica.Id.Value, replica.Version.Encoded) : new JoinFrame(TaskId);
+
+    /// <summary>
+    /// The answer to a join sent on a new connection, or for a rebuild: the server's whole state to rebuild from, or why
+    /// the Task can no longer be edited.
+    /// </summary>
+    private async Task RejoinedAsync(JsonElement frame)
+    {
+        var reconnected = !_rebuilding;
+
+        _rebuilding = false;
+
+        if (Discarded)
+        {
+            return;
+        }
+
+        if (SyncFrames.Joined(frame) is { } joined)
+        {
+            await ChangeAsync(() => Rebuild(joined, reconnected));
+
+            // Not awaited: this runs on the channel's read loop, which must stay free to read the batch's answer.
+            _ = FlushAsync(CancellationToken.None);
+
+            return;
+        }
+
+        if (SyncFrames.Refused(frame) == ProblemTypes.NotAvailable)
+        {
+            await DeletedAsync();
+
+            return;
+        }
+
+        await ChangeAsync(() => Fail(SyncFrames.BoundLimit(frame)));
+    }
+
+    /// <summary>
+    /// Loads the server's state under this session's identity and applies the unsent changes on top. The first join of a
+    /// session held while the channel was down loads it the same way, with nothing on top.
+    /// </summary>
+    private void Rebuild(JoinedFrame joined, bool reconnected)
+    {
+        _joining = false;
+
+        if (Replica is null)
+        {
+            Bootstrap(joined);
+            return;
+        }
+
+        if (_merge.LoadReplica(Replica.Id, joined.State.Span) is not { Admission: ChangeAdmission.Admitted, Value: { } rebuilt }
+            || !_pending.TrueForAll(change => rebuilt.Apply(change) == ChangeAdmission.Admitted))
+        {
+            Fail(limit: null);
+            return;
+        }
+
+        Replica = rebuilt;
+        Unsent = null;
+        Retryable = false;
+        EditorsLimit = null;
+        _unconfirmed = reconnected ? _pending.Count : _unconfirmed;
+    }
+
+    private bool Bootstrap(JsonElement frame) => SyncFrames.Joined(frame) is { } joined && Bootstrap(joined);
+
+    private bool Bootstrap(JoinedFrame joined)
+    {
+        if (_merge.LoadReplica(new ReplicaId(joined.ReplicaId), joined.State.Span) is not { Admission: ChangeAdmission.Admitted, Value: { } replica })
+        {
+            return false;
+        }
+
+        Replica = replica;
+        _joining = false;
+
+        foreach (var early in _early ?? [])
+        {
+            ApplyArrived(early);
+        }
+
+        _early = null;
+
+        return true;
+    }
+
+    /// <summary>
+    /// The unsent text cannot be sent: kept on screen, and nothing more is sent.
+    /// </summary>
+    private void Fail(int? limit)
+    {
+        Unsent = Replica?.Text ?? Unsent ?? string.Empty;
+        Retryable = limit is not null;
+        EditorsLimit = limit;
+        _unconfirmed = 0;
+        Leave();
+    }
+
+    /// <summary>
+    /// Applies another editor's committed changes to the replica. A change the replica refuses means the two have
+    /// diverged: the session joins again for the server's whole state and rebuilds.
+    /// </summary>
+    /// <param name="arrived">The changes, as the frame carried them.</param>
+    internal void ApplyArrived(ArrivedFrame arrived)
+    {
+        ArgumentNullException.ThrowIfNull(arrived);
+
+        if (Replica is null)
+        {
+            _early?.Add(arrived);
+            return;
+        }
+
+        var diverged = false;
+
+        foreach (var bytes in arrived.Changes)
+        {
+            diverged |= !Apply(bytes);
+        }
+
+        if (diverged)
+        {
+            _ = RebuildAsync();
+        }
+    }
+
+    private async Task RebuildAsync()
+    {
+        // A rebuild's answer must not be taken for a batch's, so it waits for the batch out.
+        if (_flight is { IsCompleted: false } flight)
+        {
+            await flight;
+        }
+
+        _rebuilding = await _sync.RejoinAsync(TaskId, _callbacks);
+    }
+
+    /// <summary>
+    /// Sends the next batch of pending changes and waits for what it came to, without settling it.
+    /// </summary>
+    /// <param name="cancellationToken">The Space's token.</param>
+    /// <returns>The batch and its answer to settle, or <c>null</c> when nothing was sent or no answer came.</returns>
+    internal Task<Batch?> SendAsync(CancellationToken cancellationToken)
+    {
+        if (!CanSend || Replica is not { } replica)
+        {
+            return Task.FromResult<Batch?>(null);
+        }
+
+        _flight = SendBatchAsync(replica, cancellationToken);
+
+        return _flight;
+    }
+
+    /// <summary>
+    /// Settles a batch's answer: the batch leaves the pending changes, the refused ones are withdrawn, and the changes this
+    /// replica lacks are applied. An answer that says the Task was deleted settles nothing.
+    /// </summary>
+    /// <param name="batch">The batch and its answer.</param>
+    internal void Settle(Batch batch)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+
+        if (Replica is not { } replica || Deleted || Discarded)
+        {
+            return;
+        }
+
+        // A refused frame is the server's final word on the whole batch (not a batch, the Role lowered).
+        var answer = SyncFrames.Answered(batch.Answer) ?? new AnswerFrame(TaskId, [.. Enumerable.Range(0, batch.Changes.Count)], ReadOnlyMemory<byte>.Empty, []);
+        var refused = answer.Refused.Where(position => position >= 0 && position < batch.Changes.Count).Select(position => batch.Changes[position]).ToList();
+
+        if (_unconfirmed > 0 && refused.Count > 0)
+        {
+            // Taken before the withdrawal, which takes the person's words off the replica.
+            Unsent = replica.Text;
+            Retryable = false;
+            _unconfirmed = 0;
+        }
+
+        _pending.RemoveRange(0, batch.Changes.Count);
+        Withdraw(replica, batch.Changes, refused);
+
+        foreach (var bytes in answer.Missing)
+        {
+            Apply(bytes);
+        }
+
+        Confirm(batch.Changes.Count);
+    }
+
+    private void Confirm(int answered)
+    {
+        if (_unconfirmed <= 0)
+        {
+            return;
+        }
+
+        _unconfirmed -= answered;
+
+        if (_unconfirmed <= 0)
+        {
+            _unconfirmed = 0;
+            Sent++;
+        }
+    }
+
+    private Task ArrivedAsync(ArrivedFrame arrived) => ChangeAsync(() => ApplyArrived(arrived));
+
+    private async Task DeletedAsync()
+    {
+        if (Deleted)
+        {
+            return;
+        }
+
+        Deleted = true;
+        _joining = false;
+        _unconfirmed = 0;
+        Leave();
+
+        if (_view is { } view)
+        {
+            await view.DeletedAsync();
+        }
+    }
+
+    /// <summary>
+    /// Runs a change to the replica in the panel that shows the session, between reading and writing its field, or
+    /// directly when no panel shows it.
+    /// </summary>
+    private Task ChangeAsync(Action change)
+    {
+        if (_view is { } view)
+        {
+            return view.ChangeAsync(change);
+        }
+
+        change();
+
+        return Task.CompletedTask;
+    }
+
+    private void IdleIfUnseen()
+    {
+        if (_view is null && Settled)
+        {
+            _idle(this);
+        }
+    }
+
+    private bool Apply(ReadOnlyMemory<byte> bytes)
+    {
+        if (Replica is not { } replica)
+        {
+            return true;
+        }
+
+        return _merge.DecodeChange(bytes.Span) is { Admission: ChangeAdmission.Admitted, Value: { } change } && replica.Apply(change) == ChangeAdmission.Admitted;
     }
 
     private async Task ReadAsync(CancellationToken cancellationToken)
     {
-        try
-        {
-            using var response = await http.GetAsync(new Uri(TaskRoutes.DescriptionOf(spaceId, taskId), UriKind.Relative), cancellationToken);
+        var (text, failed) = await DescriptionRead.ReadAsync(_http, SpaceId, TaskId, cancellationToken);
 
-            if (response.IsSuccessStatusCode
-                && await response.Content.ReadFromJsonAsync<TaskDescriptionResponse>(JsonOptions, cancellationToken) is { } read)
-            {
-                ReadText = read.Text;
-            }
-        }
-        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException or NotSupportedException)
-        {
-            // Unread: the region shows its heading and nothing more; the disconnection message is not this panel's.
-        }
+        ReadText = text ?? ReadText;
+        ReadFailed = failed;
     }
 
     private async Task<Batch?> SendBatchAsync(ITextReplica replica, CancellationToken cancellationToken)
     {
         var batch = NextBatch();
-        var answer = await sync.SendChangesAsync(new ChangesFrame(taskId, [.. batch.Select(change => change.Encoded)], replica.Version.Encoded), cancellationToken);
+        var answer = await _sync.SendChangesAsync(new ChangesFrame(TaskId, [.. batch.Select(change => change.Encoded)], replica.Version.Encoded), cancellationToken);
 
         // No answer keeps the batch for the next send. The Task deleted under it keeps it too: it was never refused.
         return answer is not { } frame || SyncFrames.TaskDeleted(frame) ? null : new Batch(batch, frame);

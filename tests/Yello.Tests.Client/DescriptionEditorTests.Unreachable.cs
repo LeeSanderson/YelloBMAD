@@ -30,7 +30,7 @@ public sealed partial class DescriptionEditorTests
     /// <param name="status">The failing answer's status.</param>
     /// <param name="body">Its body.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC10 - a 5xx or malformed Board answer renders the Space-boundary refusal page")]
+    [Theory]
     [InlineData(503, ServiceUnavailableBody)]
     [InlineData(200, "{ this is not json")]
     [Trait("Requirement", "UX-DR35")]
@@ -99,7 +99,7 @@ public sealed partial class DescriptionEditorTests
     /// description."; Try again reads it, and an empty description then says "No description.".
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC10 - a failed description read renders as an empty description")]
+    [Fact]
     [Trait("Requirement", "UX-DR35")]
     [Trait("Requirement", "X-9")]
     [Trait("Priority", "P2")]

@@ -1035,6 +1035,28 @@ needs no container and runs in seconds.
 - **Absence is proved against a plant.** "No email in the panel", "nothing said for a card" and "no `presence` frame in
   the other Space" each first show their detector catching a planted address, announcement or same-Space signal.
 
+## Across a disconnection - added by story 7.6
+
+- **The channel is dropped through the fake, never by a navigation**, which would break Playwright's routed socket.
+  On one page: `api.DropSync()` closes the routed socket without a close frame (the client sees close code 1001),
+  `KeepSyncDown` refuses every reconnect until it is cleared, `CloseTheNextSocket` closes the next one with a code and a
+  reason, `CloseSync` closes the open one, `SendRawSync` sends a frame verbatim and `AnswerPings = false` leaves pings
+  unanswered. On the hub: `Drop`, `KeepDown` and `BringUp` per page.
+- **Each way reconciliation fails has its own control.** `RefuseTheNextJoinAtTheBound` and
+  `RefuseTheNextJoinAsNotAvailable` answer the next `join`; `RefuseEveryChangeInTheNextBatch` refuses every change of the
+  next `changes`; `FailTheNextBatch` answers nothing and closes; `HoldChangesFrameAsync` and `ReleaseChangesFrame` hold one
+  `changes` until released. The hub's `RelayACorruptChange` admits a change and relays bytes no replica can read, which is
+  the only way to force a re-bootstrap: the merge holds a change that arrives before its cause (`RelayAheadOfItsCause`)
+  and converges without one.
+- **Other people's writes arrive as `tasks-changed`.** `api.SendTasksChanged(ids...)` and `hub.TasksChanged(ids...)` send
+  it as the Host does, to every page, the writer's included.
+- **Every window and debounce is crossed with `page.Clock`, never by sleeping**: the 1 s grace, the backoff, the 10 s
+  answer deadline, the silence deadline, the 5-minute window and the 5 s summary debounce. Install the clock before the
+  page loads. Where the next step waits on something the clock must reach, advance it in steps until a condition holds
+  (`RunUntilAsync`), with a deadline in real time.
+- **A read that fails without a refusal** is the held read released with another status (`HoldSpaceReadAsync`,
+  `ReleaseSpaceRead`), and every such case has a control proving that a `404` still shows "Not available.".
+
 ## CI: the PR stage - built by story 1.10
 
 `.github/workflows/ci.yml` runs on every push and pull request to `main`. Its `test` job runs these

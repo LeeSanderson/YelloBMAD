@@ -74,7 +74,15 @@
 
 <LiveAnnouncement Text="@_announcement" Sequence="@_announcements" />
 
-@if (_columns is null)
+@if (_unreachable)
+{
+    <div class="board board--unreachable">
+        <p class="board__unreachable">@Localizer["Unreachable"]</p>
+        <button type="button" class="button-secondary" @onclick="LoadAgainAsync">@Localizer["TryAgain"]</button>
+    </div>
+}
+
+@if (_columns is null && !_unreachable)
 {
     <div class="board board--loading" aria-busy="true">
         <p class="visually-hidden">@Localizer["BoardLoading"]</p>
@@ -99,6 +107,8 @@
         @* A refused move made from a card's menu, said on the Board where it was made (story 2.6). Present from the start,
            as the panel's refusal is, so its words are announced when they arrive. *@
         <p class="type-meta board__notice" role="status">@_boardNotice</p>
+
+        <SyncNotice ReconnectedKey="SyncNoticeReconnectedBoard" OnRefresh="() => RereadBoardAsync(_generation)" />
 
         @if (IsEmpty)
         {
@@ -196,6 +206,7 @@
                         CanEditDescription="@_canEditDescription"
                         Assignees="@Lists.Assignees"
                         PresenceCount="@PanelPresenceCount(open.Id)"
+                        PresenceKnown="@Presence.Known"
                         PresencePeople="@PresentPeople(open.Id)"
                         OnAssignee="membershipId => EditAsync(open.Id, TaskAttribute.Assignee, membershipId)"
                         Refusal="@_panelRefusal"
@@ -236,6 +247,9 @@
     private int _announcements;
     private bool _saidSinceRender;
     private bool _creating;
+
+    // A read that failed without a refusal: Yello could not be reached, which says nothing about the Space.
+    private bool _unreachable;
 
     private ElementReference _emptyAction;
     private bool _focusEmptyAction;
@@ -361,6 +375,7 @@
         _generation++;
         EndHeld();
         _columns = null;
+        _unreachable = false;
         _heldOut.Clear();
         _cardIndex = [];
         _projectName = string.Empty;
@@ -392,46 +407,57 @@
 
             if (response.IsSuccessStatusCode)
             {
-                var board = await response.Content.ReadFromJsonAsync<BoardResponse>(JsonOptions, token);
-
-                if (board is not null && generation == _generation && ActiveSpace.ShowProject(SpaceId, board.Project.Name))
-                {
-                    Lists.Show();
-                    _projectName = board.Project.Name;
-                    _columns = [.. board.Columns.Select(column => new ColumnState(column.StatusId, column.Name, column.Total, [.. column.Tasks], column.NextAfter))];
-                    UseStatuses(board.Columns.Select(column => new TaskStatusOption(column.StatusId, column.Name)));
-
-                    // Said once, on the cold load only: a page appended or a Board read again says nothing (story 2.9, AC6,
-                    // open question 8 (a)).
-                    Say(Localizer["BoardLoaded"]);
-                    await RereadUnknownAssigneesAsync(generation, token);
-                }
-
+                await ShowAsync(await response.Content.ReadFromJsonAsync<BoardResponse>(JsonOptions, token), generation, token);
                 return;
             }
 
-            if (response.StatusCode != HttpStatusCode.Unauthorized)
+            if (response.StatusCode >= HttpStatusCode.InternalServerError)
+            {
+                UnreachableUnlessLeft(generation);
+            }
+            else if (response.StatusCode != HttpStatusCode.Unauthorized)
             {
                 await OnRefused.InvokeAsync(await SpaceWrites.ProblemOfAsync(response, token));
+            }
+            else
+            {
+                // A 401 has already ended the Session.
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // The tab left this Space, or the Session ended: both purges have run.
         }
-        catch (OperationCanceledException)
+        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException)
         {
-            // The request timed out while the tab is still here: refuse rather than stay a skeleton.
-            await RefuseUnlessLeftAsync(generation);
+            // A timeout, a network failure or an answer that could not be read says nothing about the Space: the Board says
+            // Yello could not be reached rather than stay a skeleton, and never refuses.
+            UnreachableUnlessLeft(generation);
         }
-        catch (HttpRequestException)
+    }
+
+    private async Task ShowAsync(BoardResponse? board, int generation, CancellationToken token)
+    {
+        if (board is not null && generation == _generation && ActiveSpace.ShowProject(SpaceId, board.Project.Name))
         {
-            await RefuseUnlessLeftAsync(generation);
+            Lists.Show();
+            _projectName = board.Project.Name;
+            _columns = [.. board.Columns.Select(column => new ColumnState(column.StatusId, column.Name, column.Total, [.. column.Tasks], column.NextAfter))];
+            UseStatuses(board.Columns.Select(column => new TaskStatusOption(column.StatusId, column.Name)));
+
+            // Said once, on the cold load only: a page appended or a Board read again says nothing (story 2.9, AC6,
+            // open question 8 (a)).
+            Say(Localizer["BoardLoaded"]);
+            await RereadUnknownAssigneesAsync(generation, token);
         }
-        catch (JsonException)
-        {
-            await RefuseUnlessLeftAsync(generation);
-        }
+    }
+
+    private void UnreachableUnlessLeft(int generation) => _unreachable = generation == _generation;
+
+    private async Task LoadAgainAsync()
+    {
+        _unreachable = false;
+        await LoadAsync(_generation);
     }
 
     /// <summary>
@@ -474,14 +500,6 @@
         (_columns ?? []).Exists(column => column.Tasks.Exists(task => task.AssigneeMembershipId is { } id && !Lists.HoldsAssignee(id)))
             ? Lists.RefreshAssigneesAsync(SpaceId, () => generation == _generation, token)
             : Task.CompletedTask;
-
-    private async Task RefuseUnlessLeftAsync(int generation)
-    {
-        if (generation == _generation)
-        {
-            await OnRefused.InvokeAsync(null);
-        }
-    }
 
     private void OpenCreate()
     {

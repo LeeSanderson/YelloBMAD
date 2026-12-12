@@ -20,30 +20,56 @@ internal static class SyncSockets
 
     /// <summary>
     /// Sends the application heartbeat while the socket is open, from a delay loop rather than a timer: every 3 s while the
-    /// tab has a Task open, every 30 s otherwise. A change of pace starts the wait again at the new pace.
+    /// tab is here on a Task, every 30 s otherwise. A change of pace starts the wait again at the new pace. After each
+    /// <c>ping</c> something must arrive within the silence deadline, or the connection is taken as lost: the browser's
+    /// socket has no keep-alive of its own, and a dead network can leave it open for minutes.
     /// </summary>
     /// <param name="socket">The socket.</param>
     /// <param name="ping">Sends one <c>ping</c>.</param>
+    /// <param name="heard">A task that completes when the next frame is read.</param>
     /// <param name="presence">The tab's Presence, whose open Task sets the pace.</param>
-    /// <param name="lifetime">The Space's lifetime.</param>
+    /// <param name="timings">The silence deadlines.</param>
+    /// <param name="lost">Ends the connection as lost.</param>
+    /// <param name="lifetime">The connection's lifetime.</param>
     /// <returns>A task.</returns>
-    internal static async Task HeartbeatAsync(WebSocket socket, Func<Task<bool>> ping, TaskPresence presence, CancellationToken lifetime)
+    internal static async Task HeartbeatAsync(WebSocket socket, Func<Task<bool>> ping, Func<Task> heard, TaskPresence presence, SyncTimings timings, Action lost, CancellationToken lifetime)
     {
         while (socket.State == WebSocketState.Open && !lifetime.IsCancellationRequested)
         {
-            using var wait = CancellationTokenSource.CreateLinkedTokenSource(lifetime, presence.Pace);
+            using (var wait = CancellationTokenSource.CreateLinkedTokenSource(lifetime, presence.Pace))
+            {
+                try
+                {
+                    await Task.Delay(presence.Here ? PresentHeartbeat : Heartbeat, wait.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // The pace changed, or the connection went: the loop's condition tells which.
+                    continue;
+                }
+            }
+
+            var answered = heard();
+
+            if (!await ping().ConfigureAwait(false))
+            {
+                lost();
+                return;
+            }
 
             try
             {
-                await Task.Delay(presence.Own is null ? Heartbeat : PresentHeartbeat, wait.Token).ConfigureAwait(false);
+                await answered.WaitAsync(presence.Here ? timings.SilenceWhilePresent : timings.Silence, lifetime).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                lost();
+                return;
             }
             catch (OperationCanceledException)
             {
-                // The pace changed, or the channel's Space was left: the loop's condition tells which.
-                continue;
+                return;
             }
-
-            await ping().ConfigureAwait(false);
         }
     }
 
@@ -99,6 +125,67 @@ internal static class SyncSockets
     }
 
     /// <summary>
+    /// Opens a socket to the Space's channel and reads its first frame. Nothing may go on a socket the server has not
+    /// welcomed: it may yet be closed as refused.
+    /// </summary>
+    /// <param name="hostAddress">The Host's address.</param>
+    /// <param name="spaceId">The Space.</param>
+    /// <param name="lifetime">The connection's lifetime.</param>
+    /// <returns>The socket, when it opened, and whether it was welcomed.</returns>
+    internal static async Task<(ClientWebSocket? Socket, bool Welcomed)> OpenAsync(Uri hostAddress, Guid spaceId, CancellationToken lifetime)
+    {
+        var socket = new ClientWebSocket();
+
+        socket.Options.AddSubProtocol(SyncProtocol.Current);
+
+        try
+        {
+            await socket.ConnectAsync(AddressOf(hostAddress, spaceId), lifetime).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or InvalidOperationException)
+        {
+            // A server that closed the socket as it opened still said why, and the caller reads the reason.
+            if (socket.CloseStatus is not null)
+            {
+                return (socket, false);
+            }
+
+            socket.Dispose();
+            return (null, false);
+        }
+
+        var welcomed = await SyncInbound.FirstAsync(socket, lifetime).ConfigureAwait(false) is { } first
+            && first.TryGetProperty("type", out var type)
+            && type.ValueKind == JsonValueKind.String
+            && type.GetString() == SyncFrameTypes.Welcome;
+
+        return (socket, welcomed);
+    }
+
+    /// <summary>
+    /// Waits for a batch's answer within the answer deadline.
+    /// </summary>
+    /// <param name="answer">The answer, when it comes.</param>
+    /// <param name="deadline">The answer deadline.</param>
+    /// <param name="cancellationToken">The Space's token.</param>
+    /// <returns>The answer, or <c>null</c>; and whether the deadline passed.</returns>
+    internal static async Task<(JsonElement? Answer, bool Late)> AnswerWithinAsync(Task<JsonElement?> answer, TimeSpan deadline, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await answer.WaitAsync(deadline, cancellationToken).ConfigureAwait(false), false);
+        }
+        catch (TimeoutException)
+        {
+            return (null, true);
+        }
+        catch (OperationCanceledException)
+        {
+            return (null, false);
+        }
+    }
+
+    /// <summary>
     /// The channel's address for a Space: the Host's, with <c>https</c> made <c>wss</c>.
     /// </summary>
     /// <param name="hostAddress">The Host's address.</param>
@@ -127,6 +214,20 @@ internal static class SyncSockets
     }
 
     /// <summary>
+    /// Whether the server's close asks the tab to reconnect at once: its Role changed, and the new connection reads it; or
+    /// the server is restarting, or shed a connection it could not keep up with, and another can take the tab now. Either
+    /// way the tab says nothing, since it is back inside the grace.
+    /// </summary>
+    /// <param name="socket">The closed socket.</param>
+    /// <returns>Whether it does.</returns>
+    internal static bool ReconnectsAtOnce(WebSocket socket)
+    {
+        var code = socket.CloseStatus is { } status ? Convert.ToInt32(status, CultureInfo.InvariantCulture) : 0;
+
+        return code == SyncCloseReasons.RoleChangedCode || code == SyncCloseReasons.RestartingCode;
+    }
+
+    /// <summary>
     /// The task's result, or the default once the token is cancelled.
     /// </summary>
     /// <typeparam name="T">The result's type.</typeparam>
@@ -142,6 +243,23 @@ internal static class SyncSockets
         catch (OperationCanceledException)
         {
             return default;
+        }
+    }
+
+    /// <summary>
+    /// Starts the socket's close without waiting for the server's.
+    /// </summary>
+    /// <param name="socket">The socket.</param>
+    /// <returns>A task.</returns>
+    internal static async Task CloseOutputQuietlyAsync(WebSocket socket)
+    {
+        try
+        {
+            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, string.Empty, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Closed already.
         }
     }
 

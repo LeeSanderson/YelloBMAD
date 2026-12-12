@@ -15,6 +15,10 @@ namespace Yello.Client.Components;
 /// when it ends, the count is said only if it differs from the last one said or passed over. It names nobody.
 /// </para>
 /// <para>
+/// <b>Never across a gap.</b> While the channel is down, and until the reconnect's snapshot is read, the count is not
+/// known: nothing settles, and the comparison resumes from the last count that was.
+/// </para>
+/// <para>
 /// <b>Never over the person's typing.</b> A count that settles while the person typed in the description - since the last
 /// change, or in the moments before it - is passed over and becomes the one compared with, so it is never said late. The
 /// header still shows it.
@@ -44,6 +48,13 @@ public sealed partial class TaskDetail
     public int PresenceCount { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the count still stands: false from a lost connection until the reconnect's
+    /// snapshot, while nothing settles and nothing is said.
+    /// </summary>
+    [Parameter]
+    public bool PresenceKnown { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets the others the tab can name, in the Space's order.
     /// </summary>
     [Parameter]
@@ -71,6 +82,13 @@ public sealed partial class TaskDetail
     /// </summary>
     private void PresenceChanged()
     {
+        // A count the gap emptied is not news: "Only you here" is never said because a reconnect was slow.
+        if (!PresenceKnown)
+        {
+            StopSettling();
+            return;
+        }
+
         var count = Math.Max(PresenceCount, 1);
 
         if (count == _presenceShown)

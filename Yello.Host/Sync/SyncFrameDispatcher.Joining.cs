@@ -1,7 +1,9 @@
+using Yello.Application.Spaces;
 using Yello.Application.Tasks.JoinTaskDescription;
 using Yello.Contracts;
 using Yello.Contracts.Sync;
 using Yello.Domain;
+using Yello.Domain.Tasks;
 
 namespace Yello.Host.Sync;
 
@@ -18,10 +20,13 @@ internal sealed partial class SyncFrameDispatcher
     {
         /// <summary>
         /// The capability, then the editors-per-Task bound, then the description read; answers <c>joined</c> with an
-        /// identity the server allocates, and the state with no text.
+        /// identity the server allocates, or with the one a rejoin offers when it is the Account's, and the state with no
+        /// text.
         /// </summary>
-        internal async Task JoinAsync(SyncConnection connection, Guid taskId)
+        internal async Task JoinAsync(SyncConnection connection, JoinFrame join)
         {
+            var taskId = join.TaskId;
+
             if (!await judge.PermittedAsync(connection, SyncFrameTypes.Join, taskId).ConfigureAwait(false))
             {
                 return;
@@ -42,7 +47,7 @@ internal sealed partial class SyncFrameDispatcher
             // keeps it for the life of the process.
             try
             {
-                joined = await BootstrapAsync(connection, taskId).ConfigureAwait(false);
+                joined = await BootstrapAsync(connection, taskId, join.ReplicaId).ConfigureAwait(false);
             }
             finally
             {
@@ -62,7 +67,7 @@ internal sealed partial class SyncFrameDispatcher
             connection.StopsEditing(taskId);
         }
 
-        private async Task<bool> BootstrapAsync(SyncConnection connection, Guid taskId)
+        private async Task<bool> BootstrapAsync(SyncConnection connection, Guid taskId, Guid? held)
         {
             var scope = scopes.CreateAsyncScope();
 
@@ -77,19 +82,17 @@ internal sealed partial class SyncFrameDispatcher
 
                 await using (unitOfWork.ConfigureAwait(false))
                 {
-                    var replicaId = scope.ServiceProvider.GetRequiredService<IIdentifierGenerator>().Next();
-                    var read = await scope.ServiceProvider.GetRequiredService<JoinTaskDescriptionHandler>()
-                        .HandleAsync(unitOfWork.Context, taskId, replicaId, CancellationToken.None)
-                        .ConfigureAwait(false);
+                    var handler = scope.ServiceProvider.GetRequiredService<JoinTaskDescriptionHandler>();
+                    var (replicaId, read) = held is { } offered
+                        ? (offered, await RejoinAsync(connection, handler, unitOfWork.Context, taskId, offered).ConfigureAwait(false))
+                        : await FirstJoinAsync(connection, scope.ServiceProvider, handler, unitOfWork.Context, taskId).ConfigureAwait(false);
 
                     if (read is null)
                     {
-                        Judge.Refuse(connection, logger, SyncFrameTypes.Join, taskId, ProblemTypes.NotAvailable);
-
                         return false;
                     }
 
-                    // The identity is bound before the editor can write under it.
+                    // A first join's identity is bound before the editor can write under it; a rejoin's already is.
                     await unitOfWork.CompleteAsync(CancellationToken.None).ConfigureAwait(false);
 
                     connection.Edits(taskId, replicaId);
@@ -97,6 +100,42 @@ internal sealed partial class SyncFrameDispatcher
 
                     return true;
                 }
+            }
+        }
+
+        private async Task<(Guid ReplicaId, DescriptionRead? Read)> FirstJoinAsync(SyncConnection connection, IServiceProvider services, JoinTaskDescriptionHandler handler, ActiveSpaceContext context, Guid taskId)
+        {
+            var replicaId = services.GetRequiredService<IIdentifierGenerator>().Next();
+            var read = await handler.HandleAsync(context, taskId, replicaId, CancellationToken.None).ConfigureAwait(false);
+
+            if (read is null)
+            {
+                Judge.Refuse(connection, logger, SyncFrameTypes.Join, taskId, ProblemTypes.NotAvailable);
+            }
+
+            return (replicaId, read);
+        }
+
+        /// <summary>
+        /// A rejoin after a reconnect: the identity is reused only when it is bound to this Account for this Task. One bound
+        /// to another Account is refused exactly as one bound to nobody, so the answer tells a caller nothing about whose it is.
+        /// </summary>
+        private async Task<DescriptionRead?> RejoinAsync(SyncConnection connection, JoinTaskDescriptionHandler handler, ActiveSpaceContext context, Guid taskId, Guid offered)
+        {
+            var rejoin = await handler.RejoinAsync(context, taskId, offered, CancellationToken.None).ConfigureAwait(false);
+
+            switch (rejoin.Outcome)
+            {
+                case DescriptionRejoinOutcome.Rejoined:
+                    return rejoin.Read;
+
+                case DescriptionRejoinOutcome.NotFound:
+                    Judge.Refuse(connection, logger, SyncFrameTypes.Join, taskId, ProblemTypes.NotAvailable);
+                    return null;
+
+                default:
+                    Judge.Refuse(connection, logger, SyncFrameTypes.Join, taskId, ProblemTypes.InvalidSyncFrame);
+                    return null;
             }
         }
     }

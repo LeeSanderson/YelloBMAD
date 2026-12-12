@@ -187,8 +187,8 @@ public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
     }
 
     /// <summary>
-    /// A batch that fails (a <c>503</c>) is kept and sent again with the next flush: the second batch carries every change of
-    /// the first, and nothing new is shown on the page.
+    /// A batch whose connection drops under it is kept and sent again by the reconnect, without a keystroke: the resent batch
+    /// carries every change of the first, what is typed next is stored after it, and nothing new is shown on the page.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -210,18 +210,20 @@ public sealed partial class DescriptionEditorTests(ClientSurfaceFixture surface)
             await editor.PressSequentiallyAsync("first");
             await editor.BlurAsync();
             await WaitUntilAsync(() => api.SyncFramesOfType(ChangesFrame).Count == 1, "The first batch was never sent.");
+            await WaitUntilAsync(() => api.SyncFramesOfType(ChangesFrame).Count == 2, "The reconnect never resent the batch.");
+
+            var first = FakeYelloApi.ChangesInFrame(api.SyncFramesOfType(ChangesFrame)[0]);
+            var resent = FakeYelloApi.ChangesInFrame(api.SyncFramesOfType(ChangesFrame)[1]);
+
+            Assert.NotEmpty(first);
+            Assert.All(first, change => Assert.Contains(change, resent));
 
             await editor.FocusAsync();
             await editor.PressAsync("End");
             await editor.PressSequentiallyAsync(" second");
             await editor.BlurAsync();
-            await WaitUntilAsync(() => api.SyncFramesOfType(ChangesFrame).Count == 2, "The second batch was never sent.");
+            await WaitUntilAsync(() => api.Descriptions.TryGetValue(taskId, out var text) && text == "first second", "The next batch was never stored after the resent one.");
 
-            var first = FakeYelloApi.ChangesInFrame(api.SyncFramesOfType(ChangesFrame)[0]);
-            var second = FakeYelloApi.ChangesInFrame(api.SyncFramesOfType(ChangesFrame)[1]);
-
-            Assert.NotEmpty(first);
-            Assert.All(first, change => Assert.Contains(change, second));
             Assert.Equal(before, await page.Locator(Dialog).InnerTextAsync());
         }
     }

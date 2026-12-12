@@ -160,7 +160,11 @@ internal sealed class SyncSessionResult(SyncLease lease) : IResult
         {
             // A sign-out or Membership change that committed after the pipeline resolved the upgrade, but before the
             // registry held this connection, pushed to nobody: one read closes that gap before the welcome is sent.
-            await registry.ConfirmAsync(connection).ConfigureAwait(false);
+            if (!connection.Lease.HasEnded)
+            {
+                await registry.ConfirmAsync(connection).ConfigureAwait(false);
+            }
+
             await connection.RunAsync(dispatcher, clock).ConfigureAwait(false);
         }
         finally

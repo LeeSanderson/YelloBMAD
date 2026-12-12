@@ -8,22 +8,52 @@ namespace Yello.Host.Sync;
 /// Everything one connection sends, in order, through one loop.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A WebSocket throws on concurrent sends, and a broadcast must not make the sender's own loop wait on a slow recipient, so
 /// every frame and the close are queued here and sent by a single reader. Only outbound frames are queued; nothing inbound
 /// ever is. Once the close is sent, nothing else is.
+/// </para>
+/// <para>
+/// <b>Bounded, but never for the close.</b> The frames are counted against a capacity so a peer that stops reading cannot
+/// grow the queue for ever; the close is not counted, because it is what a full queue ends in.
+/// </para>
+/// <para>
+/// <b>A relayed frame waits on a decision under way</b>, in order, and is sent if the lease is re-issued or discarded if it
+/// ends: what another editor committed while the lease was pending is neither lost to a lease that stands nor sent to one
+/// that ended.
+/// </para>
 /// </remarks>
 /// <param name="socket">The connection's socket.</param>
 /// <param name="lease">Checked again before another editor's frame is sent.</param>
-internal sealed class SyncOutbox(WebSocket socket, SyncLease lease)
+/// <param name="capacity">How many frames may wait unsent.</param>
+internal sealed class SyncOutbox(WebSocket socket, SyncLease lease, int capacity)
 {
     private readonly Channel<Outbound> _queue = Channel.CreateUnbounded<Outbound>(new UnboundedChannelOptions { SingleReader = true });
 
+    private int _waiting;
+
     /// <summary>
-    /// Queues a frame.
+    /// Queues a frame, unless the outbox is full.
     /// </summary>
     /// <param name="frame">The frame.</param>
-    /// <param name="relayed">Whether it is another editor's change, sent only while the lease stands.</param>
-    internal void Send(object frame, bool relayed) => _queue.Writer.TryWrite(new Outbound(frame, relayed, Close: null));
+    /// <param name="relayed">Whether it is another editor's frame, sent only while the lease stands.</param>
+    /// <returns><c>false</c> when the outbox already holds its capacity, so the frame was not queued.</returns>
+    internal bool Send(object frame, bool relayed)
+    {
+        if (Interlocked.Increment(ref _waiting) > capacity)
+        {
+            Interlocked.Decrement(ref _waiting);
+
+            return false;
+        }
+
+        if (!_queue.Writer.TryWrite(new Outbound(frame, relayed, Close: null)))
+        {
+            Interlocked.Decrement(ref _waiting);
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Queues the close.
@@ -68,6 +98,11 @@ internal sealed class SyncOutbox(WebSocket socket, SyncLease lease)
 
         await foreach (var item in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
         {
+            if (item.Close is null)
+            {
+                Interlocked.Decrement(ref _waiting);
+            }
+
             if (closed || socket.State is not (WebSocketState.Open or WebSocketState.CloseReceived))
             {
                 continue;
@@ -94,8 +129,8 @@ internal sealed class SyncOutbox(WebSocket socket, SyncLease lease)
             return true;
         }
 
-        // Another editor's change queued before this lease ended: an ended lease receives nothing.
-        if (!item.Relayed || lease.IsUsable)
+        // An ended lease receives nothing relayed, whenever it was queued.
+        if (!item.Relayed || await lease.EndedAsync().ConfigureAwait(false) is null)
         {
             var bytes = JsonSerializer.SerializeToUtf8Bytes(item.Frame, item.Frame!.GetType(), SyncJson.Options);
 

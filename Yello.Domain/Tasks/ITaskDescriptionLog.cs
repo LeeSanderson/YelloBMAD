@@ -69,6 +69,51 @@ public interface ITaskDescriptionLog
 }
 
 /// <summary>
+/// An editor coming back to a Task's description under an identity it already holds, after a reconnect.
+/// </summary>
+public interface ITaskDescriptionRejoins
+{
+    /// <summary>
+    /// Reads as <see cref="ITaskDescriptionLog.ReadAsync"/> does, and binds nothing: the identity must already be bound to
+    /// <paramref name="accountId"/> for this Task.
+    /// </summary>
+    /// <param name="taskId">The Task being rejoined.</param>
+    /// <param name="origin">The identity the editor offers.</param>
+    /// <param name="accountId">The Account rejoining.</param>
+    /// <param name="cancellationToken">The request's cancellation token.</param>
+    /// <returns>The outcome, with the description when the identity is the Account's.</returns>
+    Task<DescriptionRejoin> RejoinAsync(Guid taskId, Guid origin, Guid accountId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// What a rejoin under a held identity came to.
+/// </summary>
+/// <param name="Outcome">The outcome.</param>
+/// <param name="Read">The description, when <see cref="DescriptionRejoinOutcome.Rejoined"/>.</param>
+public sealed record DescriptionRejoin(DescriptionRejoinOutcome Outcome, DescriptionRead? Read);
+
+/// <summary>
+/// The outcomes of <see cref="ITaskDescriptionRejoins.RejoinAsync"/>.
+/// </summary>
+public enum DescriptionRejoinOutcome
+{
+    /// <summary>
+    /// The identity is the Account's for this Task.
+    /// </summary>
+    Rejoined,
+
+    /// <summary>
+    /// No Task with that id is visible.
+    /// </summary>
+    NotFound,
+
+    /// <summary>
+    /// The identity is bound to another Account, or to nobody: told apart from each other by nothing.
+    /// </summary>
+    NotHeld,
+}
+
+/// <summary>
 /// A batch of description changes as a client sent it.
 /// </summary>
 /// <param name="Changes">The encoded changes, in the order the client made them.</param>

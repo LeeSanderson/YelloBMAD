@@ -43,6 +43,24 @@ internal sealed class SyncTaskEnd(SyncLeaseRegistry registry) : ITaskDeletionSub
 }
 
 /// <summary>
+/// Forwards each committed set of Board-visible Task changes to the lease registry, which tells the Space's channels.
+/// </summary>
+/// <remarks>
+/// Scoped, as the publisher is. It runs on the writing request's thread after commit, so it only queues and returns.
+/// </remarks>
+/// <param name="registry">The process's lease registry.</param>
+internal sealed class SyncTasksChanged(SyncLeaseRegistry registry) : ITaskChangeSubscriber
+{
+    /// <inheritdoc />
+    public void OnTasksChanged(TasksChanged changed)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+
+        registry.TasksChanged(changed.SpaceId, changed.TaskIds);
+    }
+}
+
+/// <summary>
 /// The Host's end of <see cref="ISyncSessions"/>: closes every connection of an Account <c>session-ended</c>.
 /// </summary>
 /// <param name="registry">The process's lease registry.</param>

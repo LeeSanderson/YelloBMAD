@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
+using Yello.Client.Sync;
 
 namespace Yello.Client.Components;
 
@@ -24,8 +25,17 @@ namespace Yello.Client.Components;
 /// with no batch out, and as soon as the batch out is answered; blur, Esc and close send at once. One batch is out at a
 /// time.
 /// </para>
+/// <para>
+/// <b>The session outlives the panel.</b> It is the <see cref="DescriptionBuffer"/>'s: a panel closed while the channel is
+/// down leaves it there with what is unsent, and a panel reopened on the Task takes it up again.
+/// </para>
+/// <para>
+/// <b>Disconnected, it says so and keeps working.</b> Past the channel's grace the region says the changes are not yet
+/// sent, in a polite status that never takes focus or blocks the field; typing goes on against the replica. What it says
+/// changes only when the channel's state does, so each sentence is said once.
+/// </para>
 /// </remarks>
-public sealed partial class DescriptionEditor : IAsyncDisposable
+public sealed partial class DescriptionEditor : IAsyncDisposable, IDescriptionView
 {
     private static readonly TimeSpan FlushWindow = TimeSpan.FromMilliseconds(50);
 
@@ -81,11 +91,41 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
 
     private string HeadingId => "task-detail-description-" + _id;
 
-    private string Shown => _session?.Replica?.Text ?? _session?.ReadText ?? string.Empty;
+    // How many of the session's "sent" have been said, so each is said once.
+    private int _sentSaid;
+    private bool _sentShown;
 
-    private bool Editing => CanEdit && _session is { Replica: not null, Deleted: false };
+    // "Sent" answers "not yet sent": a reconnect inside the grace, which said nothing, confirms nothing either.
+    private bool _downSaid;
+
+    private string Shown => _session?.Unsent ?? _session?.Replica?.Text ?? _session?.ReadText ?? string.Empty;
+
+    private bool Editing =>
+        CanEdit && _session is { Replica: not null, Deleted: false, Unsent: null, Discarded: false } && Sync.Status.State != SyncState.Ended;
 
     private bool Deleted => _session is { Deleted: true };
+
+    private bool NotSent => _session is { Unsent: not null } || (Sync.Status.State == SyncState.Failed && _session is { HasPending: true });
+
+    private bool CanTryAgain => _session is { Unsent: not null, Retryable: true } || Sync.Status.State == SyncState.Failed;
+
+    /// <summary>
+    /// What the region's status says about the channel, or <c>null</c> for nothing.
+    /// </summary>
+    private string? Connectivity()
+    {
+        if (NotSent)
+        {
+            return Localizer["DescriptionNotSent"];
+        }
+
+        if (Sync.Status is { Stated: true, State: SyncState.Down or SyncState.Failed })
+        {
+            return Localizer["DescriptionDisconnected"];
+        }
+
+        return _sentShown ? Localizer["DescriptionSent"].Value : null;
+    }
 
     /// <summary>
     /// The field changed under the person's hands: records what it now holds. Called by the module after the frame that
@@ -125,14 +165,21 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
         }
 
         _disposed = true;
+        Sync.Status.Changed -= StatusChanged;
 
-        // Closing the panel sends what is pending, as blur and Esc do, including what was typed while a batch was out.
-        if (CanEdit && _session is not null)
+        // Closing the panel sends what is pending, as blur and Esc do, including what was typed while a batch was out. While
+        // the channel is down nothing can be, so nothing is waited for: the buffer keeps it for the reconnect.
+        if (CanEdit && _session is not null && Sync.Status.State == SyncState.Connected)
         {
             await _session.DrainAsync(ActiveSpace.Token);
         }
 
-        _session?.Leave();
+        if (_session is not null)
+        {
+            _session.Detach(this);
+            Buffer.Release(_session);
+        }
+
         Detach();
         _self?.Dispose();
 
@@ -145,9 +192,13 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
-        _session = new DescriptionSession(Http, Merge, Sync, SpaceId, TaskId);
+        _session = Buffer.SessionFor(SpaceId, TaskId);
+        _sentSaid = _session.Sent;
+        _downSaid = StatedDown;
+        _session.Attach(this);
+        Sync.Status.Changed += StatusChanged;
 
-        await _session.LoadAsync(CanEdit, ArrivedAsync, DeletedAsync, ActiveSpace.Token);
+        await _session.LoadAsync(CanEdit, ActiveSpace.Token);
 
         _loaded = true;
     }
@@ -181,22 +232,28 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
     }
 
     /// <summary>
-    /// Another editor's committed changes: applied between reading the field and writing it back.
+    /// A change to the replica from outside the field - another editor's changes, an answer, a rebuild - applied between
+    /// reading the field and writing it back.
     /// </summary>
-    private Task ArrivedAsync(Yello.Contracts.Sync.ArrivedFrame arrived) =>
+    Task IDescriptionView.ChangeAsync(Action change) =>
         InvokeAsync(() =>
         {
-            if (!_disposed && _session is not null)
+            if (_disposed)
             {
-                Around(() => _session.ApplyArrived(arrived));
+                change();
+                return;
             }
+
+            Around(change);
+            SaySent();
+            StateHasChanged();
         });
 
     /// <summary>
     /// The Task was deleted while it was being edited: what the field holds is kept in the replica, and the region states
     /// the deletion over the text.
     /// </summary>
-    private Task DeletedAsync() =>
+    Task IDescriptionView.DeletedAsync() =>
         InvokeAsync(() =>
         {
             if (_disposed)
@@ -212,6 +269,62 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
             Detach();
             StateHasChanged();
         });
+
+    private void StatusChanged(object? sender, EventArgs args) =>
+        _ = InvokeAsync(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            // Going down again takes back what was said about the last reconnect.
+            if (Sync.Status.State != SyncState.Connected)
+            {
+                _sentShown = false;
+            }
+
+            _downSaid |= StatedDown;
+
+            if (!Editing)
+            {
+                Detach();
+            }
+
+            StateHasChanged();
+        });
+
+    private void SaySent()
+    {
+        if (_session is { } session && session.Sent != _sentSaid)
+        {
+            _sentSaid = session.Sent;
+            _sentShown = _downSaid;
+            _downSaid = false;
+        }
+    }
+
+    private bool StatedDown => Sync.Status is { Stated: true, State: SyncState.Down or SyncState.Failed };
+
+    private async Task TryAgainAsync()
+    {
+        if (_session is { Unsent: not null, Retryable: true } session)
+        {
+            await session.TryAgainAsync(ActiveSpace.Token);
+        }
+        else
+        {
+            Sync.TryAgain();
+        }
+    }
+
+    private async Task ReadAgainAsync()
+    {
+        if (_session is { } session)
+        {
+            await session.ReadAgainAsync(ActiveSpace.Token);
+        }
+    }
 
     private async Task EscapeAsync()
     {
@@ -255,7 +368,7 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
 
     /// <summary>
     /// Sends what is pending, one batch at a time, each as soon as the one before is answered. A batch that gets no answer
-    /// stays pending and goes with the next flush; nothing new is said here.
+    /// stays pending and goes with the next flush, or with the reconnect.
     /// </summary>
     private async Task FlushAsync()
     {
@@ -267,19 +380,10 @@ public sealed partial class DescriptionEditor : IAsyncDisposable
         Record();
 
         // A batch is out: what is pending goes the moment it is answered.
-        if (_session is not { HasPending: true, InFlight: false } session)
+        if (_session is { HasPending: true, InFlight: false } session)
         {
-            return;
+            await session.FlushAsync(ActiveSpace.Token);
         }
-
-        if (await session.SendAsync(ActiveSpace.Token) is not { } batch || _disposed || session.Deleted)
-        {
-            return;
-        }
-
-        Around(() => session.Settle(batch));
-
-        await FlushAsync();
     }
 
     /// <summary>

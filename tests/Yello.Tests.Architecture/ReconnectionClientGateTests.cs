@@ -44,7 +44,7 @@ public sealed class ReconnectionClientGateTests
     /// The disconnected banner's sentence is one whole resource value, and no connectivity copy says "held", "saved",
     /// "Retrying" or "Connection lost".
     /// </summary>
-    [Fact(Skip = "red: AC2 - ClientCopy.resx has no disconnected copy")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "FR-31")]
     [Trait("Requirement", "UX-DR35")]
@@ -83,7 +83,7 @@ public sealed class ReconnectionClientGateTests
     /// scoped, registers with <see cref="ActiveSpaceState.RegisterPurge"/>, and reads <see cref="SessionState"/>; and no
     /// replica holder keeps one in a static field.
     /// </summary>
-    [Fact(Skip = "red: AC3 - the replica lives in a session owned by the editor component, so it dies with the panel")]
+    [Fact]
     [Trait("Requirement", "UX-DR31")]
     [Trait("Requirement", "AD-7")]
     [Trait("Requirement", "FR-33")]
@@ -95,7 +95,8 @@ public sealed class ReconnectionClientGateTests
         var scoped = ScopedRegistrations(types);
 
         Assert.NotEmpty(holders);
-        Assert.Equal([], types.SelectMany(type => type.Fields).Where(field => field.IsStatic && Mentions(field.FieldType, holders)).Select(field => $"{field.DeclaringType.FullName}.{field.Name}"));
+        // A compiler's cached delegate (a registration's factory lambda) names a holder in its type but holds none.
+        Assert.Equal([], types.Where(type => !type.Name.StartsWith('<')).SelectMany(type => type.Fields).Where(field => field.IsStatic && Mentions(field.FieldType, holders)).Select(field => $"{field.DeclaringType.FullName}.{field.Name}"));
 
         var buffers = holders
             .Where(holder => scoped.Contains(holder))

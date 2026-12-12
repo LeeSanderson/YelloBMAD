@@ -51,7 +51,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// identity, and the Task gains no origin row: an identity is bound once per panel open, never per reconnect.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - the Host ignores a rejoin's replicaId and binds a new identity per join")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "AD-8")]
     [Trait("Requirement", "AD-11")]
@@ -97,7 +97,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <c>not-joined</c>).
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4, AC6 - the Host ignores a rejoin's replicaId, so a foreign identity is served as a bare join")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "AD-3")]
     [Trait("Requirement", "AD-8")]
@@ -153,7 +153,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <c>missing</c>, and applying them gives exactly the stored description.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - a rejoin is served as a bare join under a new identity")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "AD-11")]
     [Trait("Requirement", "AD-12")]
@@ -219,7 +219,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// the offline editor's changes once; and the duplicate resend appends nothing.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - a rejoin is served as a bare join under a new identity")]
+    [Fact]
     [Trait("Requirement", "FR-33")]
     [Trait("Requirement", "NFR-4")]
     [Trait("Requirement", "AD-12")]
@@ -398,7 +398,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// </summary>
     /// <param name="write">The Board-visible write.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC8 - nothing pushes other people's Task changes to a Board")]
+    [Theory]
     [InlineData("create")]
     [InlineData("title")]
     [InlineData("project-move")]
@@ -443,7 +443,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <c>tasks-changed</c> is the first the other connection receives.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC8 - no tasks-changed is ever sent, so the anchoring title edit is not heard")]
+    [Fact]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Priority", "P1")]
     public async Task A_description_append_and_a_refused_write_send_no_tasks_changed()
@@ -486,7 +486,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// Account included. The planted signal: the same write is heard in A. The fence: a <c>ping</c> on B's socket after it.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC8 - nothing pushes Task changes, so the planted signal in Space A is never heard")]
+    [Fact]
     [Trait("Requirement", "AD-20")]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Requirement", "FR-34")]
@@ -537,7 +537,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// The fan-out logs the Space, the frame type and how many ids it carried, and never the Task's title.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC8 - no tasks-changed is sent or logged")]
+    [Fact]
     [Trait("Requirement", "NFR-6")]
     [Trait("Requirement", "UX-DR38")]
     [Trait("Priority", "P1")]

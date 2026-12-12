@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Yello.Application.Tasks;
 using Yello.Domain;
 using Yello.Domain.Tasks;
 
@@ -103,7 +104,8 @@ namespace Yello.Infrastructure.Persistence;
 /// <param name="dbContext">The request's unit of work.</param>
 /// <param name="identifiers">Produces the Task's identity (AR-34).</param>
 /// <param name="clock">Stamps the creation instant.</param>
-internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator identifiers, TimeProvider clock)
+/// <param name="changes">Told which Tasks each write changed, for open Boards once the unit of work commits.</param>
+internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator identifiers, TimeProvider clock, ITaskChanges? changes = null)
     : ITaskStore
 {
     /// <inheritdoc />
@@ -143,6 +145,7 @@ internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator i
 
         dbContext.Tasks.Add(task);
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        Changed(task.Id);
 
         return task;
     }
@@ -203,7 +206,7 @@ internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator i
         task.StatusId = statusId;
         task.PositionKey = PositionKey.After(last);
 
-        return await dbContext.SaveUnlessGoneAsync(cancellationToken).ConfigureAwait(false) ? task : null;
+        return await SavedAsync(task, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -224,7 +227,7 @@ internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator i
         await ApplicationLocks.TakeProjectTasksAsync(dbContext, [sourceProjectId, destinationProjectId], cancellationToken).ConfigureAwait(false);
 
         return await TaskStatusMigration
-            .MigrateAsync(dbContext, sourceProjectId, sourceStatusId, destinationProjectId, destinationStatusId, cancellationToken)
+            .MigrateAsync(dbContext, (sourceProjectId, sourceStatusId), (destinationProjectId, destinationStatusId), changes, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -286,7 +289,7 @@ internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator i
             task.DueDate = edit.DueDate;
         }
 
-        return await dbContext.SaveUnlessGoneAsync(cancellationToken).ConfigureAwait(false) ? task : null;
+        return await SavedAsync(task, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -294,7 +297,7 @@ internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator i
     {
         ArgumentNullException.ThrowIfNull(labelIds);
 
-        return ReplaceAsync(taskId, labelIds, cancellationToken);
+        return RecordedAsync(ReplaceAsync(taskId, labelIds, cancellationToken), taskId, replaced => replaced);
     }
 
     /// <inheritdoc />
@@ -475,11 +478,21 @@ internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator i
             .ExecuteDeleteAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return deleted == 0 ? TaskDeletion.NotFound : TaskDeletion.Deleted;
+        if (deleted == 0)
+        {
+            return TaskDeletion.NotFound;
+        }
+
+        Changed(taskId);
+
+        return TaskDeletion.Deleted;
     }
 
     /// <inheritdoc />
-    public async Task<TaskMove> MoveAsync(Guid taskId, Guid statusId, Guid? afterTaskId, CancellationToken cancellationToken)
+    public Task<TaskMove> MoveAsync(Guid taskId, Guid statusId, Guid? afterTaskId, CancellationToken cancellationToken) =>
+        RecordedAsync(MoveUnlessUnavailableAsync(taskId, statusId, afterTaskId, cancellationToken), taskId, move => move.Outcome == TaskMoveOutcome.Moved);
+
+    private async Task<TaskMove> MoveUnlessUnavailableAsync(Guid taskId, Guid statusId, Guid? afterTaskId, CancellationToken cancellationToken)
     {
         var owner = await dbContext.Tasks
             .AsNoTracking()
@@ -622,5 +635,31 @@ internal sealed class TaskStore(YelloDbContext dbContext, IIdentifierGenerator i
             .SqlQuery<string?>($"SELECT MAX(PositionKey) AS [Value] FROM dbo.[Task] WHERE ProjectId = {projectId} AND StatusId = {statusId}")
             .SingleAsync(cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    private void Changed(Guid taskId) => changes?.Record([taskId]);
+
+    private async Task<TaskItem?> SavedAsync(TaskItem task, CancellationToken cancellationToken)
+    {
+        if (!await dbContext.SaveUnlessGoneAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        Changed(task.Id);
+
+        return task;
+    }
+
+    private async Task<T> RecordedAsync<T>(Task<T> write, Guid taskId, Func<T, bool> changed)
+    {
+        var result = await write.ConfigureAwait(false);
+
+        if (changed(result))
+        {
+            Changed(taskId);
+        }
+
+        return result;
     }
 }

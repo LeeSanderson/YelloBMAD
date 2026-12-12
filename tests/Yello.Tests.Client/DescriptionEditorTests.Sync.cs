@@ -222,8 +222,8 @@ public sealed partial class DescriptionEditorTests
     }
 
     /// <summary>
-    /// A <c>restarting</c> close is followed by a reconnect that re-joins the Task and keeps the editor's pending text; the
-    /// page shows nothing new while it does.
+    /// A <c>restarting</c> close after a welcomed socket is followed at once by a reconnect that re-joins the Task and keeps
+    /// the editor's pending text; it lands inside the grace, so the page shows nothing new while it does.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]

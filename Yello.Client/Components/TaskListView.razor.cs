@@ -48,6 +48,9 @@ public sealed partial class TaskListView
     private string? _after;
     private bool _loading;
 
+    // The cold load failed without a refusal: Yello could not be reached, which says nothing about the Space.
+    private bool _unreachable;
+
 
     private string? _announcement;
     private int _announcements;
@@ -162,6 +165,7 @@ public sealed partial class TaskListView
         _total = 0;
         _after = null;
         _loading = false;
+        _unreachable = false;
         _filters.Clear();
         CloseBulkMove();
         _activeTaskId = null;
@@ -204,8 +208,15 @@ public sealed partial class TaskListView
         }
         catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException)
         {
-            await RefuseUnlessLeftAsync(generation);
+            // A timeout, a network failure or an answer that could not be read says nothing about the Space.
+            _unreachable = generation == _generation;
         }
+    }
+
+    private async Task LoadAgainAsync()
+    {
+        _unreachable = false;
+        await LoadAsync(_generation);
     }
 
     /// <summary>
@@ -367,9 +378,18 @@ public sealed partial class TaskListView
 
     private async Task RefuseAsync(HttpResponseMessage response, CancellationToken token)
     {
-        if (response.StatusCode != HttpStatusCode.Unauthorized)
+        // A server failure on the cold load says nothing about the Space: the list says Yello could not be reached.
+        if (response.StatusCode >= HttpStatusCode.InternalServerError && _statuses is null)
+        {
+            _unreachable = true;
+        }
+        else if (response.StatusCode != HttpStatusCode.Unauthorized)
         {
             await OnRefused.InvokeAsync(await SpaceWrites.ProblemOfAsync(response, token));
+        }
+        else
+        {
+            // A 401 has already ended the Session.
         }
     }
 

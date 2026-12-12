@@ -216,8 +216,7 @@ internal sealed class FakeSyncHub
     }
 
     /// <summary>
-    /// Sends <c>tasks-changed { taskIds }</c> to every page, as the Host does after a Board-visible write. The type is a
-    /// literal until the contract declares it.
+    /// Sends <c>tasks-changed { taskIds }</c> to every page, as the Host does after a Board-visible write.
     /// </summary>
     /// <param name="taskIds">The Tasks that changed.</param>
     public void TasksChanged(params Guid[] taskIds)
@@ -226,15 +225,15 @@ internal sealed class FakeSyncHub
         {
             foreach (var peer in _peers)
             {
-                peer.Send(new { type = "tasks-changed", taskIds });
+                peer.Send(new TasksChangedFrame(taskIds));
             }
         }
     }
 
     /// <summary>
     /// Another editor types <paramref name="first"/> and then <paramref name="second"/> at the start of the Task's text; both
-    /// are admitted, but only the second is relayed, so a page holding neither receives a change it cannot apply yet and
-    /// must re-bootstrap to converge.
+    /// are admitted, but only the second is relayed. The merge holds a change that arrives before its cause, so a page
+    /// converges once the cause reaches it in an answer's missing changes.
     /// </summary>
     /// <param name="taskId">The Task.</param>
     /// <param name="first">The change that is never relayed.</param>
@@ -251,6 +250,26 @@ internal sealed class FakeSyncHub
             replica.Apply(_merge.DecodeChange(cause.Encoded.Span).Value!);
             replica.Apply(_merge.DecodeChange(effect.Encoded.Span).Value!);
             Relay(taskId, new ArrivedFrame(taskId, [effect.Encoded]), except: null);
+        }
+    }
+
+    /// <summary>
+    /// Another editor types <paramref name="text"/> at the start of the Task's text, admitted and never relayed; what every
+    /// page joined to the Task receives instead is a change it cannot read, so it can converge only by re-bootstrapping
+    /// from the hub's whole state.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    /// <param name="text">The change that is admitted but never relayed.</param>
+    public void RelayACorruptChange(Guid taskId, string text)
+    {
+        lock (_gate)
+        {
+            var replica = ReplicaOf(taskId);
+            var other = _merge.LoadReplica(new ReplicaId(Guid.NewGuid()), replica.EncodeState().Span).Value!;
+            var change = other.Insert(0, text);
+
+            replica.Apply(_merge.DecodeChange(change.Encoded.Span).Value!);
+            Relay(taskId, new ArrivedFrame(taskId, [new byte[] { 0xFF, 0x00, 0xFF }]), except: null);
         }
     }
 

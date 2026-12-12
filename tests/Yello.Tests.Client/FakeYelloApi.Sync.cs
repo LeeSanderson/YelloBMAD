@@ -35,6 +35,10 @@ internal sealed partial class FakeYelloApi
 
     private readonly ConcurrentQueue<string> _syncUrls = new();
 
+    // Playwright calls a route's close handler only for a close the page starts, so a socket the fake closes is counted
+    // here, once, whichever side closed it first.
+    private readonly ConcurrentDictionary<IWebSocketRoute, byte> _closedSockets = new();
+
     private readonly ConcurrentQueue<(Guid TaskId, string Text)> _pendingArrivals = new();
 
     private readonly ConcurrentDictionary<Guid, IWebSocketRoute> _editingLeases = new();
@@ -178,6 +182,7 @@ internal sealed partial class FakeYelloApi
     {
         if (Interlocked.Exchange(ref _openSocket, null) is { } socket)
         {
+            Closed(socket);
             _ = socket.CloseAsync(new WebSocketRouteCloseOptions { Code = code, Reason = reason });
         }
     }
@@ -194,15 +199,14 @@ internal sealed partial class FakeYelloApi
     public void SendRawSync(string text) => _openSocket?.Send(text);
 
     /// <summary>
-    /// Sends <c>tasks-changed { taskIds }</c> on the page's open socket, as the Host does after a Board-visible write. The
-    /// type is a literal until the contract declares it.
+    /// Sends <c>tasks-changed { taskIds }</c> on the page's open socket, as the Host does after a Board-visible write.
     /// </summary>
     /// <param name="taskIds">The Tasks that changed.</param>
     public void SendTasksChanged(params Guid[] taskIds)
     {
         if (_openSocket is { } socket)
         {
-            Send(socket, new { type = "tasks-changed", taskIds });
+            Send(socket, new TasksChangedFrame(taskIds));
         }
     }
 
@@ -223,7 +227,7 @@ internal sealed partial class FakeYelloApi
             var (code, reason) = CloseTheNextSocket ?? (DroppedCode, string.Empty);
 
             CloseTheNextSocket = null;
-            socket.OnClose((_, _) => Interlocked.Increment(ref _syncSocketsClosed));
+            Closed(socket);
             _ = socket.CloseAsync(new WebSocketRouteCloseOptions { Code = code, Reason = reason });
 
             return;
@@ -233,7 +237,7 @@ internal sealed partial class FakeYelloApi
 
         socket.OnClose((_, _) =>
         {
-            Interlocked.Increment(ref _syncSocketsClosed);
+            Closed(socket);
             Interlocked.CompareExchange(ref _openSocket, null, socket);
 
             foreach (var lease in _editingLeases.Where(lease => ReferenceEquals(lease.Value, socket)).ToList())
@@ -253,6 +257,14 @@ internal sealed partial class FakeYelloApi
         });
 
         Send(socket, new WelcomeFrame(SyncProtocol.Current, Roles.TryGetValue(spaceId, out var role) ? role : "owner"));
+    }
+
+    private void Closed(IWebSocketRoute socket)
+    {
+        if (_closedSockets.TryAdd(socket, 0))
+        {
+            Interlocked.Increment(ref _syncSocketsClosed);
+        }
     }
 
     private static async Task ServeInOrderAsync(SemaphoreSlim serving, Func<Task> serve)
@@ -350,6 +362,7 @@ internal sealed partial class FakeYelloApi
         if (DropTheNextChangesFrame)
         {
             DropTheNextChangesFrame = false;
+            Closed(socket);
             await socket.CloseAsync(new WebSocketRouteCloseOptions { Code = SyncCloseReasons.RestartingCode, Reason = SyncCloseReasons.Restarting }).ConfigureAwait(false);
 
             return;

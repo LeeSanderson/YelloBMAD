@@ -49,17 +49,25 @@
     </div>
 }
 
-@* The refusal page when the switcher could not be asked, or when every listed Space has refused this tab in this
-   load (story 3.2, AC12). Otherwise on its way to sign-in or to a Space, with nothing to render meanwhile. *@
+@* The refusal page when every listed Space has refused this tab in this load (story 3.2, AC12), and the could-not-reach
+   page when the switcher could not be asked: that failure says nothing about any Space. Otherwise on its way to sign-in
+   or to a Space, with nothing to render meanwhile. *@
 @if (_unavailable)
 {
     <RefusalSurface OfferRouteBack="false" />
     <LiveAnnouncement Text="@_departure" Sequence="@_departures" />
 }
 
+@if (_unreachable)
+{
+    <UnreachableSurface OnTryAgain="OnParametersSetAsync" />
+    <LiveAnnouncement Text="@_departure" Sequence="@_departures" />
+}
+
 @code {
     private bool _noSpace;
     private bool _unavailable;
+    private bool _unreachable;
     private bool _focusNoSpace;
     private string? _departure;
     private int _departures;
@@ -70,6 +78,7 @@
     {
         _noSpace = false;
         _unavailable = false;
+        _unreachable = false;
 
         if (!Session.IsSignedIn)
         {
@@ -92,8 +101,8 @@
         if (spaces is null)
         {
             // The switcher could not be asked. A 401 has already ended the Session and is on its way
-            // to sign-in; anything else is reported as the one refusal page rather than guessed at.
-            _unavailable = Session.IsSignedIn;
+            // to sign-in; anything else is a failure to reach Yello, never a refusal.
+            _unreachable = Session.IsSignedIn;
             SayHere(departure);
             return;
         }

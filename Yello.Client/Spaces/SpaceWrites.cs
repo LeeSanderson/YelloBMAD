@@ -28,7 +28,8 @@ namespace Yello.Client.Spaces;
 /// </remarks>
 /// <param name="http">The API client.</param>
 /// <param name="antiforgery">The anti-forgery token source.</param>
-public sealed class SpaceWrites(HttpClient http, AntiforgeryTokenSource antiforgery)
+/// <param name="ownWrites">Told of each Task this tab writes to, so the tab's own write is not counted as someone else's.</param>
+public sealed class SpaceWrites(HttpClient http, AntiforgeryTokenSource antiforgery, OwnTaskWrites? ownWrites = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -97,6 +98,8 @@ public sealed class SpaceWrites(HttpClient http, AntiforgeryTokenSource antiforg
 
         if (answer.StatusCode != HttpStatusCode.BadRequest || answer.Problem?.Type != ProblemTypes.AntiforgeryTokenMissing)
         {
+            Written(path, answer);
+
             return answer;
         }
 
@@ -104,7 +107,19 @@ public sealed class SpaceWrites(HttpClient http, AntiforgeryTokenSource antiforg
         antiforgery.Invalidate();
         await antiforgery.EnsureTokenAsync();
 
-        return await AnswerOfAsync(await http.SendAsync(Message(method, path, body, key), token), token);
+        var resent = await AnswerOfAsync(await http.SendAsync(Message(method, path, body, key), token), token);
+
+        Written(path, resent);
+
+        return resent;
+    }
+
+    private void Written(string path, SpaceWriteAnswer answer)
+    {
+        if (ownWrites is not null && OwnTaskWrites.TaskOf(path, answer.Response.Headers.Location) is { } taskId)
+        {
+            ownWrites.Writing(taskId);
+        }
     }
 
 

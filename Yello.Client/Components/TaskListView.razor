@@ -42,7 +42,15 @@
 
 <LiveAnnouncement Text="@_announcement" Sequence="@_announcements" />
 
-@if (_statuses is null)
+@if (_unreachable)
+{
+    <div class="task-list task-list--unreachable">
+        <p class="task-list__unreachable">@Localizer["Unreachable"]</p>
+        <button type="button" class="button-secondary" @onclick="LoadAgainAsync">@Localizer["TryAgain"]</button>
+    </div>
+}
+
+@if (_statuses is null && !_unreachable)
 {
     <div class="task-list task-list--loading" aria-busy="true">
         <p class="visually-hidden">@Localizer["ListLoading"]</p>
@@ -56,6 +64,8 @@
         <PageHeading>@_projectName</PageHeading>
 
         <ViewToggle RoleCode="@RoleCode" />
+
+        <SyncNotice ReconnectedKey="SyncNoticeReconnectedList" OnRefresh="RereadAsync" />
 
         <div class="task-list__controls">
             <fieldset class="task-list__filter">

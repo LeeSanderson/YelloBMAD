@@ -40,6 +40,14 @@ internal static class SyncFrames
             : null;
 
     /// <summary>
+    /// The problem a <c>refused</c> frame states, or <c>null</c> for any other frame.
+    /// </summary>
+    /// <param name="frame">The frame.</param>
+    /// <returns>The problem type.</returns>
+    internal static string? Refused(JsonElement frame) =>
+        Is(frame, SyncFrameTypes.Refused) && frame.Deserialize<RefusedFrame>(JsonOptions) is { } refused ? refused.Problem : null;
+
+    /// <summary>
     /// Whether the frame says the Task was deleted.
     /// </summary>
     /// <param name="frame">The frame.</param>

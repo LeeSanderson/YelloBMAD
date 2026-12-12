@@ -126,9 +126,11 @@ public sealed class MergePortGateTests
             where called is not null
             select called).ToList();
 
+        // Resolving the port (GetRequiredService) is not registering it: only the Add family counts.
         var registrations = calls
             .OfType<GenericInstanceMethod>()
             .Where(called => called.DeclaringType.FullName.Contains("DependencyInjection", StringComparison.Ordinal)
+                && called.Name.Contains("Add", StringComparison.Ordinal)
                 && called.GenericArguments.Any(argument => argument.FullName == PortFullName))
             .Select(called => called.Name)
             .ToList();

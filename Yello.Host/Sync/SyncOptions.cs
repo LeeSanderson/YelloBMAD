@@ -24,6 +24,13 @@ public sealed class SyncOptions
     public TimeSpan PresenceSilence { get; set; } = TimeSpan.FromSeconds(8);
 
     /// <summary>
+    /// How many frames one connection's outbox may hold unsent before the connection is closed <c>restarting</c>: a peer that
+    /// stops reading must not grow the Host's memory without bound. Well above what ten editors typing and a Space's
+    /// Presence fan-out queue for a client that is merely slow; the client reconnects and reconciles. Tests lower it.
+    /// </summary>
+    public int OutboxCapacity { get; set; } = 4096;
+
+    /// <summary>
     /// A monotonic instant, in milliseconds, for measuring within one process.
     /// </summary>
     internal static long Now => Environment.TickCount64;

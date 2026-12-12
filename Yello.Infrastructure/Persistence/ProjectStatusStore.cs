@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Yello.Application.Tasks;
 using Yello.Domain.Statuses;
 
 namespace Yello.Infrastructure.Persistence;
@@ -24,7 +25,8 @@ namespace Yello.Infrastructure.Persistence;
 /// </para>
 /// </remarks>
 /// <param name="dbContext">The request's unit of work.</param>
-internal sealed class ProjectStatusStore(YelloDbContext dbContext) : IProjectStatusStore
+/// <param name="changes">Told which Tasks a removal moved, for open Boards once the unit of work commits.</param>
+internal sealed class ProjectStatusStore(YelloDbContext dbContext, ITaskChanges? changes = null) : IProjectStatusStore
 {
     private const int DuplicateKeyRowErrorNumber = 2601;
 
@@ -113,7 +115,7 @@ internal sealed class ProjectStatusStore(YelloDbContext dbContext) : IProjectSta
     /// <inheritdoc />
     /// <remarks>See <see cref="TaskStatusMigration"/>.</remarks>
     public Task MigrateTasksAsync(Guid projectId, Guid fromStatusId, Guid toStatusId, CancellationToken cancellationToken) =>
-        TaskStatusMigration.MigrateAsync(dbContext, projectId, fromStatusId, projectId, toStatusId, cancellationToken);
+        TaskStatusMigration.MigrateAsync(dbContext, (projectId, fromStatusId), (projectId, toStatusId), changes, cancellationToken);
 
     /// <inheritdoc />
     public Task DeleteOperationsAsync(Guid projectId, Guid statusId, StatusDeltaKind? kind, CancellationToken cancellationToken)

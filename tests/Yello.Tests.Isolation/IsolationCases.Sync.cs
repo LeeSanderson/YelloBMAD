@@ -110,8 +110,6 @@ internal static partial class IsolationCases
 
                 return new CaseRequest(first.Actor, HttpMethod.Patch, [new(path, path)], TargetSpaceId: null, Other: second.Actor);
             },
-            Http(new Served(HttpStatusCode.OK, (_, _, _) => Task.CompletedTask, "200, the Task edited in its own Space"), new TasksChangedStaysInItsSpace()),
-            PendingUntil: "7.6",
-            PendingReason: "Nothing publishes tasks-changed until story 7.6 adds the post-commit Task-change fan-out."),
+            Http(new Served(HttpStatusCode.OK, (_, _, _) => Task.CompletedTask, "200, the Task edited in its own Space"), new TasksChangedStaysInItsSpace())),
     ];
 }

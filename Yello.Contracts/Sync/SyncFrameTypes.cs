@@ -80,4 +80,9 @@ public static class SyncFrameTypes
     /// Outbound: who else has one Task open, as the full state for that Task.
     /// </summary>
     public static string Presence => "presence";
+
+    /// <summary>
+    /// Outbound: Tasks of the Space whose Board-visible fields changed, by id only.
+    /// </summary>
+    public static string TasksChanged => "tasks-changed";
 }

@@ -1371,6 +1371,38 @@
     margin-block: 0;
 }
 
+/* The channel's state and the failed read are stated in plain text: the copy carries the signal, never a danger colour. */
+.task-detail__description-status,
+.task-detail__description-unread {
+    margin-block: 0;
+    color: var(--text-primary);
+}
+
+.task-detail__description-status:empty {
+    position: absolute;
+}
+
+.task-detail__description-retry {
+    justify-self: start;
+}
+
+.sync-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.sync-notice__text {
+    margin-block: 0;
+    color: var(--text-primary);
+}
+
+/* Empty, the status region stays in the accessibility tree but takes no place in the surface's flow. */
+.sync-notice__text:empty {
+    position: absolute;
+}
+
 /* An empty live region stays in the accessibility tree, so its next text is announced, but takes no room. */
 .task-detail__refusal:empty,
 .task-detail__sentinel {

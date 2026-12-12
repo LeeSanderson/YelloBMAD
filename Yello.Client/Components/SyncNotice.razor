@@ -1,0 +1,105 @@
+@using Yello.Client.Sync
+
+@implements IDisposable
+
+@inject IStringLocalizer<ClientCopy> Localizer
+@inject SyncStatus Status
+@inject TaskChanges Changes
+
+@*
+    WHAT A LIVE SURFACE SAYS ABOUT ITS OWN FRESHNESS - the Board's and the List View's.
+
+    NEVER PRESENTED AS CURRENT WHEN IT IS NOT. While the channel is down past its grace the surface says that other people's
+    changes and who is here have stopped updating. Once it is back, changes made during the gap are unknown, so it says the
+    surface may be out of date and offers a Refresh. Other people's Task changes, once they settle, are counted the same
+    way. Nothing is ever reread for the person: a reread under their hands would move what they are working on.
+
+    ONE POLITE STATUS, present from the first render, whose sentence changes only when the state does: each is said once.
+    Never a dialog, never focus.
+*@
+
+<div class="sync-notice">
+    <p class="type-meta sync-notice__text" role="status" aria-live="polite">@Sentence()</p>
+
+    @if (OffersRefresh)
+    {
+        <button type="button" class="button-secondary sync-notice__refresh" @onclick="RefreshAsync">@Localizer["SyncNoticeRefresh"]</button>
+    }
+</div>
+
+@code {
+    private int _reconnectionsSeen;
+    private bool _reconnected;
+
+    /// <summary>
+    /// The resource key of what is said after a reconnect, which names the surface.
+    /// </summary>
+    [Parameter]
+    [EditorRequired]
+    public string ReconnectedKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Rereads the surface.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnRefresh { get; set; }
+
+    private bool Down => Status is { Stated: true, State: SyncState.Down or SyncState.Failed };
+
+    private bool OffersRefresh => !Down && (_reconnected || Changes.Count > 0);
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        _reconnectionsSeen = Status.Reconnections;
+        Status.Changed += Changed;
+        Changes.Changed += Changed;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Status.Changed -= Changed;
+        Changes.Changed -= Changed;
+    }
+
+    private string? Sentence()
+    {
+        if (Down)
+        {
+            return Localizer["SyncNoticeDisconnected"].Value;
+        }
+
+        if (_reconnected)
+        {
+            return Localizer[ReconnectedKey].Value;
+        }
+
+        return Changes.Count switch
+        {
+            0 => null,
+            1 => Localizer["TasksChangedOne"].Value,
+            var count => Localizer["TasksChangedMany", count].Value,
+        };
+    }
+
+    private void Changed(object? sender, EventArgs args) =>
+        _ = InvokeAsync(() =>
+        {
+            if (Status.Reconnections != _reconnectionsSeen)
+            {
+                _reconnectionsSeen = Status.Reconnections;
+                _reconnected = true;
+            }
+
+            StateHasChanged();
+        });
+
+    private async Task RefreshAsync()
+    {
+        _reconnected = false;
+        Changes.Clear();
+
+        await OnRefresh.InvokeAsync();
+    }
+}

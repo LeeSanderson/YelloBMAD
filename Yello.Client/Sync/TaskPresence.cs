@@ -41,7 +41,24 @@ public sealed class TaskPresence : IDisposable
     public Guid? Own { get; private set; }
 
     /// <summary>
-    /// Gets a token cancelled whenever <see cref="Own"/> changes, so the heartbeat takes up the pace it now calls for.
+    /// Gets a value indicating whether what the channel last said about who is here still stands: false from a lost
+    /// connection until the reconnect's snapshot has been read, so nothing settles on, or says, a count the gap emptied.
+    /// </summary>
+    public bool Known { get; private set; } = true;
+
+    /// <summary>
+    /// Gets a value indicating whether the tab is hidden: a hidden tab is not "here", whatever it has open.
+    /// </summary>
+    internal bool Hidden { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the tab is here on a Task: one is open and the tab is not hidden.
+    /// </summary>
+    internal bool Here => Own is not null && !Hidden;
+
+    /// <summary>
+    /// Gets a token cancelled whenever <see cref="Here"/> may have changed, so the heartbeat takes up the pace it now calls
+    /// for.
     /// </summary>
     internal CancellationToken Pace => _pace.Token;
 
@@ -108,13 +125,43 @@ public sealed class TaskPresence : IDisposable
     /// </summary>
     internal void Forget()
     {
-        if (_others.Count == 0)
+        if (_others.Count == 0 && !Known)
         {
             return;
         }
 
         _others.Clear();
+        Known = false;
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// The reconnect's snapshot has been read: what the channel says from now on stands again.
+    /// </summary>
+    internal void Know()
+    {
+        if (Known)
+        {
+            return;
+        }
+
+        Known = true;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// The tab was hidden or shown again.
+    /// </summary>
+    /// <param name="hidden">Whether it is hidden.</param>
+    internal void Hide(bool hidden)
+    {
+        if (Hidden == hidden)
+        {
+            return;
+        }
+
+        Hidden = hidden;
+        Repace();
     }
 
     private void Repace()
@@ -130,6 +177,7 @@ public sealed class TaskPresence : IDisposable
     private void Purge()
     {
         _others.Clear();
+        Known = true;
 
         if (Own is not null)
         {

@@ -13,19 +13,19 @@ namespace Yello.Client.Sync;
 /// <para>
 /// <b>Opened for the Space the tab has arrived in</b>, and closed by the Space's purge, which also drops every frame not
 /// yet handed to an editor: a frame read for the departed Space finds a later generation and is discarded, so nothing of it
-/// renders in the next one.
+/// renders in the next one. A socket's teardown touches nothing once its generation has passed.
 /// </para>
 /// <para>
-/// <b>No timer.</b> The heartbeat and the backoff are <see cref="Task.Delay(TimeSpan, CancellationToken)"/> loops; the server
-/// ends a silent connection itself.
+/// <b>No timer.</b> The heartbeat, the silence and answer deadlines, the backoff and the reconnection window are
+/// <see cref="Task.Delay(TimeSpan, CancellationToken)"/> loops and timeouts on awaited tasks.
 /// </para>
 /// <para>
-/// <b>Reconnects after every close but access ending and the Session ending</b>, with backoff, and joins its editors again
-/// before anything waiting for the channel goes. It shows nothing while it does: what a disconnection says is not this
-/// connection's to decide.
+/// <b>Reconnects after every close but access ending and the Session ending</b> (<see cref="SyncReconnect"/>). Each new
+/// socket joins the editors again, with the identity and version each holds, before anything waiting for the channel goes.
 /// </para>
 /// <para>
-/// <b>Says which one Task the tab has open</b>, again on every new socket: the server holds Presence per connection.
+/// <b>Says which one Task the tab has open</b>, again on every new socket: the server holds Presence per connection. A
+/// hidden tab says it has none.
 /// </para>
 /// </remarks>
 internal sealed class SyncConnection : IDisposable
@@ -38,15 +38,23 @@ internal sealed class SyncConnection : IDisposable
 
     private readonly TaskPresence _presence;
 
+    private readonly TaskChanges _changes;
+
+    private readonly SyncReconnect _reconnect = new();
+
     private readonly Dictionary<Guid, SyncEditorLink> _editors = [];
 
     private readonly SemaphoreSlim _sending = new(1, 1);
 
     private ClientWebSocket? _socket;
 
+    private CancellationTokenSource? _connection;
+
     private CancellationTokenSource _lifetime = new();
 
     private TaskCompletionSource<bool> _opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private TaskCompletionSource _heard = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private Guid? _spaceId;
 
@@ -58,17 +66,28 @@ internal sealed class SyncConnection : IDisposable
     /// <param name="hostAddress">The Host's address, from which the socket's <c>wss</c> address is derived.</param>
     /// <param name="activeSpace">The active Space, whose arrival opens the channel and whose purge closes it.</param>
     /// <param name="presence">Who else has each Task open, which the channel's <c>presence</c> frames say.</param>
-    internal SyncConnection(Uri hostAddress, ActiveSpaceState activeSpace, TaskPresence presence)
+    /// <param name="status">Where the channel stands, for the surfaces that say so.</param>
+    /// <param name="changes">Other people's Task changes, which the channel's <c>tasks-changed</c> frames name.</param>
+    internal SyncConnection(Uri hostAddress, ActiveSpaceState activeSpace, TaskPresence presence, SyncStatus status, TaskChanges changes)
     {
         ArgumentNullException.ThrowIfNull(activeSpace);
         ArgumentNullException.ThrowIfNull(presence);
+        ArgumentNullException.ThrowIfNull(status);
+        ArgumentNullException.ThrowIfNull(changes);
 
         _hostAddress = hostAddress;
         _activeSpace = activeSpace;
         _presence = presence;
+        Status = status;
+        _changes = changes;
         _purgeRegistration = activeSpace.RegisterPurge(Purge);
         activeSpace.Changed += SpaceChanged;
     }
+
+    /// <summary>
+    /// Gets where the channel stands.
+    /// </summary>
+    internal SyncStatus Status { get; }
 
     /// <inheritdoc />
     public void Dispose()
@@ -77,6 +96,7 @@ internal sealed class SyncConnection : IDisposable
         _purgeRegistration.Dispose();
         _socket?.Dispose();
         Purge();
+        _connection?.Dispose();
         _lifetime.Dispose();
         _sending.Dispose();
     }
@@ -93,7 +113,11 @@ internal sealed class SyncConnection : IDisposable
         }
 
         _presence.MarkOwn(taskId);
-        _ = SendAsync(SyncSockets.PresenceOf(taskId, present: true));
+
+        if (!_presence.Hidden)
+        {
+            _ = SendAsync(SyncSockets.PresenceOf(taskId, present: true));
+        }
     }
 
     /// <summary>
@@ -108,20 +132,35 @@ internal sealed class SyncConnection : IDisposable
         }
 
         _presence.MarkOwn(null);
-        _ = SendAsync(SyncSockets.PresenceOf(taskId, present: false));
+
+        if (!_presence.Hidden)
+        {
+            _ = SendAsync(SyncSockets.PresenceOf(taskId, present: false));
+        }
     }
 
     /// <summary>
-    /// Asks for an editing lease on a Task and waits for the answer.
+    /// Asks for an editing lease on a Task and waits for the answer. While the channel is down the editor is held for the
+    /// reconnect, which joins it, and nothing is waited for.
     /// </summary>
     /// <param name="spaceId">The Space the Task is in.</param>
     /// <param name="join">The join, naming the Task.</param>
-    /// <param name="editor">What runs when another editor's committed changes arrive for the Task, or the Task is deleted.</param>
+    /// <param name="editor">What runs for the editor's events.</param>
     /// <param name="cancellationToken">The Space's token.</param>
     /// <returns>The <c>joined</c> or refusing frame, or <c>null</c> when the channel could not answer.</returns>
     internal async Task<JsonElement?> JoinAsync(Guid spaceId, JoinFrame join, SyncEditorLink.Callbacks editor, CancellationToken cancellationToken)
     {
-        if (_spaceId != spaceId || !await SyncSockets.WaitAsync(_opened.Task, cancellationToken).ConfigureAwait(false))
+        if (_spaceId != spaceId)
+        {
+            return null;
+        }
+
+        if (Status.State == SyncState.Opening)
+        {
+            await SyncSockets.WaitAsync(_opened.Task, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (_spaceId != spaceId || Status.State == SyncState.Ended)
         {
             return null;
         }
@@ -136,31 +175,51 @@ internal sealed class SyncConnection : IDisposable
 
         _editors[join.TaskId] = link;
 
-        await SendAsync(join).ConfigureAwait(false);
+        if (Status.State != SyncState.Connected || !await SendAsync(join).ConfigureAwait(false))
+        {
+            return null;
+        }
 
         return await SyncSockets.WaitAsync(link.Join.Task, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Sends one batch of changes to a joined Task and waits for what it came to. A batch made while the channel is down
-    /// waits for the reconnect, which joins the Task again first.
+    /// Joins a Task the editor already holds again, on this connection, for the server's whole state: its answer goes to
+    /// the editor's <see cref="SyncEditorLink.Callbacks.Rejoined"/>.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    /// <param name="editor">The editor's own callbacks, which name its hold.</param>
+    /// <returns>Whether the join was sent.</returns>
+    internal async Task<bool> RejoinAsync(Guid taskId, SyncEditorLink.Callbacks editor)
+    {
+        if (Status.State != SyncState.Connected || !_editors.TryGetValue(taskId, out var link) || !ReferenceEquals(link.Editor, editor) || link.Rejoining)
+        {
+            return false;
+        }
+
+        link.Rejoining = true;
+
+        if (await SendAsync(editor.Rejoin()).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        link.Rejoining = false;
+
+        return false;
+    }
+
+    /// <summary>
+    /// Sends one batch of changes to a joined Task and waits for what it came to. Nothing is sent, and nothing waited for,
+    /// while the channel is not connected or the Task's join on this connection is unanswered; a batch that gets no answer
+    /// within the answer deadline takes the connection as lost, so the reconnect sends it again.
     /// </summary>
     /// <param name="batch">The batch.</param>
     /// <param name="cancellationToken">The Space's token.</param>
     /// <returns>The <c>answer</c> or <c>refused</c> frame, or <c>null</c> when no answer came, so the batch is kept.</returns>
     internal async Task<JsonElement?> SendChangesAsync(ChangesFrame batch, CancellationToken cancellationToken)
     {
-        while (_socket is not { State: WebSocketState.Open })
-        {
-            if (!_editors.ContainsKey(batch.TaskId) || !await SyncSockets.WaitAsync(_opened.Task, cancellationToken).ConfigureAwait(false))
-            {
-                return null;
-            }
-
-            await Task.Yield();
-        }
-
-        if (!_editors.TryGetValue(batch.TaskId, out var link))
+        if (Status.State != SyncState.Connected || !_editors.TryGetValue(batch.TaskId, out var link) || link.Rejoining)
         {
             return null;
         }
@@ -172,7 +231,14 @@ internal sealed class SyncConnection : IDisposable
             link.Settle(null);
         }
 
-        return await SyncSockets.WaitAsync(answer, cancellationToken).ConfigureAwait(false);
+        var (answered, late) = await SyncSockets.AnswerWithinAsync(answer, Status.Timings.Answer, cancellationToken).ConfigureAwait(false);
+
+        if (late)
+        {
+            Lost();
+        }
+
+        return answered;
     }
 
     /// <summary>
@@ -190,6 +256,56 @@ internal sealed class SyncConnection : IDisposable
     }
 
     /// <summary>
+    /// The person asked to try again: one attempt, now.
+    /// </summary>
+    internal void TryAgain() => _reconnect.Wake();
+
+    /// <summary>
+    /// A hidden tab is not here on any Task: it says so, and takes up the slow beat; shown again, it says where it is and
+    /// checks the connection at once.
+    /// </summary>
+    /// <param name="hidden">Whether the tab is now hidden.</param>
+    internal void Visibility(bool hidden)
+    {
+        if (_presence.Hidden == hidden)
+        {
+            return;
+        }
+
+        _presence.Hide(hidden);
+
+        if (_presence.Own is { } open)
+        {
+            _ = SendAsync(SyncSockets.PresenceOf(open, present: !hidden));
+        }
+
+        if (!hidden)
+        {
+            _ = CheckAsync();
+        }
+    }
+
+    /// <summary>
+    /// The browser's network events bring detection forward: offline ends the connection now, and online ends the backoff.
+    /// </summary>
+    /// <param name="isOnline">Whether the browser is now online.</param>
+    internal void Online(bool isOnline)
+    {
+        if (!isOnline)
+        {
+            Lost();
+        }
+        else if (Status.State == SyncState.Down)
+        {
+            _reconnect.Wake();
+        }
+        else
+        {
+            // Connected, or waiting for the person's Try again: nothing to bring forward.
+        }
+    }
+
+    /// <summary>
     /// Closes the socket and drops everything held for the departed Space, synchronously.
     /// </summary>
     private void Purge()
@@ -203,7 +319,11 @@ internal sealed class SyncConnection : IDisposable
         ending.Cancel();
         ending.Dispose();
 
-        if (Interlocked.Exchange(ref _socket, null) is { } socket)
+        var socket = _socket;
+
+        _socket = null;
+
+        if (socket is not null)
         {
             _ = SyncSockets.CloseQuietlyAsync(socket);
         }
@@ -222,72 +342,108 @@ internal sealed class SyncConnection : IDisposable
     {
         if (_activeSpace.Current is { } current && current.Id == _activeSpace.SpaceId && _spaceId != current.Id)
         {
-            _spaceId = current.Id;
-            _ = RunAsync(current.Id, _generation, _lifetime.Token);
+            var spaceId = current.Id;
+            var generation = _generation;
+            var lifetime = _lifetime.Token;
+
+            _spaceId = spaceId;
+            _ = _reconnect.RunAsync(
+                () => ConnectAndReadAsync(spaceId, generation, lifetime),
+                () => !lifetime.IsCancellationRequested && generation == _generation,
+                Status,
+                () => _opened.TrySetResult(false),
+                lifetime);
         }
     }
 
-    /// <summary>
-    /// Connects, reads until the channel closes, and reconnects with backoff unless access or the Session ended.
-    /// </summary>
-    private async Task RunAsync(Guid spaceId, int generation, CancellationToken lifetime)
+    private async Task<SyncOutcome> ConnectAndReadAsync(Guid spaceId, int generation, CancellationToken lifetime)
     {
-        TimeSpan[] backoff = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(30)];
-        var attempt = 0;
-
-        while (!lifetime.IsCancellationRequested && generation == _generation)
-        {
-            var (final, connected) = await ConnectAndReadAsync(spaceId, generation, lifetime).ConfigureAwait(false);
-
-            attempt = connected ? 0 : attempt;
-
-            if (final || lifetime.IsCancellationRequested || generation != _generation)
-            {
-                return;
-            }
-
-            try
-            {
-                await Task.Delay(backoff[Math.Min(attempt++, backoff.Length - 1)], lifetime).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-        }
-    }
-
-    private async Task<(bool Final, bool Connected)> ConnectAndReadAsync(Guid spaceId, int generation, CancellationToken lifetime)
-    {
-        var socket = new ClientWebSocket();
-
-        socket.Options.AddSubProtocol(SyncProtocol.Current);
+        var connection = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
 
         try
         {
-            await socket.ConnectAsync(SyncSockets.AddressOf(_hostAddress, spaceId), lifetime).ConfigureAwait(false);
+            return await ConnectAndReadAsync(spaceId, generation, connection).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or InvalidOperationException)
+        finally
         {
-            socket.Dispose();
-            return (Final: false, Connected: false);
+            if (ReferenceEquals(_connection, connection))
+            {
+                _connection = null;
+            }
+
+            // Cancelled first, so the socket's heartbeat ends with it.
+            await connection.CancelAsync().ConfigureAwait(false);
+            connection.Dispose();
+        }
+    }
+
+    private async Task<SyncOutcome> ConnectAndReadAsync(Guid spaceId, int generation, CancellationTokenSource connection)
+    {
+        var (opened, welcomed) = await SyncSockets.OpenAsync(_hostAddress, spaceId, connection.Token).ConfigureAwait(false);
+
+        if (opened is not { } socket)
+        {
+            return new SyncOutcome(Final: false, Welcomed: false, AtOnce: false);
         }
 
-        if (generation != _generation)
+        if (!welcomed || !await OpenAsync(socket, generation).ConfigureAwait(false))
         {
+            var refused = new SyncOutcome(Final: SyncSockets.EndsForGood(socket) || generation != _generation, Welcomed: false, AtOnce: false);
+
             _ = SyncSockets.CloseQuietlyAsync(socket);
-            return (Final: true, Connected: false);
+
+            return refused;
         }
 
-        // A lease is per connection: the editors that held one join again and keep what they hold meanwhile. The joins go
-        // before the socket is published, so no batch can reach the server ahead of its join.
-        foreach (var taskId in _editors.Keys.ToList())
+        _connection = connection;
+
+        _ = SyncSockets.HeartbeatAsync(socket, () => SendAsync(new PingFrame()), NextHeardAsync, _presence, Status.Timings, Lost, connection.Token);
+
+        await SyncInbound.ReadAsync(socket, () => generation == _generation, Heard, frame => SyncInbound.DispatchAsync(frame, _editors, _presence, _changes), connection.Token).ConfigureAwait(false);
+
+        if (ReferenceEquals(_socket, socket))
         {
-            await SyncSockets.SendAsync(socket, _sending, new JoinFrame(taskId)).ConfigureAwait(false);
+            _socket = null;
+        }
+
+        // A socket whose Space has been left touches nothing of the next one's.
+        if (generation == _generation)
+        {
+            _presence.Forget();
+
+            foreach (var link in _editors.Values)
+            {
+                link.Rejoining = false;
+                link.Settle(null);
+            }
+        }
+
+        // Only a welcomed socket's close may skip the backoff: a server that refuses every new socket at once must not be
+        // asked again in a tight loop.
+        var outcome = new SyncOutcome(Final: SyncSockets.EndsForGood(socket), Welcomed: true, AtOnce: SyncSockets.ReconnectsAtOnce(socket));
+
+        // A socket the tab gave up on (silence, a late answer, offline) is still open: it is closed, not only disposed, so the
+        // server is told and does not hold it until its own deadline.
+        _ = SyncSockets.CloseQuietlyAsync(socket);
+
+        return outcome;
+    }
+
+    /// <summary>
+    /// Joins every editor again and says which Task the tab has open, before the socket is published, so no batch can reach
+    /// the server ahead of its join; then publishes it.
+    /// </summary>
+    /// <returns>Whether the socket is still the tab's.</returns>
+    private async Task<bool> OpenAsync(ClientWebSocket socket, int generation)
+    {
+        foreach (var link in _editors.Values.ToList())
+        {
+            link.Rejoining = true;
+            await SyncSockets.SendAsync(socket, _sending, link.Editor.Rejoin()).ConfigureAwait(false);
         }
 
         // Presence is per connection too: a new one has none until it is said again.
-        var said = _presence.Own;
+        var said = _presence.Hidden ? null : _presence.Own;
 
         if (said is { } open)
         {
@@ -296,47 +452,59 @@ internal sealed class SyncConnection : IDisposable
 
         if (generation != _generation)
         {
-            _ = SyncSockets.CloseQuietlyAsync(socket);
-            return (Final: true, Connected: false);
+            return false;
         }
 
         _socket = socket;
+        Status.Connected();
         _opened.TrySetResult(true);
 
         CatchUpPresence(said);
 
-        _ = SyncSockets.HeartbeatAsync(socket, () => SendAsync(new PingFrame()), _presence, lifetime);
+        // The server sends its Presence snapshot straight after the welcome, so the answer to a ping sent now comes after it.
+        await SyncSockets.SendAsync(socket, _sending, new PingFrame()).ConfigureAwait(false);
 
-        await SyncInbound.ReadAsync(socket, () => generation == _generation, frame => SyncInbound.DispatchAsync(frame, _editors, _presence), lifetime).ConfigureAwait(false);
-
-        if (ReferenceEquals(Interlocked.CompareExchange(ref _socket, null, socket), socket))
-        {
-            _opened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        }
-
-        if (generation == _generation)
-        {
-            _presence.Forget();
-        }
-
-        foreach (var link in _editors.Values)
-        {
-            link.Settle(null);
-        }
-
-        var final = SyncSockets.EndsForGood(socket);
-
-        socket.Dispose();
-
-        return (Final: final, Connected: true);
+        return true;
     }
 
     // A panel opened or closed while the reconnect's sends were awaited found no socket to tell, so it is told now.
     private void CatchUpPresence(Guid? said)
     {
-        if (SyncSockets.PresenceSince(said, _presence.Own) is { } missed)
+        if (SyncSockets.PresenceSince(said, _presence.Hidden ? null : _presence.Own) is { } missed)
         {
             _ = SendAsync(missed);
+        }
+    }
+
+    private void Heard() => _heard.TrySetResult();
+
+    private Task NextHeardAsync()
+    {
+        _heard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        return _heard.Task;
+    }
+
+    /// <summary>
+    /// Ends the connection as lost: the read ends, and the reconnect begins.
+    /// </summary>
+    private void Lost()
+    {
+        // Closed before the read is cancelled: a cancelled read aborts the browser's socket without telling the server,
+        // which would hold it until its own deadline.
+        if (_socket is { State: WebSocketState.Open } socket)
+        {
+            _ = SyncSockets.CloseOutputQuietlyAsync(socket);
+        }
+
+        _connection?.Cancel();
+    }
+
+    private async Task CheckAsync()
+    {
+        if (Status.State == SyncState.Connected && !await SendAsync(new PingFrame()).ConfigureAwait(false))
+        {
+            Lost();
         }
     }
 

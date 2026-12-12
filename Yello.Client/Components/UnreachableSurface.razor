@@ -1,0 +1,34 @@
+@inject IStringLocalizer<ClientCopy> Localizer
+
+@*
+    A FAILURE THAT IS NOT A REFUSAL, as a whole page. A timeout, a network failure, a server failure or an answer that could
+    not be read says nothing about the Space, so it is never shown as the Space-boundary refusal: that page is a final
+    answer, and this one is not. It says Yello could not be reached and offers Try again. No danger colour, as for a refusal.
+*@
+
+<div class="auth-surface">
+    <div class="auth-panel">
+        <h1 class="type-dialog-title auth-panel__heading" tabindex="-1" @ref="_heading">@Localizer["Unreachable"]</h1>
+        <button type="button" class="button-primary auth-panel__action" @onclick="OnTryAgain">@Localizer["TryAgain"]</button>
+    </div>
+</div>
+
+@code {
+    private ElementReference _heading;
+
+    /// <summary>
+    /// Asks again.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnTryAgain { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Rendered in place of the page's heading, which would otherwise have taken focus on arrival.
+        if (firstRender)
+        {
+            await _heading.FocusAsync();
+        }
+    }
+}

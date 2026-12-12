@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Yello.Application.Tasks;
 using Yello.Domain.Tasks;
 
 namespace Yello.Infrastructure.Persistence;
@@ -28,20 +29,24 @@ internal static class TaskStatusMigration
     /// Moves the Tasks to the end of the destination column, in their source order.
     /// </summary>
     /// <param name="dbContext">The request's unit of work, holding the Tasks lock of both Projects.</param>
-    /// <param name="sourceProjectId">The Project the Tasks are in.</param>
-    /// <param name="fromStatusId">The Status they leave.</param>
-    /// <param name="destinationProjectId">The Project they go to; the source itself for a Status removal.</param>
-    /// <param name="toStatusId">The Status they go to, one the destination's set holds.</param>
+    /// <param name="source">The Project the Tasks are in, and the Status they leave.</param>
+    /// <param name="destination">
+    /// The Project they go to, the source itself for a Status removal, and the Status they go to, one the destination's set
+    /// holds.
+    /// </param>
+    /// <param name="changes">Told which Tasks moved, for open Boards once the unit of work commits.</param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
     /// <returns>How many Tasks the statement wrote.</returns>
     internal static async Task<int> MigrateAsync(
         YelloDbContext dbContext,
-        Guid sourceProjectId,
-        Guid fromStatusId,
-        Guid destinationProjectId,
-        Guid toStatusId,
+        (Guid ProjectId, Guid StatusId) source,
+        (Guid ProjectId, Guid StatusId) destination,
+        ITaskChanges? changes,
         CancellationToken cancellationToken)
     {
+        var (sourceProjectId, fromStatusId) = source;
+        var (destinationProjectId, toStatusId) = destination;
+
         var occupants = await dbContext.Tasks
             .AsNoTracking()
             .Where(task => task.ProjectId == sourceProjectId && task.StatusId == fromStatusId)
@@ -69,6 +74,8 @@ internal static class TaskStatusMigration
         }
 
         var map = JsonSerializer.Serialize(placements);
+
+        changes?.Record(occupants);
 
         return await dbContext.Database
             .ExecuteSqlAsync(

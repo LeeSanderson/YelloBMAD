@@ -4,7 +4,7 @@ namespace Yello.Host.Sync;
 /// Source-generated log messages for the sync channel.
 /// </summary>
 /// <remarks>
-/// <b>EventIds 1050-1058. The Space and the frame type, never a payload</b>: no description, change, title, Space name or
+/// <b>EventIds 1050-1058 and 1060. The Space and the frame type, never a payload</b>: no description, change, title, Space name or
 /// address reaches a line. A frame type the client invented is logged as <c>unknown</c>, never echoed. The event's
 /// name leads each message the suites read, as <c>MembershipChangedPublished</c>'s does.
 /// </remarks>
@@ -65,4 +65,11 @@ internal static partial class SyncLog
         Level = LogLevel.Information,
         Message = "SyncTaskEnded: an editing lease on Task {TaskId} in Space {SpaceId} ended because the Task was deleted.")]
     internal static partial void TaskEnded(ILogger logger, Guid spaceId, Guid taskId);
+
+    [LoggerMessage(
+        EventId = 1060,
+        EventName = "SyncTasksChanged",
+        Level = LogLevel.Information,
+        Message = "SyncTasksChanged: a {FrameType} frame naming {Count} Tasks went to {Connections} connections in Space {SpaceId}.")]
+    internal static partial void TasksChanged(ILogger logger, Guid spaceId, string frameType, int count, int connections);
 }

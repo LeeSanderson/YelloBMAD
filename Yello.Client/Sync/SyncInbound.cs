@@ -9,6 +9,8 @@ namespace Yello.Client.Sync;
 /// </summary>
 internal static class SyncInbound
 {
+    private const int BufferBytes = 16 * 1024;
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     /// <summary>
@@ -17,12 +19,13 @@ internal static class SyncInbound
     /// </summary>
     /// <param name="socket">The socket.</param>
     /// <param name="current">Whether the connection is still the tab's.</param>
+    /// <param name="heard">Told of every frame read, whatever it is: the channel is alive.</param>
     /// <param name="dispatch">What each frame goes to.</param>
-    /// <param name="lifetime">The Space's lifetime.</param>
+    /// <param name="lifetime">The connection's lifetime.</param>
     /// <returns>A task that completes when the channel has gone.</returns>
-    internal static async Task ReadAsync(ClientWebSocket socket, Func<bool> current, Func<JsonElement, Task> dispatch, CancellationToken lifetime)
+    internal static async Task ReadAsync(ClientWebSocket socket, Func<bool> current, Action heard, Func<JsonElement, Task> dispatch, CancellationToken lifetime)
     {
-        var buffer = new byte[16 * 1024];
+        var buffer = new byte[BufferBytes];
 
         try
         {
@@ -35,40 +38,53 @@ internal static class SyncInbound
                     return;
                 }
 
-                if (current())
-                {
-                    using var document = JsonDocument.Parse(message);
+                heard();
 
-                    await dispatch(document.RootElement.Clone()).ConfigureAwait(false);
+                if (current() && Parse(message) is { } frame)
+                {
+                    await ContainedAsync(() => dispatch(frame)).ConfigureAwait(false);
                 }
             }
         }
-        catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or JsonException)
+        catch (Exception exception) when (exception is WebSocketException or OperationCanceledException)
         {
             // The channel is gone: the connection decides whether to reconnect.
         }
     }
 
     /// <summary>
+    /// Reads the first frame of a new socket, or <c>null</c> when the socket closed first.
+    /// </summary>
+    /// <param name="socket">The socket.</param>
+    /// <param name="lifetime">The connection's lifetime.</param>
+    /// <returns>The frame, or <c>null</c>.</returns>
+    internal static async Task<JsonElement?> FirstAsync(ClientWebSocket socket, CancellationToken lifetime)
+    {
+        try
+        {
+            return await MessageAsync(socket, new byte[BufferBytes], lifetime).ConfigureAwait(false) is { } message ? Parse(message) : null;
+        }
+        catch (Exception exception) when (exception is WebSocketException or OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Hands one frame to the editor whose Task it names: the answer to its join or its batch, or another editor's changes.
-    /// A <c>presence</c> frame goes to <paramref name="presence"/> instead.
+    /// A <c>presence</c> frame goes to <paramref name="presence"/>, and <c>tasks-changed</c> to <paramref name="changes"/>.
     /// </summary>
     /// <param name="frame">The frame.</param>
     /// <param name="editors">The editors, by Task.</param>
     /// <param name="presence">Who else has each Task open.</param>
+    /// <param name="changes">Other people's Task changes, for the Board and the List.</param>
     /// <returns>A task.</returns>
-    internal static Task DispatchAsync(JsonElement frame, IReadOnlyDictionary<Guid, SyncEditorLink> editors, TaskPresence presence)
+    internal static Task DispatchAsync(JsonElement frame, IReadOnlyDictionary<Guid, SyncEditorLink> editors, TaskPresence presence, TaskChanges changes)
     {
-        var type = frame.TryGetProperty("type", out var typed) ? typed.GetString() : null;
+        var type = frame.TryGetProperty("type", out var typed) && typed.ValueKind == JsonValueKind.String ? typed.GetString() : null;
 
-        // Presence is about every Task of the Space, the Board's cards included, so it never needs an editor's link.
-        if (type == SyncFrameTypes.Presence)
+        if (TakeForTheSpace(type, frame, presence, changes))
         {
-            if (frame.Deserialize<PresenceFrame>(JsonOptions) is { } said)
-            {
-                presence.Take(said);
-            }
-
             return Task.CompletedTask;
         }
 
@@ -87,9 +103,44 @@ internal static class SyncInbound
             return DeletedAsync(frame, link);
         }
 
-        Answer(type, frame, link);
+        return AnswerAsync(type, frame, link);
+    }
 
-        return Task.CompletedTask;
+    /// <summary>
+    /// Takes a frame about every Task of the Space, the Board's cards included, which never needs an editor's link:
+    /// Presence, other people's Task changes, and the <c>pong</c> that follows the reconnect's Presence snapshot.
+    /// </summary>
+    /// <returns>Whether the frame was one of them.</returns>
+    private static bool TakeForTheSpace(string? type, JsonElement frame, TaskPresence presence, TaskChanges changes)
+    {
+        if (type == SyncFrameTypes.Presence)
+        {
+            if (frame.Deserialize<PresenceFrame>(JsonOptions) is { } said)
+            {
+                presence.Take(said);
+            }
+
+            return true;
+        }
+
+        if (type == SyncFrameTypes.TasksChanged)
+        {
+            if (frame.Deserialize<TasksChangedFrame>(JsonOptions) is { TaskIds: { } taskIds })
+            {
+                changes.Take(taskIds);
+            }
+
+            return true;
+        }
+
+        if (type == SyncFrameTypes.Pong)
+        {
+            presence.Know();
+
+            return true;
+        }
+
+        return false;
     }
 
     private static Task ArrivedAsync(JsonElement frame, SyncEditorLink link) =>
@@ -101,13 +152,25 @@ internal static class SyncInbound
     /// </summary>
     private static Task DeletedAsync(JsonElement frame, SyncEditorLink link)
     {
+        link.Rejoining = false;
         link.Settle(frame);
 
         return link.Editor.Deleted();
     }
 
-    private static void Answer(string? type, JsonElement frame, SyncEditorLink link)
+    private static Task AnswerAsync(string? type, JsonElement frame, SyncEditorLink link)
     {
+        var answersJoin = type == SyncFrameTypes.Joined || type == SyncFrameTypes.EditRefused || type == SyncFrameTypes.Refused;
+
+        // A join the channel sent on a new connection is answered before any batch: the server serves a socket's frames in
+        // order, and no batch goes until the socket is published, after the joins.
+        if (answersJoin && link.Rejoining)
+        {
+            link.Rejoining = false;
+
+            return link.Editor.Rejoined(frame);
+        }
+
         if (type == SyncFrameTypes.Joined || type == SyncFrameTypes.EditRefused)
         {
             link.Join.TrySetResult(frame);
@@ -120,6 +183,46 @@ internal static class SyncInbound
         else
         {
             // Nothing else is about an editor.
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// The message as a JSON object, or <c>null</c> for anything else: a frame the contract never sends is skipped, never
+    /// allowed to end the channel.
+    /// </summary>
+    private static JsonElement? Parse(byte[] message)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(message);
+
+            return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : null;
+        }
+        catch (JsonException)
+        {
+            Console.WriteLine("A sync frame that is not JSON was skipped.");
+
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Runs what a frame goes to, so that a fault in an editor's or a surface's handling skips that frame and never ends the
+    /// read loop, which would leave the channel down for good with nothing to say so.
+    /// </summary>
+    private static async Task ContainedAsync(Func<Task> handle)
+    {
+        try
+        {
+            await handle().ConfigureAwait(false);
+        }
+#pragma warning disable S2221 // A handler is any surface's code: what it can throw is not a list this loop can know.
+        catch (Exception exception) when (exception is not OutOfMemoryException and not OperationCanceledException)
+#pragma warning restore S2221
+        {
+            Console.WriteLine($"A sync frame's handling failed and was skipped: {exception.GetType().Name}.");
         }
     }
 

@@ -70,6 +70,7 @@ public sealed class SpaceDeleteTests(ClientSurfaceFixture surface)
     private const string SwitcherFailed = "Your Spaces could not be listed.";
     private const string ChooseFromSwitcher = "Choose a Space from the switcher above.";
     private const string NotAvailableCopy = "Not available.";
+    private const string UnreachableCopy = "Yello could not be reached.";
     private const string BackToYello = "Back to Yello.";
 
     private const string NorthwindName = "Northwind Redesign";
@@ -675,7 +676,7 @@ public sealed class SpaceDeleteTests(ClientSurfaceFixture surface)
         {
             await api.InstallAsync(page);
             await page.GotoAsync(surface.BaseAddress.ToString());
-            await page.Locator("main h1", new PageLocatorOptions { HasText = NotAvailableCopy }).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
+            await page.Locator("main h1", new PageLocatorOptions { HasText = UnreachableCopy }).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
 
             var list = await OpenSwitcherAsync(page);
 
@@ -687,14 +688,15 @@ public sealed class SpaceDeleteTests(ClientSurfaceFixture surface)
     }
 
     /// <summary>
-    /// AC15, Q8 (a), <c>deferred-work.md:679</c> - on <c>/</c>, when the switcher could not be asked, the refusal page keeps
-    /// the uniform "Not available." heading but offers no link to the page it is on; it points to the context bar's
-    /// switcher instead.
+    /// On <c>/</c>, when the switcher could not be asked, the page says Yello could not be reached - never the Space-boundary
+    /// "Not available.", since the failure says nothing about any Space - offers no link to the page it is on, and its Try
+    /// again asks the switcher again and lands in the first Space.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
     [Trait("Requirement", "UX-DR32")]
-    public async Task The_refusal_page_at_home_when_the_switcher_failed_points_to_the_switcher_not_to_itself()
+    [Trait("Requirement", "UX-DR35")]
+    public async Task The_page_at_home_when_the_switcher_failed_says_Yello_could_not_be_reached_and_tries_again()
     {
         var api = TwoSpaces();
         api.SwitcherFails = true;
@@ -706,7 +708,14 @@ public sealed class SpaceDeleteTests(ClientSurfaceFixture surface)
             await api.InstallAsync(page);
             await page.GotoAsync(surface.BaseAddress.ToString());
 
-            await AssertTheHomeRefusalPointsToTheSwitcherAsync(page);
+            await page.Locator("main h1", new PageLocatorOptions { HasText = UnreachableCopy }).WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
+            Assert.Equal(0, await page.Locator("main h1", new PageLocatorOptions { HasText = NotAvailableCopy }).CountAsync());
+            Assert.Equal(0, await page.EvaluateAsync<int>("() => [...document.querySelectorAll('main a')].filter(a => new URL(a.href).pathname === '/').length"));
+
+            api.SwitcherFails = false;
+            await page.Locator("main").GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Try again", Exact = true }).ClickAsync();
+
+            await page.WaitForURLAsync(url => url.Contains("/spaces/", StringComparison.Ordinal), new PageWaitForURLOptions { Timeout = Timeout });
         }
     }
 

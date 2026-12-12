@@ -1,12 +1,10 @@
 @using Yello.Client.Spaces
 @using Yello.Client.Sync
-@using Yello.Merge
 
 @inject IStringLocalizer<ClientCopy> Localizer
-@inject HttpClient Http
-@inject ITextMergeStrategy Merge
 @inject ActiveSpaceState ActiveSpace
 @inject SyncConnection Sync
+@inject DescriptionBuffer Buffer
 @inject IJSRuntime JS
 
 @*
@@ -26,10 +24,23 @@
     AT THE EDITORS BOUND the region is the one a Role that reads gets, with the bound stated: the Task can still be read.
 
     A TASK DELETED WHILE IT IS EDITED: the region says so and keeps the person's text, unsent included, as text.
+
+    THE CHANNEL'S STATE is one polite status in the region, present from the first render so its first sentence is heard:
+    disconnected past the grace, sent once the reconnect's resend is admitted, or not sent - with the person's text kept
+    below as text they can select and copy, and a Try again where trying again can help. Never a dialog, never focus.
+
+    A READ THAT FAILED says so with a Try again; "No description." is only ever said of a description that is empty.
 *@
 
 <section class="task-detail__description" aria-labelledby="@HeadingId">
     <h3 class="form-field__label task-detail__description-heading" id="@HeadingId" tabindex="-1" @ref="_heading">@Localizer["TaskDescriptionHeading"]</h3>
+
+    <p class="type-meta task-detail__description-status" role="status" aria-live="polite">@Connectivity()</p>
+
+    @if (CanTryAgain)
+    {
+        <button type="button" class="button-secondary task-detail__description-retry" @onclick="TryAgainAsync">@Localizer["TryAgain"]</button>
+    }
 
     @if (Editing)
     {
@@ -56,7 +67,13 @@
         <p class="task-detail__description-text">@Shown</p>
     }
 
-    @if (!Editing && Shown.Length == 0 && _loaded)
+    @if (!Editing && Shown.Length == 0 && _loaded && _session is { ReadFailed: true })
+    {
+        <p class="task-detail__description-unread">@Localizer["DescriptionUnread"]</p>
+        <button type="button" class="button-secondary task-detail__description-retry" @onclick="ReadAgainAsync">@Localizer["TryAgain"]</button>
+    }
+
+    @if (!Editing && Shown.Length == 0 && _loaded && _session is { ReadFailed: false })
     {
         <p class="task-detail__description-empty">@Localizer["TaskDescriptionEmpty"]</p>
     }

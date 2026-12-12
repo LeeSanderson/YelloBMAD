@@ -92,6 +92,34 @@ internal static class DescriptionAdmission
     }
 
     /// <summary>
+    /// What a rejoin under a held identity comes to, given the Task's read: the read, when the identity is bound to the
+    /// Account for the Task.
+    /// </summary>
+    /// <returns>The outcome.</returns>
+    internal static async Task<DescriptionRejoin> RejoinAsync(
+        YelloDbContext dbContext,
+        Task<DescriptionRead?> reading,
+        Guid taskId,
+        Guid origin,
+        Guid accountId,
+        CancellationToken cancellationToken)
+    {
+        if (await reading.ConfigureAwait(false) is not { } read)
+        {
+            return new DescriptionRejoin(DescriptionRejoinOutcome.NotFound, null);
+        }
+
+        var held = await dbContext.Set<TaskDescriptionOrigin>()
+            .AsNoTracking()
+            .AnyAsync(binding => binding.TaskId == taskId && binding.Origin == origin && binding.AccountId == accountId, cancellationToken)
+            .ConfigureAwait(false);
+
+        return held
+            ? new DescriptionRejoin(DescriptionRejoinOutcome.Rejoined, read)
+            : new DescriptionRejoin(DescriptionRejoinOutcome.NotHeld, null);
+    }
+
+    /// <summary>
     /// Binds an identity the channel has just allocated to the joining Account.
     /// </summary>
     /// <returns><c>false</c> when the Task went between the read and the binding, so nothing was bound.</returns>

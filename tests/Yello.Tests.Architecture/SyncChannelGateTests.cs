@@ -48,7 +48,7 @@ public sealed class SyncChannelGateTests
 
     private static readonly string[] FrameTypes =
     [
-        "absent", "answer", "arrived", "changes", "edit-refused", "join", "joined", "leave", "ping", "pong", "presence", "present", "refused", "task-deleted", "welcome",
+        "absent", "answer", "arrived", "changes", "edit-refused", "join", "joined", "leave", "ping", "pong", "presence", "present", "refused", "task-deleted", "tasks-changed", "welcome",
     ];
 
     /// <summary>
@@ -167,6 +167,7 @@ public sealed class SyncChannelGateTests
         [
             (new Yello.Contracts.Sync.WelcomeFrame("yello.sync.v1", "member"), """{"protocol":"yello.sync.v1","role":"member","type":"welcome"}"""),
             (new Yello.Contracts.Sync.JoinFrame(task), """{"taskId":"11111111-1111-1111-1111-111111111111","type":"join"}"""),
+            (new Yello.Contracts.Sync.JoinFrame(task, replica, bytes), """{"taskId":"11111111-1111-1111-1111-111111111111","replicaId":"22222222-2222-2222-2222-222222222222","version":"AQ==","type":"join"}"""),
             (new Yello.Contracts.Sync.LeaveFrame(task), """{"taskId":"11111111-1111-1111-1111-111111111111","type":"leave"}"""),
             (new Yello.Contracts.Sync.JoinedFrame(task, replica, bytes, bytes), """{"taskId":"11111111-1111-1111-1111-111111111111","replicaId":"22222222-2222-2222-2222-222222222222","state":"AQ==","version":"AQ==","type":"joined"}"""),
             (new Yello.Contracts.Sync.ChangesFrame(task, [bytes], bytes), """{"taskId":"11111111-1111-1111-1111-111111111111","changes":["AQ=="],"version":"AQ==","type":"changes"}"""),
@@ -181,6 +182,7 @@ public sealed class SyncChannelGateTests
             (new Yello.Contracts.Sync.PresentFrame(task), """{"taskId":"11111111-1111-1111-1111-111111111111","type":"present"}"""),
             (new Yello.Contracts.Sync.AbsentFrame(task), """{"taskId":"11111111-1111-1111-1111-111111111111","type":"absent"}"""),
             (new Yello.Contracts.Sync.PresenceFrame(task, [replica]), """{"taskId":"11111111-1111-1111-1111-111111111111","others":["22222222-2222-2222-2222-222222222222"],"type":"presence"}"""),
+            (new Yello.Contracts.Sync.TasksChangedFrame([task]), """{"taskIds":["11111111-1111-1111-1111-111111111111"],"type":"tasks-changed"}"""),
         ];
 
         Assert.Equal(

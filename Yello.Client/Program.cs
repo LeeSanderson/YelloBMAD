@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Microsoft.JSInterop;
 using Microsoft.AspNetCore.Components;
 using Yello.Client;
+using Yello.Client.Components;
 using Yello.Client.Layout;
 using Yello.Client.Localisation;
 using Yello.Client.Pages;
@@ -139,7 +140,30 @@ builder.Services.AddScoped<ITextMergeStrategy>(_ => TextMerge.CreateStrategy());
 // The sync channel, at the Host's address with its scheme made wss: Space-scoped, opened on each arrival and purged with
 // the Space.
 builder.Services.AddScoped<TaskPresence>();
-builder.Services.AddScoped(services => new SyncConnection(new Uri(hostAddress), services.GetRequiredService<ActiveSpaceState>(), services.GetRequiredService<TaskPresence>()));
+builder.Services.AddScoped<SyncStatus>();
+builder.Services.AddScoped<OwnTaskWrites>();
+builder.Services.AddScoped<TaskChanges>();
+builder.Services.AddScoped(services => new SyncConnection(
+    new Uri(hostAddress),
+    services.GetRequiredService<ActiveSpaceState>(),
+    services.GetRequiredService<TaskPresence>(),
+    services.GetRequiredService<SyncStatus>(),
+    services.GetRequiredService<TaskChanges>()));
+builder.Services.AddScoped(services =>
+{
+    var sync = services.GetRequiredService<SyncConnection>();
+
+    return new ConnectivityEvents(sync.Visibility, sync.Online);
+});
+
+// The description text a person typed and the server has not yet admitted: it outlives the panel it was typed in, and
+// nothing outlives the Space or the Session.
+builder.Services.AddScoped<DescriptionBuffer>(services => new DescriptionBuffer(
+    services.GetRequiredService<ActiveSpaceState>(),
+    services.GetRequiredService<SessionState>(),
+    services.GetRequiredService<HttpClient>(),
+    services.GetRequiredService<ITextMergeStrategy>(),
+    services.GetRequiredService<SyncConnection>()));
 
 var host = builder.Build();
 
@@ -201,6 +225,9 @@ _ = host.Services.GetRequiredService<OwnershipOfferState>();
 
 // THE SYNC CHANNEL, resolved before anything renders so the first arrival in a Space opens it.
 _ = host.Services.GetRequiredService<SyncConnection>();
+
+// The browser's visibility and network events, which bring the channel's detection forward.
+_ = host.Services.GetRequiredService<ConnectivityEvents>().ObserveAsync(host.Services.GetRequiredService<IJSRuntime>());
 
 // THE SYNCHRONOUS PURGE ON LEAVING A SPACE (story 1.7, AC7). A location-changing handler runs BEFORE
 // the router renders the new location - for a link and for browser Back or Forward - so the departed

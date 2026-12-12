@@ -2195,4 +2195,52 @@
     <value>This Task was deleted. Your text below was not saved.</value>
     <comment>Stated in the description region when the Task is deleted while it is being edited; the person's text stays below it as text.</comment>
   </data>
+  <data name="DescriptionDisconnected" xml:space="preserve">
+    <value>Disconnected. Your changes are not yet sent.</value>
+    <comment>Said politely in the description region once the sync channel has been down past its grace, whether or not anything is unsent. Never a promise that the text is kept.</comment>
+  </data>
+  <data name="DescriptionSent" xml:space="preserve">
+    <value>Your changes are sent.</value>
+    <comment>Said politely once the changes typed while disconnected have been admitted by the server after the reconnect; never before its answer.</comment>
+  </data>
+  <data name="DescriptionNotSent" xml:space="preserve">
+    <value>Your changes could not be sent. Your text is below; copy it to keep it.</value>
+    <comment>Stated in the description region when reconciliation cannot complete; the person's text stays below it as selectable text.</comment>
+  </data>
+  <data name="TryAgain" xml:space="preserve">
+    <value>Try again</value>
+    <comment>Starts one more attempt after a failure that is not a refusal: reconnecting, rejoining at the editors bound, or reading again.</comment>
+  </data>
+  <data name="DescriptionUnread" xml:space="preserve">
+    <value>The description could not be read.</value>
+    <comment>Stated in the description region when its read failed without a refusal; never said of an empty description.</comment>
+  </data>
+  <data name="SyncNoticeDisconnected" xml:space="preserve">
+    <value>Disconnected. Other people's changes and who is here are not being updated.</value>
+    <comment>The Board's and the List View's status while the sync channel is down past its grace: what has stopped updating.</comment>
+  </data>
+  <data name="SyncNoticeReconnectedBoard" xml:space="preserve">
+    <value>Reconnected. This Board may be out of date.</value>
+    <comment>The Board's status after the channel came back: changes made during the gap are unknown, so a Refresh is offered beside it.</comment>
+  </data>
+  <data name="SyncNoticeReconnectedList" xml:space="preserve">
+    <value>Reconnected. This list may be out of date.</value>
+    <comment>The List View's status after the channel came back: changes made during the gap are unknown, so a Refresh is offered beside it.</comment>
+  </data>
+  <data name="SyncNoticeRefresh" xml:space="preserve">
+    <value>Refresh</value>
+    <comment>Rereads the Board or the List View; never done for the person.</comment>
+  </data>
+  <data name="TasksChangedOne" xml:space="preserve">
+    <value>1 Task changed</value>
+    <comment>The Board's and the List View's summary of other people's changes, once they settle: one Task. Never names it.</comment>
+  </data>
+  <data name="TasksChangedMany" xml:space="preserve">
+    <value>{0} Tasks changed</value>
+    <comment>The Board's and the List View's summary of other people's changes, once they settle. {0}: how many Tasks, more than one. Never names them.</comment>
+  </data>
+  <data name="Unreachable" xml:space="preserve">
+    <value>Yello could not be reached.</value>
+    <comment>Stated when a read failed without a refusal: a network failure, a timeout, a 5xx or an answer that could not be read. Never the Space-boundary refusal.</comment>
+  </data>
 </root>

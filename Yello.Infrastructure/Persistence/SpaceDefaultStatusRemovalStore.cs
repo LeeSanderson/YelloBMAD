@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Yello.Application.Tasks;
 using Yello.Domain.Statuses;
 
 namespace Yello.Infrastructure.Persistence;
@@ -18,7 +19,8 @@ namespace Yello.Infrastructure.Persistence;
 /// </para>
 /// </remarks>
 /// <param name="dbContext">The request's unit of work.</param>
-internal sealed class SpaceDefaultStatusRemovalStore(YelloDbContext dbContext) : ISpaceDefaultStatusRemovalStore
+/// <param name="changes">Told which Tasks each removal moved, for open Boards once the unit of work commits.</param>
+internal sealed class SpaceDefaultStatusRemovalStore(YelloDbContext dbContext, ITaskChanges? changes = null) : ISpaceDefaultStatusRemovalStore
 {
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<Guid, string>> LockProjectsAsync(CancellationToken cancellationToken)
@@ -49,7 +51,7 @@ internal sealed class SpaceDefaultStatusRemovalStore(YelloDbContext dbContext) :
 
         foreach (var migration in plan.Migrations)
         {
-            await TaskStatusMigration.MigrateAsync(dbContext, migration.ProjectId, statusId, migration.ProjectId, migration.DestinationStatusId, cancellationToken).ConfigureAwait(false);
+            await TaskStatusMigration.MigrateAsync(dbContext, (migration.ProjectId, statusId), (migration.ProjectId, migration.DestinationStatusId), changes, cancellationToken).ConfigureAwait(false);
         }
 
         if (plan.Places.Count > 0)

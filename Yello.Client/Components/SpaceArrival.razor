@@ -55,6 +55,11 @@
     <RefusalSurface Problem="@_problem" />
 }
 
+@if (_unreachable)
+{
+    <UnreachableSurface OnTryAgain="OnParametersSetAsync" />
+}
+
 @if (_arrived && !_refused && ActiveSpace.Current is not null)
 {
     @ChildContent(ArrivalContext)
@@ -64,6 +69,7 @@
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private bool _refused;
+    private bool _unreachable;
     private bool _arrived;
     private Guid? _arrivedIn;
     private string? _arrivedAt;
@@ -172,6 +178,7 @@
         }
 
         _refused = false;
+        _unreachable = false;
         _arrived = false;
         _arrivedIn = null;
         _arrivedAt = null;
@@ -182,7 +189,12 @@
         // A refresh that fails leaves the held answer as it was, so it still does not list the Space.
         if (!Directory.Lists(SpaceId))
         {
-            await Directory.RefreshAsync(token);
+            if (await Directory.RefreshAsync(token) is null && Directory.Current is null)
+            {
+                // Nothing held and the switcher could not be asked: whether the Space is listed is not known.
+                UnreachableUnlessLeft(token, firstArrival: true);
+                return;
+            }
 
             if (!Directory.Lists(SpaceId))
             {
@@ -212,50 +224,66 @@
                 return;
             }
 
-            if (response.StatusCode == HttpStatusCode.Unauthorized)
-            {
-                return;
-            }
-
-            // A re-arrival keeps the page it already has unless the Space itself is now refused: a
-            // failure that says nothing about the Space must not throw away what a person typed (AC14).
-            if (firstArrival || response.StatusCode == HttpStatusCode.NotFound)
-            {
-                var problem = await SpaceWrites.ProblemOfAsync(response, token);
-
-                // The tab may have left while the problem was read; this component is reused across Spaces, so
-                // SpaceId may already be the destination's.
-                if (token.IsCancellationRequested)
-                {
-                    return;
-                }
-
-                // Only the Space's own refusal is recorded for the route back (AC12); a 5xx says nothing about it.
-                if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Conflict)
-                {
-                    Directory.Refused(SpaceId);
-                }
-
-                Refuse(problem);
-            }
+            await NotArrivedAsync(response, token, firstArrival);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // The tab left this Space, or the Session ended, while the answer was on its way. Both
             // purges have already run; there is nothing to render.
         }
-        catch (OperationCanceledException)
+        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException)
         {
-            // The request timed out while the tab is still in this Space: a failure like any other.
-            RefuseUnlessLeft(token, firstArrival);
+            // A timeout, a network failure or an answer that could not be read says nothing about the Space.
+            UnreachableUnlessLeft(token, firstArrival);
         }
-        catch (HttpRequestException)
+    }
+
+    private async Task NotArrivedAsync(HttpResponseMessage response, CancellationToken token, bool firstArrival)
+    {
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
         {
-            RefuseUnlessLeft(token, firstArrival);
+            return;
         }
-        catch (JsonException)
+
+        if (firstArrival && response.StatusCode >= HttpStatusCode.InternalServerError)
         {
-            RefuseUnlessLeft(token, firstArrival);
+            UnreachableUnlessLeft(token, firstArrival);
+            return;
+        }
+
+        // A re-arrival keeps the page it already has unless the Space itself is now refused: a
+        // failure that says nothing about the Space must not throw away what a person typed (AC14).
+        if (firstArrival || response.StatusCode == HttpStatusCode.NotFound)
+        {
+            var problem = await SpaceWrites.ProblemOfAsync(response, token);
+
+            // The tab may have left while the problem was read; this component is reused across Spaces, so
+            // SpaceId may already be the destination's.
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            // Only the Space's own refusal is recorded for the route back (AC12); a 5xx says nothing about it.
+            if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Conflict)
+            {
+                Directory.Refused(SpaceId);
+            }
+
+            Refuse(problem);
+        }
+    }
+
+    /// <summary>
+    /// Says Yello could not be reached - unless the tab has already left, for the same reason as a refusal. A failed
+    /// re-arrival keeps the page and the Role it already has.
+    /// </summary>
+    private void UnreachableUnlessLeft(CancellationToken token, bool firstArrival)
+    {
+        if (!token.IsCancellationRequested && firstArrival)
+        {
+            _unreachable = true;
+            HeadingFocus.ClaimRequest();
         }
     }
 

@@ -229,13 +229,12 @@ public static class SyncWire
     /// <param name="version">The editor's encoded version.</param>
     /// <returns>The frame.</returns>
     public static string Rejoin(Guid taskId, Guid replicaId, byte[] version) =>
-        Serialize(new { type = "join", taskId, replicaId, version = Convert.ToBase64String(version) });
+        Serialize(new JoinFrame(taskId, replicaId, version));
 
     /// <summary>
-    /// The outbound frame that names the Tasks whose Board-visible fields changed, by id only. A literal until the contract
-    /// declares the type.
+    /// The outbound frame that names the Tasks whose Board-visible fields changed, by id only.
     /// </summary>
-    public static string TasksChangedType => "tasks-changed";
+    public static string TasksChangedType => SyncFrameTypes.TasksChanged;
 
     /// <summary>
     /// The Task ids a <c>tasks-changed</c> frame names; empty when it names none.
@@ -243,8 +242,8 @@ public static class SyncWire
     /// <param name="frame">The frame.</param>
     /// <returns>The ids.</returns>
     public static IReadOnlyList<Guid> TaskIdsIn(JsonElement frame) =>
-        frame.TryGetProperty("taskIds", out var ids) && ids.ValueKind == JsonValueKind.Array
-            ? [.. ids.EnumerateArray().Select(item => item.GetGuid())]
+        frame.ValueKind == JsonValueKind.Object && SyncFrameTypes.TasksChanged == StringIn(frame, "type")
+            ? frame.Deserialize<TasksChangedFrame>(JsonOptions)?.TaskIds ?? []
             : [];
 
     /// <summary>

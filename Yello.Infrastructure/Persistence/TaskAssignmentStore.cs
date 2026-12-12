@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Yello.Application.Tasks;
 using Yello.Domain.Tasks;
 
 namespace Yello.Infrastructure.Persistence;
@@ -25,7 +26,8 @@ namespace Yello.Infrastructure.Persistence;
 /// </para>
 /// </remarks>
 /// <param name="dbContext">The request's unit of work.</param>
-internal sealed class TaskAssignmentStore(YelloDbContext dbContext) : ITaskAssignments
+/// <param name="changes">Told which Task each assignment changed, for open Boards once the unit of work commits.</param>
+internal sealed class TaskAssignmentStore(YelloDbContext dbContext, ITaskChanges? changes = null) : ITaskAssignments
 {
     private const int ForeignKeyViolationErrorNumber = 547;
 
@@ -68,6 +70,8 @@ internal sealed class TaskAssignmentStore(YelloDbContext dbContext) : ITaskAssig
                 .AsNoTracking()
                 .SingleAsync(candidate => candidate.Id == taskId, cancellationToken)
                 .ConfigureAwait(false);
+
+            changes?.Record([taskId]);
 
             return TaskAssignment.Assigned(task, previous[0]);
         }
