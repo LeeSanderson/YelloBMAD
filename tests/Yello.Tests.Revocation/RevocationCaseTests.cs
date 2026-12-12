@@ -43,12 +43,94 @@ public sealed class RevocationCaseTests(RevocationWorldFixture fixture) : IClass
     [Fact]
     public void Every_revocation_case_declares_an_expectation_for_every_surface()
     {
-        // Vacuity guard: the five events plus the anchors, and two surfaces.
-        Assert.True(RevocationCases.All.Count >= 5, $"Expected at least the five revocation events; found {RevocationCases.All.Count}.");
+        // Vacuity guard: the fourteen rows the ownership transfer joined, and three surfaces.
+        Assert.True(RevocationCases.All.Count >= 15, $"Expected at least fifteen revocation rows; found {RevocationCases.All.Count}.");
         Assert.True(Enum.GetValues<IsolationSurface>().Length >= 3, "The two HTTP surfaces and the sync channel.");
 
         Assert.Equal([], SurfaceGaps.Find(RevocationCases.All, @case => @case.Id, @case => @case.Expectations));
     }
+
+    /// <summary>
+    /// SM-2 is judged on 100% of the tested cases, so no revocation row is skipped or pending.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "SM-2")]
+    public void No_revocation_row_is_skipped()
+    {
+        Assert.NotEmpty(RevocationCases.All);
+        Assert.Equal([], RevocationCases.All.Where(@case => @case.Skip is not null).Select(@case => @case.Id));
+        Assert.Equal([], RevocationCases.CrossProduct.Where(row => row.Skip is not null).Select(row => row.TestDisplayName));
+    }
+
+    /// <summary>
+    /// The live-session clause is measured on every product-driven row and on no raw-SQL row: the raw-SQL rows publish
+    /// nothing, so a push cannot reach them.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "SM-2")]
+    public void The_pushed_rows_are_the_product_driven_rows_and_include_the_ownership_transfer()
+    {
+        string[] pushed =
+        [
+            "REV-ENDED-BY-HOLDER", "REV-SIGN-OUT-LEAVES-TOKEN", "REV-SPACE-DELETED-BY-OWNER", "REV-MEMBERSHIP-REMOVED-BY-ADMIN",
+            "REV-LEFT-THE-SPACE", "REV-ACCOUNT-DELETED-BY-HOLDER", "REV-ROLE-CHANGED-BY-OWNER", "REV-DEMOTED-TO-VIEWER-BY-OWNER",
+            "REV-OWNERSHIP-TRANSFERRED",
+        ];
+
+        Assert.Equal(pushed.Order(StringComparer.Ordinal), RevocationCases.PushedRows.Select(row => row.Id).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(RevocationCases.PushedRows, row => row.Id is "REV-MEMBERSHIP-REMOVED" or "REV-SPACE-DELETED" or "REV-ACCOUNT-DELETED" or "REV-ROLE-CHANGED");
+    }
+
+    /// <summary>
+    /// The three Token-narrowing rows trace to FR-36 (the Role at the time each request is evaluated) and NFR-2 on every
+    /// surface's generated row.
+    /// </summary>
+    [Fact(Skip = "red: AC8 - the rows carry no Requirement traits yet: add a Requirements column emitted with WithTrait, as Assumption is")]
+    [Trait("Requirement", "FR-36")]
+    public void The_token_narrowing_rows_carry_FR_36_and_NFR_2_on_every_surface()
+    {
+        string[] narrowing = ["REV-DEMOTED-TO-VIEWER-BY-OWNER", "REV-ROLE-CHANGED-BY-OWNER", "REV-OWNERSHIP-TRANSFERRED"];
+
+        foreach (var id in narrowing)
+        {
+            var rows = RevocationCases.CrossProduct.Where(row => (row.TestDisplayName ?? string.Empty).StartsWith(id + " /", StringComparison.Ordinal)).ToList();
+
+            Assert.Equal(Enum.GetValues<IsolationSurface>().Length, rows.Count);
+            Assert.All(rows, row => Assert.Contains("FR-36", row.Traits?.GetValueOrDefault("Requirement") ?? []));
+            Assert.All(rows, row => Assert.Contains("NFR-2", row.Traits?.GetValueOrDefault("Requirement") ?? []));
+        }
+    }
+
+    /// <summary>
+    /// Every row's Sync step holds an unsent edit across its event and, where the event is pushed, a change in flight at
+    /// the act. After the event the held edit is not answered and not persisted on the ended connection, a reconnect that
+    /// resends the text gets what the row's outcome dictates, and a remaining Member never reads it. The rolled-back
+    /// removal persists its held edit.
+    /// </summary>
+    /// <param name="caseId">The row.</param>
+    /// <returns>A task.</returns>
+    [Theory(Skip = "red: AC3 - the events do not call SyncWatch.ActStartingAsync before their act or SyncWatch.RemainsAfter for the remaining Member yet")]
+    [MemberData(nameof(HeldEditRows))]
+    [Trait("Requirement", "SM-2")]
+    public async Task A_held_edit_never_reaches_the_Space_once_the_event_ends_the_channel(string caseId)
+    {
+        var world = fixture.World;
+        var @case = RevocationCases.Named(caseId);
+        var cursor = await world.Host.LogCursorAsync();
+        var context = new RevocationContext(world, await world.NewActorAsync());
+
+        await RevocationCases.OpenTheChannelAsync(context);
+        await SyncWatch.HoldEditsAcrossAsync(context);
+        await @case.Expectations[IsolationSurface.Sync].Event(context);
+        await RevocationCases.VerifyHeldEditAsync(context, @case);
+
+        await AssertLogSliceHoldsNoSecretAsync(world, cursor);
+    }
+
+    /// <summary>
+    /// The rows that hold a socket across their event.
+    /// </summary>
+    public static IEnumerable<TheoryDataRow<string>> HeldEditRows => RevocationCases.HeldEditRows;
 
     /// <summary>
     /// Story 3.4 AC14, Q8 (a) (written by its ATDD run) - <c>REV-SPACE-DELETED-BY-OWNER</c> carries the assumption it
@@ -94,13 +176,7 @@ public sealed class RevocationCaseTests(RevocationWorldFixture fixture) : IClass
 
         if (surface == IsolationSurface.Sync)
         {
-            // The anchor: the Session opens the channel before the event; the watch then holds two connections across it.
-            await using (var opened = await context.Actor.ConnectSyncAsync(world.Host.Client, context.Actor.SpaceId))
-            {
-                _ = await opened.ReceiveUntilAsync(Yello.Contracts.Sync.SyncFrameTypes.Welcome);
-            }
-
-            await SyncWatch.StartAsync(context);
+            await RevocationCases.OpenTheChannelAsync(context);
         }
         else
         {

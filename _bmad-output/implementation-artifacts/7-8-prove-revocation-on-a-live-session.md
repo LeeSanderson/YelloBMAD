@@ -519,6 +519,39 @@ Completion Notes and the Change Log. None needs Lee before work starts.
 - `_bmad-output/implementation-artifacts/7-7-access-ends-while-the-door-is-still-open.md` (Dev Notes, Completion Notes, Review Findings)
 - `_bmad-output/implementation-artifacts/deferred-work.md:835`, `:910-911`, `:1233`, `:1247`, `:1296`, `:1321`, `:1334`, `:1339-1344`
 
+### ATDD artifacts - red-phase scaffolds already in the tree
+
+Checklist: `_bmad-output/test-artifacts/atdd-checklist-7-8-prove-revocation-on-a-live-session.md` (stand-ins, decisions
+D1-D5, the Q-to-scaffold map and the seed constraints are there).
+
+| File | Cases | ACs | Today |
+|---|---|---|---|
+| `tests/Yello.Tests.Revocation/RevocationCases.cs` + `RevocationCases.OwnershipTransfer.cs` | row `REV-OWNERSHIP-TRANSFERRED` (3 surfaces in the existing theory) | AC1, AC8 | **green**: standing gate |
+| `tests/Yello.Tests.Revocation/RevocationCaseTests.cs` | vacuity guard raised to 15 rows; `No_revocation_row_is_skipped`; `The_pushed_rows_are_the_product_driven_rows_and_include_the_ownership_transfer`; `The_token_narrowing_rows_carry_FR_36_and_NFR_2_on_every_surface` (skipped); theory `A_held_edit_never_reaches_the_Space_once_the_event_ends_the_channel` over 15 rows (skipped) | AC1, AC2, AC3, AC5, AC8 | 3 green, 2 skipped |
+| `tests/Yello.Tests.Revocation/RevocationTimingTests.cs` | theory `Each_pushed_row_closes_the_watched_connection_within_one_second_of_the_act` over 9 pushed rows, `BurnIn 100x` (skipped); `A_second_Host_fails_the_live_session_clause_and_still_discards_the_next_frame` | AC2, AC5, AC6 | oracle **green**, theory skipped |
+| `tests/Yello.Tests.Architecture/AuthorisationStateGateTests.cs` + `PlantedRoleCache.cs` | `No_mutable_static_or_singleton_held_state_in_the_authorisation_path` (skipped; fails today on `AntiforgeryRequirement::SafeMethods` only, verified); oracle `The_scan_catches_a_planted_static_role_cache_and_a_singleton_held_dictionary` | AC7 | oracle **green**, gate skipped |
+| `tests/Yello.Tests.Client/RevocationLiveSessionTests.cs` + `SyncProxy.cs` | `A_removal_mid_edit_shows_access_ended_with_the_text_readonly_within_one_second`; `A_demotion_to_Viewer_mid_edit_removes_the_field_within_one_second` | AC4 | 2 skipped |
+
+Helpers: `RevocationCases.Timing.cs` (`LiveSessionClause.MeasureAsync`, `PushedRows`), `RevocationCases.HeldEdits.cs`
+(`VerifyHeldEditAsync`), `SyncWatch` (`HoldEditsAcrossAsync`, `ActStartingAsync`, `RemainsAfter`, `SendHeldAsync`),
+`SyncSocket.SentCount`. No event helper calls `ActStartingAsync` or `RemainsAfter` yet: wiring them is T2.
+
+Activation order:
+
+1. Client `A_removal_mid_edit_shows_access_ended_with_the_text_readonly_within_one_second` (riskiest assumption: the
+   `ConnectToServer()` proxy composes with the client's socket on the real Host and holds `changes`; if not, record it and
+   take AC4's fallback), then the demotion case.
+2. T2: call `SyncWatch.ActStartingAsync` immediately before each product-driven helper's mutating request; activate the
+   timing theory; run the poller plant (must turn it red); run the 100x burn-in.
+3. AC3: call `SyncWatch.RemainsAfter` in the six helpers with a remaining Member; activate the held-edit theory; settle
+   D3 (a resend at a Role that still edits is persisted).
+4. AC8: a Requirements column emitted with `WithTrait`; activate the traits fact; add the one-Token assertion to
+   `GovernedAsMember` and `GovernedAsViewer`.
+5. AC7: settle `SafeMethods` (`FrozenSet` or a stated exemption); activate the gate; run plant 10.
+
+Activate one at a time, confirm it fails for the stated reason, then implement. A scaffold that is wrong is corrected and
+the correction recorded in the Debug Log, not deleted.
+
 ## Dev Agent Record
 
 ### Agent Model Used

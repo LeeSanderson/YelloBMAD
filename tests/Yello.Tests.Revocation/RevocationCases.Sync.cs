@@ -15,7 +15,8 @@ namespace Yello.Tests.Revocation;
 /// The sync channel's step on every revocation row: two connections are open on the Space the event acts on, one joined to
 /// a Task, before the event. After it, a <c>changes</c> frame on the joined connection is not persisted and not answered,
 /// and that connection closes with the stated reason; when the event went through the product, its push closes the other
-/// connection too, with nothing sent on it. No timing is asserted.
+/// connection too, with nothing sent on it. This theory asserts no timing; <c>RevocationTimingTests</c> measures the pushed
+/// close, and <c>VerifyHeldEditAsync</c> carries an edit held unsent across the event.
 /// </summary>
 /// <remarks>
 /// An event made with raw SQL publishes no <c>MembershipChanged</c>, so nothing is pushed: the next frame that writes is
@@ -114,6 +115,55 @@ internal sealed class SyncWatch : IAsyncDisposable
 
     private ITextReplica? _editor;
 
+    private SyncSocket? _holder;
+
+    private ProductActor? _view;
+
+    private (byte[] Change, byte[] Version)? _held;
+
+    /// <summary>
+    /// The text of the edit held unsent across the event, on a third connection with a replica of its own, so it never
+    /// depends on a change the writer sends. Never printed in a failure message.
+    /// </summary>
+    public string HeldText { get; } = "held across the event " + Guid.NewGuid().ToString("N");
+
+    /// <summary>
+    /// The text of the change the writer sends at the act, whose answer is not read before the event.
+    /// </summary>
+    public string InFlightText { get; } = "in flight at the event " + Guid.NewGuid().ToString("N");
+
+    /// <summary>
+    /// Whether this run holds an unsent edit and, at the act, sends one in flight.
+    /// </summary>
+    public bool HoldsEdits { get; private set; }
+
+    /// <summary>
+    /// The <see cref="System.Diagnostics.Stopwatch"/> timestamp taken immediately before the event's mutating request, or
+    /// <c>null</c> when the event never marked its act.
+    /// </summary>
+    public long? ActStarted { get; private set; }
+
+    /// <summary>
+    /// What <see cref="Watched"/> had sent when the act started.
+    /// </summary>
+    public int? WatchedSentAtAct { get; private set; }
+
+    /// <summary>
+    /// A Member of the Space who remains after the event, who reads the description over REST; <c>null</c> on the rows
+    /// where nobody remains.
+    /// </summary>
+    public ProductActor? RemainingReader { get; private set; }
+
+    /// <summary>
+    /// The actor the watch is open as, seen from the Space the event acts on.
+    /// </summary>
+    public ProductActor View => _view ?? throw new InvalidOperationException("The watch was never opened.");
+
+    /// <summary>
+    /// The connection that holds the unsent edit.
+    /// </summary>
+    public SyncSocket Holder => _holder ?? throw new InvalidOperationException("The watch holds no edit.");
+
     /// <summary>
     /// The connection that sends nothing after the event.
     /// </summary>
@@ -165,6 +215,76 @@ internal sealed class SyncWatch : IAsyncDisposable
         Watches.TryGetValue(context, out var watch) ? watch : throw new InvalidOperationException("The Sync run started no watch.");
 
     /// <summary>
+    /// Makes the run's watch hold an unsent edit across the event, now and on every reopen.
+    /// </summary>
+    /// <param name="context">The run.</param>
+    /// <returns>A task.</returns>
+    public static Task HoldEditsAcrossAsync(RevocationContext context)
+    {
+        var watch = Of(context);
+
+        watch.HoldsEdits = true;
+
+        return watch.OpenHolderAsync(context.World, watch.View);
+    }
+
+    /// <summary>
+    /// Marks the act: called by an event immediately before its mutating request, after its setup and anchors, so the
+    /// live-session clock measures the act alone. When the run holds edits, the writer first sends a change whose answer is
+    /// not read. Does nothing on the HTTP surfaces.
+    /// </summary>
+    /// <param name="context">The run.</param>
+    /// <returns>A task.</returns>
+    public static async Task ActStartingAsync(RevocationContext context)
+    {
+        if (!Watches.TryGetValue(context, out var watch))
+        {
+            return;
+        }
+
+        if (watch.HoldsEdits)
+        {
+            await watch.SendInFlightAsync();
+        }
+
+        watch.WatchedSentAtAct = watch.Watched.SentCount;
+        watch.ActStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+    }
+
+    /// <summary>
+    /// Names the Member who remains in the Space after the event. Does nothing on the HTTP surfaces.
+    /// </summary>
+    /// <param name="context">The run.</param>
+    /// <param name="reader">The remaining Member, seen from that Space.</param>
+    public static void RemainsAfter(RevocationContext context, ProductActor reader)
+    {
+        if (Watches.TryGetValue(context, out var watch))
+        {
+            watch.RemainingReader = reader;
+        }
+    }
+
+    /// <summary>
+    /// Sends the held edit on <see cref="Holder"/> and reads what comes back: to the close, or to the answer.
+    /// </summary>
+    /// <param name="drain">Whether to read to the close rather than to the answer.</param>
+    /// <returns>The frames received.</returns>
+    public async Task<IReadOnlyList<JsonElement>> SendHeldAsync(bool drain = true)
+    {
+        var (change, version) = _held ?? throw new InvalidOperationException("The watch holds no edit.");
+
+        try
+        {
+            await Holder.SendAsync(SyncWire.Changes(TaskId, [change], version));
+        }
+        catch (WebSocketException)
+        {
+            // The server had closed it already: the frame never left, which is the same outcome.
+        }
+
+        return drain ? await Holder.DrainToCloseAsync() : await Holder.ReceiveUntilAsync(SyncFrameTypes.Answer);
+    }
+    /// <summary>
     /// Sends one insert to the joined Task on the writer and reads what comes back: to the close, or to the answer.
     /// </summary>
     /// <param name="drain">Whether to read to the close rather than to the answer.</param>
@@ -189,7 +309,7 @@ internal sealed class SyncWatch : IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        foreach (var socket in new[] { _watched, _writer })
+        foreach (var socket in new[] { _watched, _writer, _holder })
         {
             if (socket is not null)
             {
@@ -197,32 +317,15 @@ internal sealed class SyncWatch : IAsyncDisposable
             }
         }
 
-        (_watched, _writer) = (null, null);
-    }
-
-    private async Task OpenAsync(RevocationWorld world, ProductActor view)
-    {
-        await DisposeAsync();
-
-        SpaceId = view.SpaceId;
-        TaskId = await TaskInAsync(view);
-
-        _watched = await view.ConnectSyncAsync(world.Host.Client, view.SpaceId);
-        _ = await _watched.ReceiveUntilAsync(SyncFrameTypes.Welcome);
-
-        _writer = await view.ConnectSyncAsync(world.Host.Client, view.SpaceId);
-        await _writer.SendAsync(SyncWire.Join(TaskId));
-
-        var joined = (await _writer.ReceiveUntilAsync(SyncFrameTypes.Joined))[^1];
-        var loaded = TextMerge.CreateStrategy().LoadReplica(new ReplicaId(Guid.Parse(SyncWire.StringIn(joined, "replicaId")!)), SyncWire.BytesIn(joined, "state") ?? []);
-
-        _editor = loaded.Value ?? throw new InvalidOperationException("The joined state did not load.");
+        (_watched, _writer, _holder, _held) = (null, null, null, null);
     }
 
     /// <summary>
     /// A Project and a Task created in the view's Space through the product, by its Session.
     /// </summary>
-    private static async Task<Guid> TaskInAsync(ProductActor view)
+    /// <param name="view">The actor, seen from the Space.</param>
+    /// <returns>The Task's id.</returns>
+    internal static async Task<Guid> TaskInAsync(ProductActor view)
     {
         var project = IdIn(await view.SendAsync(IsolationSurface.Session, HttpMethod.Post, ProjectRoutes.ListIn(view.SpaceId)));
 
@@ -232,6 +335,60 @@ internal sealed class SyncWatch : IAsyncDisposable
             TaskRoutes.CreateIn(view.SpaceId, project),
             System.Net.Http.Json.JsonContent.Create(new CreateTaskRequest("A Task the channel edits"), options: JsonOptions),
             headers: null));
+    }
+
+    /// <summary>
+    /// Joins <paramref name="taskId"/> on <paramref name="socket"/> and loads the replica the server handed out.
+    /// </summary>
+    /// <param name="socket">An open connection.</param>
+    /// <param name="taskId">The Task.</param>
+    /// <returns>The joined replica.</returns>
+    internal static async Task<ITextReplica> JoinAsync(SyncSocket socket, Guid taskId)
+    {
+        await socket.SendAsync(SyncWire.Join(taskId));
+
+        var joined = (await socket.ReceiveUntilAsync(SyncFrameTypes.Joined))[^1];
+        var loaded = TextMerge.CreateStrategy().LoadReplica(new ReplicaId(Guid.Parse(SyncWire.StringIn(joined, "replicaId")!)), SyncWire.BytesIn(joined, "state") ?? []);
+
+        return loaded.Value ?? throw new InvalidOperationException("The joined state did not load.");
+    }
+
+    private async Task OpenHolderAsync(RevocationWorld world, ProductActor view)
+    {
+        _holder = await view.ConnectSyncAsync(world.Host.Client, view.SpaceId);
+
+        var replica = await JoinAsync(_holder, TaskId);
+        var change = replica.Insert(0, HeldText);
+
+        _held = (change.Encoded.ToArray(), replica.Version.Encoded.ToArray());
+    }
+
+    private async Task SendInFlightAsync()
+    {
+        var editor = _editor ?? throw new InvalidOperationException("The watch was never opened.");
+        var change = editor.Insert(0, InFlightText);
+
+        await Writer.SendAsync(SyncWire.Changes(TaskId, [change.Encoded.ToArray()], editor.Version.Encoded.ToArray()));
+    }
+
+    private async Task OpenAsync(RevocationWorld world, ProductActor view)
+    {
+        await DisposeAsync();
+
+        _view = view;
+        SpaceId = view.SpaceId;
+        TaskId = await TaskInAsync(view);
+
+        _watched = await view.ConnectSyncAsync(world.Host.Client, view.SpaceId);
+        _ = await _watched.ReceiveUntilAsync(SyncFrameTypes.Welcome);
+
+        _writer = await view.ConnectSyncAsync(world.Host.Client, view.SpaceId);
+        _editor = await JoinAsync(_writer, TaskId);
+
+        if (HoldsEdits)
+        {
+            await OpenHolderAsync(world, view);
+        }
     }
 
     private static Guid IdIn(WireResponse created)

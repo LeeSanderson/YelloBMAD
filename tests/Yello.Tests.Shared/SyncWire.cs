@@ -328,6 +328,8 @@ public static class SyncWire
 /// <param name="socket">The connected socket, owned from here.</param>
 public sealed class SyncSocket(ClientWebSocket socket) : IAsyncDisposable
 {
+    private int _sent;
+
     /// <summary>
     /// The upgrade's status, collected so a case can assert the <c>101</c>.
     /// </summary>
@@ -349,6 +351,11 @@ public sealed class SyncSocket(ClientWebSocket socket) : IAsyncDisposable
     public string? CloseReason => socket.CloseStatusDescription;
 
     /// <summary>
+    /// How many messages this side has sent, so a case can assert that a connection sent nothing across a span.
+    /// </summary>
+    public int SentCount => _sent;
+
+    /// <summary>
     /// Sends one text frame.
     /// </summary>
     /// <param name="json">The frame.</param>
@@ -365,6 +372,7 @@ public sealed class SyncSocket(ClientWebSocket socket) : IAsyncDisposable
     {
         using var deadline = new CancellationTokenSource(SyncWire.ReceiveDeadline);
 
+        Interlocked.Increment(ref _sent);
         await socket.SendAsync(bytes, type, endOfMessage: true, deadline.Token).ConfigureAwait(false);
     }
 

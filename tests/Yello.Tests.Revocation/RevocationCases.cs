@@ -148,6 +148,12 @@ internal static partial class RevocationCases
                 [IsolationSurface.Sync] = new(MemberLeavesAsync, SyncEnded.Pushed(SyncCloseReasons.AccessEndedCode)),
             }),
 
+        // The Owner's own offer, accepted by an Admin, leaves the offerer an Admin: the narrowing every other Role change
+        // covers, reached through the one operation that narrows the Owner.
+        new(
+            "REV-OWNERSHIP-TRANSFERRED", "V-1, V-10, FR-36, NFR-2",
+            Http(new RevocationStep(OwnershipAcceptedFromTheOwnerAsync, new GovernedAsFormerOwner()), new RevocationStep(OwnershipAcceptedFromTheOwnerAsync, SyncEnded.Pushed(SyncCloseReasons.RoleChangedCode)))),
+
         new(
             "REV-ROLLED-BACK-REMOVAL", "V-3 (negative anchor)",
             Http(new RevocationStep(context => context.World.Database.RemoveMembershipAsync(context.Actor.SpaceId, context.Actor.AccountId, commit: false), new ServedAtRole("owner")), new RevocationStep(context => context.World.Database.RemoveMembershipAsync(context.Actor.SpaceId, context.Actor.AccountId, commit: false), new SyncStillServed()))),
