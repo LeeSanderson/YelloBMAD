@@ -21,8 +21,8 @@ namespace Yello.Tests.Client;
 /// by a navigation, which would break Playwright's routed socket.
 /// </para>
 /// <para>
-/// <b>The copy</b> is the epic's fixed "Disconnected. Your changes are not yet sent." and, for the rest, the story's
-/// recommended wording (Q7), each a constant here so a change of wording is one edit.
+/// <b>The copy</b> is the fixed "Disconnected. Your changes are not yet sent." and, for the rest, the recommended wording,
+/// each a constant here so a change of wording is one edit.
 /// </para>
 /// </remarks>
 public sealed partial class DescriptionEditorTests
@@ -79,6 +79,7 @@ public sealed partial class DescriptionEditorTests
 
             await Assertions.Expect(editor).ToHaveValueAsync("before after");
             await AssertNothingSavesAsync(page);
+            Assert.Empty(await ForbiddenSignalsAsync(page));
         }
     }
 
@@ -204,8 +205,9 @@ public sealed partial class DescriptionEditorTests
     }
 
     /// <summary>
-    /// M-7, FR-33: page A drops while B stays; A types while B types; A reconnects. Both pages and the hub hold the same
-    /// text, with each typed run exactly once; A received B's run without typing after the reconnect.
+    /// Page A drops while B stays; A types while B types; A reconnects. Both pages and the hub hold the same text, with each
+    /// typed run exactly once; A received B's run without typing after the reconnect; neither shows a merge prompt, lock or
+    /// stale-content warning.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
@@ -243,11 +245,13 @@ public sealed partial class DescriptionEditorTests
 
             Assert.Equal(1, Occurrences(expected, "typed on A "));
             Assert.Equal(1, Occurrences(expected, "typed on B "));
+            Assert.Empty(await ForbiddenSignalsAsync(pageA));
+            Assert.Empty(await ForbiddenSignalsAsync(pageB));
         }
     }
 
     /// <summary>
-    /// M-8: when the 5-minute window runs out the region states that the changes could not be sent, the text stays
+    /// When the 5-minute window runs out the region states that the changes could not be sent, the text stays
     /// visible and selectable as text (never inert or disabled), automatic attempts stop, and Try again reconnects and sends
     /// it once, clearing the failure.
     /// </summary>
@@ -290,7 +294,7 @@ public sealed partial class DescriptionEditorTests
     }
 
     /// <summary>
-    /// M-8: a rejoin refused at the 10-editor bound (filled during the gap) enters the failure state with the bound stated,
+    /// A rejoin refused at the 10-editor bound (filled during the gap) enters the failure state with the bound stated,
     /// keeps the text, and sends nothing.
     /// </summary>
     /// <returns>A task.</returns>
@@ -390,6 +394,59 @@ public sealed partial class DescriptionEditorTests
 
             await RunUntilVisibleAsync(page, region.GetByText(NotSentCopy, new LocatorGetByTextOptions { Exact = true }));
             await AssertTheTextIsKeptAsync(region, "refused on resend");
+
+            // Another reconnect must not rejoin the failed session and rebuild it over the text the person was told to copy.
+            api.DropSync();
+            await page.Clock.RunForAsync(PastTheLongestBackoffMilliseconds);
+            await RunUntilAsync(page, () => api.OpenSyncSockets == 1, "The channel never came back.");
+            await page.Clock.RunForAsync(GraceMilliseconds);
+
+            await Assertions.Expect(region.GetByText(NotSentCopy, new LocatorGetByTextOptions { Exact = true })).ToBeVisibleAsync();
+            await AssertTheTextIsKeptAsync(region, "refused on resend");
+        }
+    }
+
+    /// <summary>
+    /// A failure that trying again cannot mend is let go once the panel that showed it closes: reopening the Task gives a
+    /// fresh editor on the stored description, not the frozen failure.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    [Trait("Requirement", "FR-33")]
+    [Trait("Requirement", "UX-DR31")]
+    [Trait("Priority", "P1")]
+    public async Task A_failure_that_cannot_be_retried_is_let_go_when_its_panel_closes()
+    {
+        var api = OwnerSpace("owner");
+        var taskId = Seed(api, "Draft the brief");
+        var (context, page) = await surface.OpenAsync(EnglishLocale);
+
+        await using (context)
+        {
+            await page.Clock.InstallAsync();
+            await OpenPanelAsync(api, page, taskId);
+            await GoDownAsync(api, page);
+            await page.Locator($"{Dialog} {Editor}").PressSequentiallyAsync("refused on resend");
+
+            api.RefuseEveryChangeInTheNextBatch = true;
+            api.KeepSyncDown = false;
+
+            var region = page.Locator($"{Dialog} {Region}");
+
+            await RunUntilVisibleAsync(page, region.GetByText(NotSentCopy, new LocatorGetByTextOptions { Exact = true }));
+
+            // The field is gone with the failure, so focus is put back inside the panel for its Esc.
+            await page.Locator($"{Dialog} {Region} h3").FocusAsync();
+            await page.Keyboard.PressAsync("Escape");
+            await page.Locator(Dialog).WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached, Timeout = Timeout });
+
+            await page.Locator($"{Card} button[data-task-id='{taskId:D}']").ClickAsync();
+
+            var reopened = page.Locator($"{Dialog} {Region}");
+
+            await Assertions.Expect(page.Locator($"{Dialog} {Editor}")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = Timeout });
+            await Assertions.Expect(reopened.GetByText(NotSentCopy)).ToHaveCountAsync(0);
+            await Assertions.Expect(page.Locator($"{Dialog} {Editor}")).ToHaveValueAsync(string.Empty);
         }
     }
 

@@ -67,6 +67,8 @@ internal sealed class DescriptionSession
 
     private bool _rebuilding;
 
+    private bool _rebuildWanted;
+
     // The unsent changes a new connection found: each must be answered before "sent" is said, and none may be refused in
     // silence.
     private int _unconfirmed;
@@ -92,7 +94,7 @@ internal sealed class DescriptionSession
         SpaceId = spaceId;
         TaskId = taskId;
         _idle = idle;
-        _callbacks = new SyncEditorLink.Callbacks(ArrivedAsync, DeletedAsync, Rejoin, RejoinedAsync);
+        _callbacks = new SyncEditorLink.Callbacks(ArrivedAsync, DeletedAsync, ReconnectRejoin, RejoinedAsync);
     }
 
     /// <summary>
@@ -169,6 +171,11 @@ internal sealed class DescriptionSession
     /// Gets a value indicating whether the session can be dropped: nothing unsent, nothing out, and no failure to show.
     /// </summary>
     internal bool Settled => !HasPending && !InFlight && Unsent is null;
+
+    /// <summary>
+    /// Gets a value indicating whether the session ended in a failure that trying again cannot mend.
+    /// </summary>
+    internal bool FailedForGood => Unsent is not null && !Retryable;
 
     /// <summary>
     /// Joins the Task for editing and bootstraps the replica from the <c>joined</c> frame; refused at the editors bound, or
@@ -342,6 +349,15 @@ internal sealed class DescriptionSession
 
     private JoinFrame Rejoin() => Replica is { } replica ? new JoinFrame(TaskId, replica.Id.Value, replica.Version.Encoded) : new JoinFrame(TaskId);
 
+    // A new connection's join: a rebuild's join sent on the connection that went will never be answered, so the answer to
+    // this one is a reconnect's.
+    private JoinFrame ReconnectRejoin()
+    {
+        _rebuilding = false;
+
+        return Rejoin();
+    }
+
     /// <summary>
     /// The answer to a join sent on a new connection, or for a rebuild: the server's whole state to rebuild from, or why
     /// the Task can no longer be edited.
@@ -387,7 +403,15 @@ internal sealed class DescriptionSession
 
         if (Replica is null)
         {
-            Bootstrap(joined);
+            if (!Bootstrap(joined))
+            {
+                Fail(limit: null);
+                return;
+            }
+
+            Unsent = null;
+            Retryable = false;
+            EditorsLimit = null;
             return;
         }
 
@@ -428,15 +452,25 @@ internal sealed class DescriptionSession
     }
 
     /// <summary>
-    /// The unsent text cannot be sent: kept on screen, and nothing more is sent.
+    /// The Task can no longer be edited here. With unsent text, that text is kept on screen and nothing more is sent; with
+    /// none, the region becomes the one a Role that reads gets, the bound stated when it was the reason.
     /// </summary>
     private void Fail(int? limit)
     {
+        _unconfirmed = 0;
+        EditorsLimit = limit;
+        Leave();
+
+        if (!HasPending && Unsent is null)
+        {
+            ReadText = Replica?.Text ?? ReadText;
+            Replica = null;
+            Retryable = false;
+            return;
+        }
+
         Unsent = Replica?.Text ?? Unsent ?? string.Empty;
         Retryable = limit is not null;
-        EditorsLimit = limit;
-        _unconfirmed = 0;
-        Leave();
     }
 
     /// <summary>
@@ -469,13 +503,33 @@ internal sealed class DescriptionSession
 
     private async Task RebuildAsync()
     {
-        // A rebuild's answer must not be taken for a batch's, so it waits for the batch out.
-        if (_flight is { IsCompleted: false } flight)
+        if (_rebuilding || _rebuildWanted)
         {
-            await flight;
+            return;
         }
 
-        _rebuilding = await _sync.RejoinAsync(TaskId, _callbacks);
+        _rebuildWanted = true;
+
+        try
+        {
+            // A rebuild's answer must not be taken for a batch's, so it waits for the batch out.
+            if (_flight is { IsCompleted: false } flight)
+            {
+                await flight;
+            }
+
+            // Set before the join goes: its answer can be read before this method resumes.
+            _rebuilding = true;
+
+            if (!await _sync.RejoinAsync(TaskId, _callbacks, Rejoin()))
+            {
+                _rebuilding = false;
+            }
+        }
+        finally
+        {
+            _rebuildWanted = false;
+        }
     }
 
     /// <summary>
@@ -504,10 +558,14 @@ internal sealed class DescriptionSession
     {
         ArgumentNullException.ThrowIfNull(batch);
 
-        if (Replica is not { } replica || Deleted || Discarded)
+        // Closing the panel drains the batch out while the flush that sent it is still waiting on it: both settle it, and
+        // the second must not take its changes off the pending ones again.
+        if (batch.Settled || Replica is not { } replica || Deleted || Discarded)
         {
             return;
         }
+
+        batch.Settled = true;
 
         // A refused frame is the server's final word on the whole batch (not a batch, the Role lowered).
         var answer = SyncFrames.Answered(batch.Answer) ?? new AnswerFrame(TaskId, [.. Enumerable.Range(0, batch.Changes.Count)], ReadOnlyMemory<byte>.Empty, []);
@@ -515,10 +573,12 @@ internal sealed class DescriptionSession
 
         if (_unconfirmed > 0 && refused.Count > 0)
         {
-            // Taken before the withdrawal, which takes the person's words off the replica.
+            // Taken before the withdrawal, which takes the person's words off the replica. The lease goes too: a rejoin on
+            // the next connection would rebuild the replica and clear the failure before the person had copied the text.
             Unsent = replica.Text;
             Retryable = false;
             _unconfirmed = 0;
+            Leave();
         }
 
         _pending.RemoveRange(0, batch.Changes.Count);
@@ -680,5 +740,11 @@ internal sealed class DescriptionSession
     /// </summary>
     /// <param name="Changes">The changes the batch carried, in order.</param>
     /// <param name="Answer">The frame.</param>
-    internal sealed record Batch(List<TextChange> Changes, JsonElement Answer);
+    internal sealed record Batch(List<TextChange> Changes, JsonElement Answer)
+    {
+        /// <summary>
+        /// Gets or sets a value indicating whether the answer has been settled.
+        /// </summary>
+        internal bool Settled { get; set; }
+    }
 }

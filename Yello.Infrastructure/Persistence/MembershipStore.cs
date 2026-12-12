@@ -61,8 +61,8 @@ namespace Yello.Infrastructure.Persistence;
 /// </para>
 /// </remarks>
 /// <param name="dbContext">The request's unit of work.</param>
-/// <param name="membershipChanges">Collects the committed change's <c>MembershipChanged</c>.</param>
-internal sealed partial class MembershipStore(YelloDbContext dbContext, IMembershipChanges membershipChanges) : IMembershipStore
+/// <param name="changes">Collects the committed change's <c>MembershipChanged</c> and the Tasks it unassigned.</param>
+internal sealed partial class MembershipStore(YelloDbContext dbContext, MembershipStoreChanges changes) : IMembershipStore
 {
     private const int UniqueIndexViolationErrorNumber = 2601;
 
@@ -320,7 +320,7 @@ internal sealed partial class MembershipStore(YelloDbContext dbContext, IMembers
             """,
             cancellationToken).ConfigureAwait(false);
 
-        membershipChanges.Record(removedAccountId, spaceId);
+        changes.Memberships.Record(removedAccountId, spaceId);
     }
 
     /// <summary>
@@ -362,7 +362,7 @@ internal sealed partial class MembershipStore(YelloDbContext dbContext, IMembers
         if (changed == 1)
         {
             // Published once the request's unit of work commits, never on its rollback (AC6, Q7 (a)).
-            membershipChanges.Record(target!.AccountId, spaceId);
+            changes.Memberships.Record(target!.AccountId, spaceId);
 
             return new RoleChangeResult(RoleChangeOutcome.Changed, await RowAsync(actorAccountId, membershipId, cancellationToken).ConfigureAwait(false));
         }

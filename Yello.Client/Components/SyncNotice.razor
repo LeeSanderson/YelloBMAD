@@ -39,10 +39,11 @@
     public string ReconnectedKey { get; set; } = string.Empty;
 
     /// <summary>
-    /// Rereads the surface.
+    /// Rereads the surface, and says whether the reread was shown.
     /// </summary>
     [Parameter]
-    public EventCallback OnRefresh { get; set; }
+    [EditorRequired]
+    public Func<Task<bool>> Refresh { get; set; } = () => Task.FromResult(false);
 
     private bool Down => Status is { Stated: true, State: SyncState.Down or SyncState.Failed };
 
@@ -100,6 +101,10 @@
         _reconnected = false;
         Changes.Clear();
 
-        await OnRefresh.InvokeAsync();
+        // A reread that failed left the surface as stale as it was, so it must not now look current.
+        if (!await Refresh())
+        {
+            _reconnected = true;
+        }
     }
 }

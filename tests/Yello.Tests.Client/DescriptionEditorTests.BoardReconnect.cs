@@ -12,7 +12,7 @@ namespace Yello.Tests.Client;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>The copy</b> is the story's recommended wording (Q7), each a constant here so a change of wording is one edit.
+/// <b>The copy</b> is the recommended wording, each a constant here so a change of wording is one edit.
 /// </para>
 /// <para>
 /// <b>The summary's source is the fake's <c>tasks-changed</c></b> (<c>SendTasksChanged</c>), as the Host sends it.

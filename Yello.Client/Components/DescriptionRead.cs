@@ -33,14 +33,15 @@ internal static class DescriptionRead
                 ? (read.Text, false)
                 : (null, true);
         }
-        catch (Exception exception) when (exception is HttpRequestException or JsonException or NotSupportedException)
-        {
-            return (null, true);
-        }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // The Space was left: nothing is shown for it.
             return (null, false);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or NotSupportedException or OperationCanceledException)
+        {
+            // A cancellation the Space did not ask for is the client's timeout.
+            return (null, true);
         }
     }
 }

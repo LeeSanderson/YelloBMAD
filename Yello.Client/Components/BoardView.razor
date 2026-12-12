@@ -108,7 +108,7 @@
            as the panel's refusal is, so its words are announced when they arrive. *@
         <p class="type-meta board__notice" role="status">@_boardNotice</p>
 
-        <SyncNotice ReconnectedKey="SyncNoticeReconnectedBoard" OnRefresh="() => RereadBoardAsync(_generation)" />
+        <SyncNotice ReconnectedKey="SyncNoticeReconnectedBoard" Refresh="RefreshAsync" />
 
         @if (IsEmpty)
         {
@@ -393,7 +393,7 @@
         {
             // The Space's Labels and Assignee candidates first: a card names the Labels and the Assignee it
             // carries from them, so the Board is drawn only once they have answered.
-            if (!await Lists.ReadAsync(SpaceId, problem => OnRefused.InvokeAsync(problem), token) || generation != _generation)
+            if (!await Lists.ReadAsync(SpaceId, problem => OnRefused.InvokeAsync(problem), () => UnreachableUnlessLeft(generation), token) || generation != _generation)
             {
                 return;
             }
@@ -445,8 +445,7 @@
             _columns = [.. board.Columns.Select(column => new ColumnState(column.StatusId, column.Name, column.Total, [.. column.Tasks], column.NextAfter))];
             UseStatuses(board.Columns.Select(column => new TaskStatusOption(column.StatusId, column.Name)));
 
-            // Said once, on the cold load only: a page appended or a Board read again says nothing (story 2.9, AC6,
-            // open question 8 (a)).
+            // Said once, on the cold load only: a page appended or a Board read again says nothing.
             Say(Localizer["BoardLoaded"]);
             await RereadUnknownAssigneesAsync(generation, token);
         }
@@ -468,7 +467,27 @@
     /// (AC12). A read that fails leaves the Board as it was - the refusal has already been said - and nothing is announced:
     /// the move's own sentence follows.
     /// </summary>
-    private async Task RereadBoardAsync(int generation)
+    private Task RereadBoardAsync(int generation) => TryRereadBoardAsync(generation);
+
+    /// <summary>
+    /// The Refresh the sync notice offers. The notice calls it as a plain delegate, not an event callback, so the Board
+    /// renders what it read here.
+    /// </summary>
+    /// <returns>Whether the Board read again was drawn.</returns>
+    private async Task<bool> RefreshAsync()
+    {
+        var refreshed = await TryRereadBoardAsync(_generation);
+
+        StateHasChanged();
+
+        return refreshed;
+    }
+
+    /// <summary>
+    /// <see cref="RereadBoardAsync"/>, for a Refresh that must know whether the Board it shows is now current.
+    /// </summary>
+    /// <returns>Whether the Board read again was drawn.</returns>
+    private async Task<bool> TryRereadBoardAsync(int generation)
     {
         var token = ActiveSpace.Token;
 
@@ -478,17 +497,21 @@
 
             if (!response.IsSuccessStatusCode || generation != _generation || token.IsCancellationRequested)
             {
-                return;
+                return false;
             }
 
             if (await response.Content.ReadFromJsonAsync<BoardResponse>(JsonOptions, token) is { } board && generation == _generation)
             {
                 await UseRereadBoardAsync(board, generation);
+                return true;
             }
+
+            return false;
         }
         catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException)
         {
             // Left as it was; see above.
+            return false;
         }
     }
 

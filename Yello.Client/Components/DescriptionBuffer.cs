@@ -99,6 +99,23 @@ internal sealed class DescriptionBuffer : IDisposable
         }
     }
 
+    /// <summary>
+    /// The panel that showed the session's failure closed: dropped, with what it held, which the panel kept on screen.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    internal void Drop(DescriptionSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+
+        session.Leave();
+        session.Discard();
+
+        if (_sessions.TryGetValue(session.TaskId, out var held) && ReferenceEquals(held, session))
+        {
+            _sessions.Remove(session.TaskId);
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {

@@ -11,7 +11,7 @@ namespace Yello.Tests.Client;
 /// </summary>
 /// <remarks>
 /// The failing answer is the fake's held read released with another status (<c>HoldSpaceReadAsync</c>,
-/// <c>ReleaseSpaceRead</c>). The copy is the story's recommended wording (Q7).
+/// <c>ReleaseSpaceRead</c>). The copy is the recommended wording.
 /// </remarks>
 public sealed partial class DescriptionEditorTests
 {

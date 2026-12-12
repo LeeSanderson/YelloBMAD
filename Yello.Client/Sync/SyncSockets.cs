@@ -130,36 +130,47 @@ internal static class SyncSockets
     /// </summary>
     /// <param name="hostAddress">The Host's address.</param>
     /// <param name="spaceId">The Space.</param>
+    /// <param name="welcomeWithin">How long the open and the <c>welcome</c> may take.</param>
     /// <param name="lifetime">The connection's lifetime.</param>
-    /// <returns>The socket, when it opened, and whether it was welcomed.</returns>
-    internal static async Task<(ClientWebSocket? Socket, bool Welcomed)> OpenAsync(Uri hostAddress, Guid spaceId, CancellationToken lifetime)
+    /// <returns>The socket, when it opened, whether it was welcomed, and the Role the welcome said is held.</returns>
+    internal static async Task<(ClientWebSocket? Socket, bool Welcomed, string? Role)> OpenAsync(Uri hostAddress, Guid spaceId, TimeSpan welcomeWithin, CancellationToken lifetime)
     {
         var socket = new ClientWebSocket();
 
         socket.Options.AddSubProtocol(SyncProtocol.Current);
 
+        // A dead network can leave an opening socket waiting for ever, and nothing else can end it before it is published.
+        using var opening = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+
+        opening.CancelAfter(welcomeWithin);
+
         try
         {
-            await socket.ConnectAsync(AddressOf(hostAddress, spaceId), lifetime).ConfigureAwait(false);
+            await socket.ConnectAsync(AddressOf(hostAddress, spaceId), opening.Token).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or InvalidOperationException)
         {
             // A server that closed the socket as it opened still said why, and the caller reads the reason.
             if (socket.CloseStatus is not null)
             {
-                return (socket, false);
+                return (socket, false, null);
             }
 
             socket.Dispose();
-            return (null, false);
+            return (null, false, null);
         }
 
-        var welcomed = await SyncInbound.FirstAsync(socket, lifetime).ConfigureAwait(false) is { } first
-            && first.TryGetProperty("type", out var type)
-            && type.ValueKind == JsonValueKind.String
-            && type.GetString() == SyncFrameTypes.Welcome;
+        if (await SyncInbound.FirstAsync(socket, opening.Token).ConfigureAwait(false) is not { } first
+            || !first.TryGetProperty("type", out var type)
+            || type.ValueKind != JsonValueKind.String
+            || type.GetString() != SyncFrameTypes.Welcome)
+        {
+            return (socket, false, null);
+        }
 
-        return (socket, welcomed);
+        var role = first.TryGetProperty("role", out var held) && held.ValueKind == JsonValueKind.String ? held.GetString() : null;
+
+        return (socket, true, role);
     }
 
     /// <summary>

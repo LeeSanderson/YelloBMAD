@@ -281,7 +281,7 @@ public sealed partial class TaskListView
         }
         catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException)
         {
-            await RefuseUnlessLeftAsync(generation);
+            UnreachableUnlessLeft(generation);
         }
     }
 
@@ -314,7 +314,7 @@ public sealed partial class TaskListView
         }
         catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or JsonException)
         {
-            await RefuseUnlessLeftAsync(generation);
+            UnreachableUnlessLeft(generation);
         }
         finally
         {
@@ -378,10 +378,10 @@ public sealed partial class TaskListView
 
     private async Task RefuseAsync(HttpResponseMessage response, CancellationToken token)
     {
-        // A server failure on the cold load says nothing about the Space: the list says Yello could not be reached.
-        if (response.StatusCode >= HttpStatusCode.InternalServerError && _statuses is null)
+        // A server failure says nothing about the Space: the list says Yello could not be reached.
+        if (response.StatusCode >= HttpStatusCode.InternalServerError)
         {
-            _unreachable = true;
+            UnreachableUnlessLeft(_generation);
         }
         else if (response.StatusCode != HttpStatusCode.Unauthorized)
         {
@@ -393,12 +393,32 @@ public sealed partial class TaskListView
         }
     }
 
-    private async Task RefuseUnlessLeftAsync(int generation)
+    /// <summary>
+    /// A read failed without a refusal: the list it would have changed is no longer known, so the page says Yello could not
+    /// be reached, and its Try again loads the list afresh.
+    /// </summary>
+    private void UnreachableUnlessLeft(int generation)
     {
         if (generation == _generation)
         {
-            await OnRefused.InvokeAsync(null);
+            _statuses = null;
+            _rows = null;
+            _unreachable = true;
         }
+    }
+
+    /// <summary>
+    /// The Refresh offered after a reconnect or a summary of other people's changes. The notice calls it as a plain
+    /// delegate, not an event callback, so the list renders what it read here.
+    /// </summary>
+    /// <returns>Whether the list read again was drawn.</returns>
+    private async Task<bool> RefreshAsync()
+    {
+        await RereadAsync();
+
+        StateHasChanged();
+
+        return !_unreachable && _rows is not null;
     }
 
     /// <summary>

@@ -148,7 +148,7 @@ public sealed partial class ActiveSpaceEndpointTests
     }
 
     /// <summary>
-    /// M-7: changes another editor made while this editor's socket was closed reach it after the rejoin without it typing:
+    /// Changes another editor made while this editor's socket was closed reach it after the rejoin without it typing:
     /// the rejoin keeps its identity, an empty <c>changes</c> carrying its version is answered with the gap in
     /// <c>missing</c>, and applying them gives exactly the stored description.
     /// </summary>
@@ -212,7 +212,7 @@ public sealed partial class ActiveSpaceEndpointTests
     }
 
     /// <summary>
-    /// M-6 (INT), NFR-4: one editor's socket is closed while another appends the 5-minute workload (1,500 edits); the
+    /// One editor's socket is closed while another appends the 5-minute workload (1,500 edits); the
     /// offline editor types its own 1,500 meanwhile. On the rejoin it keeps its identity, resends everything it typed (then
     /// resends the first batch again), and applies the gap from the answers. Both editors and the stored description hold
     /// the same text, in which each editor's typing appears exactly once and in order; the other editor is relayed each of
@@ -312,7 +312,7 @@ public sealed partial class ActiveSpaceEndpointTests
     }
 
     /// <summary>
-    /// M-8 (INT): the server side of each reconciliation failure a rejoin can meet. At the 10-editor bound (filled during the
+    /// The server side of each reconciliation failure a rejoin can meet. At the 10-editor bound (filled during the
     /// gap) the rejoin is <c>edit-refused bound-reached</c>; for a Task deleted during the gap it is
     /// <c>refused not-available</c>. Neither binds an origin row.
     /// </summary>
@@ -393,8 +393,9 @@ public sealed partial class ActiveSpaceEndpointTests
     }
 
     /// <summary>
-    /// UX-DR38's source: after each Board-visible write commits, every connection of the Space - the author's own included,
-    /// a Viewer's included - receives <c>tasks-changed</c> naming the Task, and the frame carries the ids and nothing else.
+    /// The Board summary's source: after each Board-visible write commits, every connection of the Space - the author's own
+    /// included, a Viewer's included - receives <c>tasks-changed</c> naming the Task, and the frame carries the ids and
+    /// nothing else.
     /// </summary>
     /// <param name="write">The Board-visible write.</param>
     /// <returns>A task.</returns>

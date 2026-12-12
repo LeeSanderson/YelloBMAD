@@ -55,9 +55,10 @@ public sealed class BoardSpaceLists(HttpClient http)
     /// </summary>
     /// <param name="spaceId">The active Space.</param>
     /// <param name="onRefused">Raised with the Labels read's refusal; never for a <c>401</c>, which ends the Session.</param>
+    /// <param name="onUnreachable">Raised for a server failure, which says nothing about the Space.</param>
     /// <param name="token">The active Space's token.</param>
     /// <returns>Whether the Labels were read; <c>false</c> once refused or once the Space has been left.</returns>
-    public async Task<bool> ReadAsync(Guid spaceId, Func<ProblemResponse?, Task> onRefused, CancellationToken token)
+    public async Task<bool> ReadAsync(Guid spaceId, Func<ProblemResponse?, Task> onRefused, Action onUnreachable, CancellationToken token)
     {
         using var response = await http.GetAsync(new Uri(LabelRoutes.LabelsOf(spaceId), UriKind.Relative), token);
 
@@ -68,9 +69,17 @@ public sealed class BoardSpaceLists(HttpClient http)
 
         if (!response.IsSuccessStatusCode)
         {
-            if (response.StatusCode != HttpStatusCode.Unauthorized)
+            if (response.StatusCode >= HttpStatusCode.InternalServerError)
+            {
+                onUnreachable();
+            }
+            else if (response.StatusCode != HttpStatusCode.Unauthorized)
             {
                 await onRefused(await SpaceWrites.ProblemOfAsync(response, token));
+            }
+            else
+            {
+                // A 401 has already ended the Session.
             }
 
             return false;

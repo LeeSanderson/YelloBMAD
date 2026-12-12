@@ -51,7 +51,7 @@ public sealed class TouchDragTests(ClientSurfaceFixture surface)
         await using (context)
         {
             await page.SetViewportSizeAsync(1280, 900);
-            await api.InstallAsync(page);
+            await api.InstallWithSyncAsync(page);
             await OpenBoardAsync(page, surface.BaseAddress, Northwind, Atlas);
             await page.EvaluateAsync(ObserveLifts);
             await LengthenThresholdAsync(page, LongThreshold);
@@ -108,7 +108,7 @@ public sealed class TouchDragTests(ClientSurfaceFixture surface)
         await using (context)
         {
             await page.SetViewportSizeAsync(1024, 900);
-            await api.InstallAsync(page);
+            await api.InstallWithSyncAsync(page);
             await OpenBoardAsync(page, surface.BaseAddress, Northwind, Atlas);
             await page.EvaluateAsync(ObserveLifts);
             await LengthenThresholdAsync(page, LongThreshold);
@@ -169,7 +169,7 @@ public sealed class TouchDragTests(ClientSurfaceFixture surface)
         await using (context)
         {
             await page.SetViewportSizeAsync(1280, 900);
-            await api.InstallAsync(page);
+            await api.InstallWithSyncAsync(page);
             await OpenBoardAsync(page, surface.BaseAddress, Northwind, Atlas);
             await page.EvaluateAsync(ObserveLifts);
             await LengthenThresholdAsync(page, LongThreshold);
@@ -203,7 +203,7 @@ public sealed class TouchDragTests(ClientSurfaceFixture surface)
         await using (context)
         {
             await page.SetViewportSizeAsync(1280, 900);
-            await api.InstallAsync(page);
+            await api.InstallWithSyncAsync(page);
             await OpenBoardAsync(page, surface.BaseAddress, Northwind, Atlas);
             await page.EvaluateAsync(ObserveLifts);
             await LengthenThresholdAsync(page, LongThreshold);
@@ -238,7 +238,7 @@ public sealed class TouchDragTests(ClientSurfaceFixture surface)
         await using (context)
         {
             await page.SetViewportSizeAsync(1280, 900);
-            await api.InstallAsync(page);
+            await api.InstallWithSyncAsync(page);
             await OpenBoardAsync(page, surface.BaseAddress, Northwind, Atlas);
 
             var session = await context.NewCDPSessionAsync(page);
@@ -277,7 +277,7 @@ public sealed class TouchDragTests(ClientSurfaceFixture surface)
         await using (context)
         {
             await page.SetViewportSizeAsync(1280, 900);
-            await api.InstallAsync(page);
+            await api.InstallWithSyncAsync(page);
             await OpenBoardAsync(page, surface.BaseAddress, Northwind, Atlas);
             await page.EvaluateAsync(ObserveLifts);
 
@@ -316,7 +316,7 @@ public sealed class TouchDragTests(ClientSurfaceFixture surface)
         await using (context)
         {
             await page.SetViewportSizeAsync(1280, 900);
-            await api.InstallAsync(page);
+            await api.InstallWithSyncAsync(page);
             await OpenBoardAsync(page, surface.BaseAddress, Northwind, Atlas);
 
             var session = await context.NewCDPSessionAsync(page);
@@ -351,7 +351,7 @@ public sealed class TouchDragTests(ClientSurfaceFixture surface)
         await using (context)
         {
             await page.SetViewportSizeAsync(1280, 900);
-            await api.InstallAsync(page);
+            await api.InstallWithSyncAsync(page);
             await OpenBoardAsync(page, surface.BaseAddress, Harbour, Beacon);
             await page.Locator(RoleChip, new PageLocatorOptions { HasText = "Viewer" }).WaitForAsync(new LocatorWaitForOptions { Timeout = WaitMs });
             await page.EvaluateAsync(ObserveLifts);
@@ -388,7 +388,7 @@ public sealed class TouchDragTests(ClientSurfaceFixture surface)
         await using (context)
         {
             await page.SetViewportSizeAsync(375, 667);
-            await api.InstallAsync(page);
+            await api.InstallWithSyncAsync(page);
             await OpenBoardAsync(page, surface.BaseAddress, Northwind, Atlas);
             await page.Locator("main [role='tablist']").WaitForAsync(new LocatorWaitForOptions { Timeout = WaitMs });
 
@@ -439,7 +439,7 @@ public sealed class TouchDragTests(ClientSurfaceFixture surface)
         await using (context)
         {
             await page.SetViewportSizeAsync(375, 667);
-            await api.InstallAsync(page);
+            await api.InstallWithSyncAsync(page);
             await OpenBoardAsync(page, surface.BaseAddress, Northwind, Atlas);
             await page.Locator("main [role='tablist']").WaitForAsync(new LocatorWaitForOptions { Timeout = WaitMs });
 

@@ -252,7 +252,7 @@
         }
 
         // A re-arrival keeps the page it already has unless the Space itself is now refused: a
-        // failure that says nothing about the Space must not throw away what a person typed (AC14).
+        // failure that says nothing about the Space must not throw away what a person typed.
         if (firstArrival || response.StatusCode == HttpStatusCode.NotFound)
         {
             var problem = await SpaceWrites.ProblemOfAsync(response, token);
@@ -264,7 +264,7 @@
                 return;
             }
 
-            // Only the Space's own refusal is recorded for the route back (AC12); a 5xx says nothing about it.
+            // Only the Space's own refusal is recorded for the route back; a 5xx says nothing about it.
             if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Conflict)
             {
                 Directory.Refused(SpaceId);

@@ -189,8 +189,9 @@ internal sealed class SyncConnection : IDisposable
     /// </summary>
     /// <param name="taskId">The Task.</param>
     /// <param name="editor">The editor's own callbacks, which name its hold.</param>
+    /// <param name="join">The join, with the identity and version the editor holds.</param>
     /// <returns>Whether the join was sent.</returns>
-    internal async Task<bool> RejoinAsync(Guid taskId, SyncEditorLink.Callbacks editor)
+    internal async Task<bool> RejoinAsync(Guid taskId, SyncEditorLink.Callbacks editor, JoinFrame join)
     {
         if (Status.State != SyncState.Connected || !_editors.TryGetValue(taskId, out var link) || !ReferenceEquals(link.Editor, editor) || link.Rejoining)
         {
@@ -199,7 +200,7 @@ internal sealed class SyncConnection : IDisposable
 
         link.Rejoining = true;
 
-        if (await SendAsync(editor.Rejoin()).ConfigureAwait(false))
+        if (await SendAsync(join).ConfigureAwait(false))
         {
             return true;
         }
@@ -379,7 +380,7 @@ internal sealed class SyncConnection : IDisposable
 
     private async Task<SyncOutcome> ConnectAndReadAsync(Guid spaceId, int generation, CancellationTokenSource connection)
     {
-        var (opened, welcomed) = await SyncSockets.OpenAsync(_hostAddress, spaceId, connection.Token).ConfigureAwait(false);
+        var (opened, welcomed, role) = await SyncSockets.OpenAsync(_hostAddress, spaceId, Status.Timings.Answer, connection.Token).ConfigureAwait(false);
 
         if (opened is not { } socket)
         {
@@ -396,6 +397,13 @@ internal sealed class SyncConnection : IDisposable
         }
 
         _connection = connection;
+
+        // The welcome says the Role held now. One lowered while the tab was away, or the reason for a role-changed close,
+        // reaches the page here rather than on whatever request happens to come next.
+        if (role is not null)
+        {
+            _ = _activeSpace.ReconcileAsync(spaceId, role, connection.Token);
+        }
 
         _ = SyncSockets.HeartbeatAsync(socket, () => SendAsync(new PingFrame()), NextHeardAsync, _presence, Status.Timings, Lost, connection.Token);
 

@@ -4,7 +4,7 @@ baseline_commit: 8f803f4ce3137c505ce50d19815d6c7a6a5d0b72
 
 # Story 7.6: Reconcile after a disconnection
 
-Status: review
+Status: done
 
 Epic: 7 — Write the same Task at the same time, and lose access the moment access ends (the sixth of eight stories)
 Story key: `7-6-reconcile-after-a-disconnection`
@@ -215,6 +215,47 @@ So that a network fault costs me nothing.
   - [x] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
   - [x] Architecture whole. Isolation whole (a new frame and fan-out). Merge whole if anything in `Yello.Merge` changed. Slices filtered to `*Sync*`, `*ActiveSpaceEndpointTests*`, `*TaskEndpointTests*` and the write handlers that publish. Client filtered to `*DescriptionEditorTests*`, `*TaskDetailTests*`, `*BoardView*`/card classes, `*ListView*` and `*SpaceArrival*`/`*Home*` classes.
   - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background, logged to `artifacts/test-runs/7-6-reconcile-after-a-disconnection-develop.log`.
+
+### Review Findings
+
+Code review 2026-12-12 (bba19b0..c54989b; Blind Hunter, Edge Case Hunter, Acceptance Auditor). 58 raw findings, deduplicated to 1 decision (decided by Lee: (b), applied as a 15th patch), 14 patches, 21 low-severity deferrals and 5 dismissed.
+
+- [x] [Review][Decision] A failure that cannot be retried freezes the Task's description until the Space is left — After a refused resend or a rebuild that cannot re-apply, the session keeps `Unsent` with `Retryable=false`. `Settled` is then false for good, so `DescriptionBuffer.Release` never drops it, and `SessionFor` hands it to every reopened panel. The description shows the failure text, has no Try again and cannot be edited in this tab until the Space is purged. AC6 says the text "goes only with the Space purge", so the literal spec wants this. Options: (a) keep it as it is (spec-literal); (b) release the failed session once the panel that showed the failure closes, so reopening the Task starts a fresh session (the person was told to copy the text, and closing the panel is their choice); (c) add a "Continue editing" control beside the failure that discards the held text and starts afresh. Recommendation: (b). **Decided by Lee (2026-12-12): (b)**, applied as a patch: `DescriptionBuffer.Drop` once the panel that showed the failure closes. Test: `DescriptionEditorTests.A_failure_that_cannot_be_retried_is_let_go_when_its_panel_closes`.
+- [x] [Review][Patch] A batch settled twice when the panel closes with a batch out: `DrainAsync` and `FlushAsync` both settle it, so `_pending.RemoveRange` runs twice and drops unsent changes or throws [Yello.Client/Components/DescriptionSession.cs:298, :314]
+- [x] [Review][Patch] A refused resend sets `Unsent` without leaving the lease, so the next reconnect's rebuild clears the failure text without a word [Yello.Client/Components/DescriptionSession.cs:516]
+- [x] [Review][Patch] A refused rejoin with nothing unsent says "Your changes could not be sent", over an empty text when the panel was opened while down; Try again after that leaves `Unsent = ""` for good; a rebuild that cannot bootstrap shows nothing [Yello.Client/Components/DescriptionSession.cs:388, :433]
+- [x] [Review][Patch] `_rebuilding` is set only after the rejoin is sent (its answer can be taken for a reconnect's), and it outlives a connection that drops before the answer (the next reconnect is then taken for a rebuild) [Yello.Client/Components/DescriptionSession.cs:478]
+- [x] [Review][Patch] A description read that times out (`TaskCanceledException` from `HttpClient`) says "No description." [Yello.Client/Components/DescriptionRead.cs:40]
+- [x] [Review][Patch] Refresh clears the "may be out of date" notice before the reread, and a failed reread leaves the stale Board looking current [Yello.Client/Components/SyncNotice.razor:98]
+- [x] [Review][Patch] The List View's Refresh (and its page reads) turns a network failure or a 5xx into the Space refusal "Not available." [Yello.Client/Components/TaskListView.razor.cs:282, :315, :382]
+- [x] [Review][Patch] On the Board's cold load a Labels read that answers 5xx still raises the Space refusal [Yello.Client/Components/BoardSpaceLists.cs:69]
+- [x] [Review][Patch] Removing a Member unassigns their Tasks with no `tasks-changed` [Yello.Infrastructure/Persistence/MembershipStore.Assignees.cs:129]
+- [x] [Review][Patch] A server that closes welcomed sockets `restarting` again and again (outbox overflow) is reconnected to with no backoff, in a loop [Yello.Client/Sync/SyncReconnect.cs:62]
+- [x] [Review][Patch] A socket that opens but never sends `welcome` hangs the reconnect for good: no deadline, and `Lost()` cannot reach it [Yello.Client/Sync/SyncSockets.cs:157]
+- [x] [Review][Patch] The Role is never reconciled from the channel: a Role lowered during the gap (or a `4409`) reaches `ActiveSpaceState` only on some later REST answer [Yello.Client/Sync/SyncConnection.cs:389]
+- [x] [Review][Patch] The M-10 absence assertion (`ForbiddenSignalsAsync`) is not run in the reconnect cases [tests/Yello.Tests.Client/DescriptionEditorTests.Reconnect.cs]
+- [x] [Review][Patch] Comments added by this diff cite story, AC, open-question and test-design ids [Yello.Client/Components/BoardView.razor:448, Yello.Client/Components/SpaceArrival.razor:255, :267, Yello.Client/Pages/Home.razor, tests/Yello.Tests.Client/DescriptionEditorTests.Reconnect.cs, DescriptionEditorTests.BoardReconnect.cs, DescriptionEditorTests.Unreachable.cs, tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.Reconnect.cs]
+- [x] [Review][Defer] The buffer records no Session identity and checks none before a drain; protection rests on the Session purge running first [Yello.Client/Components/DescriptionBuffer.cs:45] — deferred, low severity
+- [x] [Review][Defer] The client rebuilds from the full `joined` state, while the Slices M-6/M-7 cases prove the catch-up from `answer.missing`; the Host never reads `join.version` [Yello.Host/Sync/SyncFrameDispatcher.Joining.cs:87] — deferred, low severity
+- [x] [Review][Defer] No test asserts that a rebuild keeps the replica's counter at or above every change it sent [Yello.Client/Components/DescriptionSession.cs:384] — deferred, low severity
+- [x] [Review][Defer] A Label renamed or deleted publishes no `tasks-changed` for the cards that carry it [Yello.Infrastructure/Persistence/LabelStore.cs:148] — deferred, low severity
+- [x] [Review][Defer] Refresh rereads the Board's columns but not its Labels or Assignee candidates [Yello.Client/Components/BoardView.razor:471] — deferred, low severity
+- [x] [Review][Defer] Own-write ids are all taken at each settle, so a write's frame that lands after an unrelated settle is counted as someone else's, and a failed write is recorded as the tab's own [Yello.Client/Sync/TaskChanges.cs, Yello.Client/Spaces/SpaceWrites.cs] — deferred, low severity
+- [x] [Review][Defer] A change typed after the reconnect, refused in the same batch as the resent ones, ends the session in the failure state [Yello.Client/Components/DescriptionSession.cs:516] — deferred, low severity
+- [x] [Review][Defer] A first join whose connection drops before `joined` leaves `LoadAsync` waiting until the Space is left (the rejoin still loads the editor) [Yello.Client/Sync/SyncConnection.cs:183] — deferred, low severity
+- [x] [Review][Defer] The outbox now waits on a pending lease decision, so a slow Membership read can trip the client's 10 s answer deadline [Yello.Host/Sync/SyncOutbox.cs] — deferred, low severity
+- [x] [Review][Defer] Each frame that overflows the outbox starts its own `Task.Run(End)` [Yello.Host/Sync/SyncConnection.cs] — deferred, low severity
+- [x] [Review][Defer] When the window runs out with pending changes, the failure copy sits over a field that still takes typing, unlike a rejoin failure's `<p>` [Yello.Client/Components/DescriptionEditor.razor.cs:108] — deferred, low severity
+- [x] [Review][Defer] The Board and List View now have two `role=status` regions side by side, the page's notice and `SyncNotice` [Yello.Client/Components/BoardView.razor:109] — deferred, low severity
+- [x] [Review][Defer] A Viewer is told "Your changes are not yet sent." while disconnected [Yello.Client/Components/DescriptionEditor.razor.cs:122] — deferred, low severity
+- [x] [Review][Defer] The Board's and List View's could-not-reach state has no status role, heading or focus, unlike `UnreachableSurface` [Yello.Client/Components/BoardView.razor:77] — deferred, low severity
+- [x] [Review][Defer] Presence stays unknown after the channel ends for good, until the next purge [Yello.Client/Sync/TaskPresence.cs] — deferred, low severity
+- [x] [Review][Defer] A purge leaves `SyncStatus` at Opening, not Ended as AC1's model names [Yello.Client/Sync/SyncStatus.cs] — deferred, low severity
+- [x] [Review][Defer] A `Wake` during an attempt skips the next backoff once [Yello.Client/Sync/SyncReconnect.cs:19] — deferred, low severity
+- [x] [Review][Defer] A 200 with a null Board body leaves the skeleton up [Yello.Client/Components/BoardView.razor:439] — deferred, low severity
+- [x] [Review][Defer] Try again pressed twice runs two cold loads at once [Yello.Client/Components/BoardView.razor:457, TaskListView.razor.cs:216] — deferred, low severity
+- [x] [Review][Defer] `TaskChanges.Settled` is never read, and `SyncInbound` logs through `Console.WriteLine` [Yello.Client/Sync/TaskChanges.cs, Yello.Client/Sync/SyncInbound.cs:205] — deferred, low severity
+- [x] [Review][Defer] Two connections of one Account can rejoin under one identity (a stale socket the server has not yet timed out) [Yello.Host/Sync/SyncFrameDispatcher.Joining.cs:123] — deferred, low severity
 
 ## Dev Notes
 
@@ -436,6 +477,7 @@ Claude Opus 5.5 (bmad-dev-story, unattended story cycle).
 - Existing gate tripped: `ClientStaticStateGateTests` flagged a static backoff array; replaced by a computed backoff.
 - Existing browser cases amended to the new behaviour: `A_failed_batch_is_kept_and_sent_again_with_the_next` (the dropped batch is now resent by the reconnect without a keystroke) and `SpaceDeleteTests` switcher-failed cases (Home now says "Yello could not be reached." with Try again instead of "Not available."). `A_restarting_close_reconnects_rejoins_and_shows_nothing_new` summary amended (Q4).
 - Fake corrected: `FakeYelloApi.Sync` counted only page-initiated closes (Playwright calls a route's close handler only for those), so `OpenSyncSockets` never came back to 1 after a fake-initiated close.
+- Code review: the first review full run failed 5 `TouchDragTests` cases (reproduced alone). They install the fake without its sync channel, so the Board's new `SyncNotice` said "Disconnected…" mid-case, changing the announcements one case compares and shifting the 375px layout another drags over. The cases now use `InstallWithSyncAsync`. A Refresh wired as a plain delegate also rendered nothing until the Board's own `StateHasChanged`, caught by `The_Board_says_it_has_stopped_updating_and_offers_Refresh_after_the_reconnect`.
 - Bugs found by the browser cases and fixed: the rejoin's flush ran on the read loop and blocked it until the answer deadline; a socket given up on was aborted without a close; "Your changes are sent." showed after a reconnect inside the grace.
 
 ### Completion Notes List
@@ -453,6 +495,7 @@ Claude Opus 5.5 (bmad-dev-story, unattended story cycle).
 - Decision (cut if unwanted): Q10 (a) - Presence hidden while Down and until the reconnect's snapshot.
 - Decision (cut if unwanted): Q11 (a) - the story kept whole; AC8 fitted.
 - Decision (cut if unwanted): Try again is offered for retryable failures (the window, the bound), not for a refused resend.
+- Decision (Lee, code review 2026-12-12): Review Findings option (b) refines AC6's "goes only with the Space purge" for a failure that cannot be retried: once the panel that showed it closes, the held text is let go and reopening the Task starts a fresh session. A retryable failure, and a failure no panel has shown, are still held until the Space purge.
 - Known limits (deferred, `epic 7`): a blip inside the grace offers no Refresh; the tab's own create may be summarised (the `Location` header is not exposed cross-origin).
 
 ### File List
@@ -518,6 +561,10 @@ Claude Opus 5.5 (bmad-dev-story, unattended story cycle).
 - `Yello.Infrastructure/Persistence/TaskStore.cs`
 - `Yello.Infrastructure/TaskDescriptionServices.cs`
 - `Yello.Infrastructure/Tasks/TaskChangePublisher.cs`
+- `Yello.Infrastructure/Persistence/MembershipStore.cs`
+- `Yello.Infrastructure/Persistence/MembershipStore.Assignees.cs`
+- `Yello.Infrastructure/Persistence/MembershipStoreChanges.cs`
+- `Yello.Client/Components/BoardSpaceLists.cs`
 - `_bmad-output/implementation-artifacts/7-6-reconcile-after-a-disconnection.md`
 - `_bmad-output/implementation-artifacts/deferred-work.md`
 - `_bmad-output/implementation-artifacts/sprint-status.yaml`
@@ -535,6 +582,7 @@ Claude Opus 5.5 (bmad-dev-story, unattended story cycle).
 - `tests/Yello.Tests.Client/FakeSyncHub.cs`
 - `tests/Yello.Tests.Client/FakeYelloApi.Sync.cs`
 - `tests/Yello.Tests.Client/SpaceDeleteTests.cs`
+- `tests/Yello.Tests.Client/TouchDragTests.cs`
 - `tests/Yello.Tests.Isolation/IsolationCases.Sync.cs`
 - `tests/Yello.Tests.Shared/SyncWire.cs`
 - `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.Reconnect.cs`
@@ -543,4 +591,5 @@ Claude Opus 5.5 (bmad-dev-story, unattended story cycle).
 ## Change Log
 
 - 2026-12-12: Story created (create-story). Dominant finding: AC8's Board summary has no source, because nothing pushes other people's Task changes; Q1 (a) adds an ids-only `tasks-changed` frame (a new isolation surface). Second finding: the server already admits resends exactly once, so reconciliation is client plumbing, a rejoin carrying the held identity and version, and an in-memory Space-scoped, Session-keyed buffer. 11 open questions with recommendations, none [LEE] (Q9 re-owns tombstone collection to Lee). Ledger entries folded: `:369`, `:1157`, `:1180`, `:1182`, `:1184`, `:1186`, `:1204`, `:1208`-`:1210`, `:1212`, `:1213`, `:1215`, `:1218`-`:1220`, `:1233`-`:1235`, `:1256`, `:1263`, `:1268`. No migration expected.
-- 2026-12-12: Implemented (dev-story). Host: `tasks-changed`, rejoin with identity, relays held while pending, bounded outbox, stopping check. Client: connection state, durable buffer, reconcile and stated failures, Board/List notice and summary, could-not-reach surfaces. 22 ledger lines updated; 3 new deferrals. Status: review.
+- 2026-12-12: Implemented (dev-story). Host: `tasks-changed`, rejoin with identity, relays held while pending, bounded outbox, stopping check. Client: connection state, durable buffer, reconcile and stated failures, Board/List notice and summary, could-not-reach surfaces. 22 ledger lines updated; 3 new deferrals. Status: done.
+- 2026-12-12: Code review (bmad-code-review). 58 raw findings: 15 patched (14 plus Lee's decision (b) on a failure that cannot be retried, which refines AC6's "goes only with the Space purge"), 21 deferred as low, 5 dismissed. Dominant finding: a batch settled twice when the panel closed with a batch out, dropping unsent changes. Status: done.

@@ -51,6 +51,7 @@ public sealed partial class DescriptionEditor : IAsyncDisposable, IDescriptionVi
     private bool _disposed;
     private bool _windowOpen;
     private bool _attached;
+    private bool _failureShown;
 
     // What the field showed when it was last written or recorded: the text a keystroke is compared with.
     private string _written = string.Empty;
@@ -174,18 +175,37 @@ public sealed partial class DescriptionEditor : IAsyncDisposable, IDescriptionVi
             await _session.DrainAsync(ActiveSpace.Token);
         }
 
-        if (_session is not null)
-        {
-            _session.Detach(this);
-            Buffer.Release(_session);
-        }
-
+        LetGo();
         Detach();
         _self?.Dispose();
 
         if (_field is not null)
         {
             await QuietlyAsync(() => _field.DisposeAsync().AsTask());
+        }
+    }
+
+    /// <summary>
+    /// Hands the session back to the buffer as the panel closes.
+    /// </summary>
+    private void LetGo()
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        _session.Detach(this);
+
+        // A failure that cannot be mended has been shown with the text to copy; closing the panel is the person's choice to
+        // move on, so the Task opens afresh next time instead of staying frozen until the Space is left.
+        if (_failureShown && _session.FailedForGood)
+        {
+            Buffer.Drop(_session);
+        }
+        else
+        {
+            Buffer.Release(_session);
         }
     }
 
@@ -206,6 +226,8 @@ public sealed partial class DescriptionEditor : IAsyncDisposable, IDescriptionVi
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        _failureShown |= _session is { FailedForGood: true };
+
         if (!Editing)
         {
             _attached = false;

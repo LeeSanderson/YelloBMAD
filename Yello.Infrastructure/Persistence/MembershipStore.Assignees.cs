@@ -124,14 +124,23 @@ internal sealed partial class MembershipStore
 
     /// <summary>
     /// Unassigns every Task of this Space that names the Membership, in the caller's unit of work and under its Memberships
-    /// lock. Sends nothing: nobody is told of an unassignment.
+    /// lock. No email is sent for it, but the open Boards are told which cards changed once the unit of work commits.
     /// </summary>
-    private Task<int> UnassignAsync(Guid spaceId, Guid membershipId, CancellationToken cancellationToken) =>
-        dbContext.Database.ExecuteSqlAsync(
-            $"""
-            UPDATE dbo.[Task] SET AssigneeMembershipId = NULL
-            WHERE SpaceId = {spaceId}
-              AND AssigneeMembershipId = {membershipId};
-            """,
-            cancellationToken);
+    private async Task<int> UnassignAsync(Guid spaceId, Guid membershipId, CancellationToken cancellationToken)
+    {
+        var unassigned = await dbContext.Database
+            .SqlQuery<Guid>(
+                $"""
+                UPDATE dbo.[Task] SET AssigneeMembershipId = NULL
+                OUTPUT inserted.Id AS [Value]
+                WHERE SpaceId = {spaceId}
+                  AND AssigneeMembershipId = {membershipId}
+                """)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        changes.Tasks.Record(unassigned);
+
+        return unassigned.Count;
+    }
 }

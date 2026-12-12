@@ -13,6 +13,8 @@ internal sealed class SyncReconnect
 
     private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    private bool _atOnceBefore;
+
     /// <summary>
     /// An attempt is wanted now: the network came back during the backoff, or the person asked to try again.
     /// </summary>
@@ -31,6 +33,8 @@ internal sealed class SyncReconnect
     internal async Task RunAsync(Func<Task<SyncOutcome>> attempt, Func<bool> current, SyncStatus status, Action lost, CancellationToken lifetime)
     {
         var attempts = 0;
+
+        _atOnceBefore = false;
         Task? windowEnds = null;
 
         while (current())
@@ -59,7 +63,7 @@ internal sealed class SyncReconnect
                 status.Down();
             }
 
-            if (!outcome.AtOnce && !await WaitToAttemptAsync(BackoffAfter(attempts++), windowEnds, current, status, lifetime).ConfigureAwait(false))
+            if (!SkipsBackoff(outcome) && !await WaitToAttemptAsync(BackoffAfter(attempts++), windowEnds, current, status, lifetime).ConfigureAwait(false))
             {
                 return;
             }
@@ -106,6 +110,19 @@ internal sealed class SyncReconnect
         }
 
         return first == delay && !delay.IsCanceled;
+    }
+
+    /// <summary>
+    /// Whether the next attempt goes at once. Only the first of consecutive at-once closes skips the backoff: a server that
+    /// sheds the tab each time it catches up would otherwise be asked again in a tight loop.
+    /// </summary>
+    private bool SkipsBackoff(SyncOutcome outcome)
+    {
+        var atOnce = outcome.AtOnce && !_atOnceBefore;
+
+        _atOnceBefore = outcome.AtOnce;
+
+        return atOnce;
     }
 
     // 1 s, 2 s, 4 s, then the cap.
