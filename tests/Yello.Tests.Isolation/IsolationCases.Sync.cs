@@ -97,5 +97,21 @@ internal static partial class IsolationCases
                     Other: foreign);
             },
             Http(new SameAsAnchor(HttpStatusCode.NotFound, ExpectedType: ProblemTypes.NotAvailable), new SyncFrameRefused(SyncFrameTypes.Present, ProblemTypes.NotAvailable))),
+
+        // tasks-changed: a Board-visible write in one Space of an Account that holds two. The write is served on both HTTP
+        // surfaces; on the channel, the Space it was made in hears its id and the other Space of the same Account hears
+        // nothing of it.
+        new IsolationCase(
+            "ISO-SYNC-TASKS-CHANGED-OWN-OTHER-SPACE", "I-2, I-16, UX-DR38", IsolationVector.Write, HttpMethod.Patch, TaskRoutes.Task,
+            async world =>
+            {
+                var (first, second) = await world.OwnerOfTwoAsync("Tc");
+                var path = TaskRoutes.TaskOf(first.SpaceId, first.TaskIds[0]);
+
+                return new CaseRequest(first.Actor, HttpMethod.Patch, [new(path, path)], TargetSpaceId: null, Other: second.Actor);
+            },
+            Http(new Served(HttpStatusCode.OK, (_, _, _) => Task.CompletedTask, "200, the Task edited in its own Space"), new TasksChangedStaysInItsSpace()),
+            PendingUntil: "7.6",
+            PendingReason: "Nothing publishes tasks-changed until story 7.6 adds the post-commit Task-change fan-out."),
     ];
 }

@@ -51,6 +51,12 @@ internal sealed class FakeSyncHub
 
     private readonly ConcurrentDictionary<Guid, string> _seeds = new();
 
+    private readonly HashSet<IPage> _keptDown = [];
+
+    private bool _refuseNextBatch;
+
+    private bool _failNextBatch;
+
     private TaskCompletionSource _released = Released();
 
     private TaskCompletionSource _held = Released();
@@ -97,6 +103,26 @@ internal sealed class FakeSyncHub
     }
 
     /// <summary>
+    /// When set, every change in the next <c>changes</c> frame is refused, as strict admission refuses a change it cannot
+    /// take: nothing is appended and the answer lists every position.
+    /// </summary>
+    public bool RefuseEveryChangeInTheNextBatch
+    {
+        get => Volatile.Read(ref _refuseNextBatch);
+        set => Volatile.Write(ref _refuseNextBatch, value);
+    }
+
+    /// <summary>
+    /// When set, the next <c>changes</c> frame is never answered and its socket is dropped, so the page keeps the batch for
+    /// its reconnect.
+    /// </summary>
+    public bool FailTheNextBatch
+    {
+        get => Volatile.Read(ref _failNextBatch);
+        set => Volatile.Write(ref _failNextBatch, value);
+    }
+
+    /// <summary>
     /// Completes once a <c>changes</c> frame is being held since <see cref="HoldEveryChangesFrame"/> was last set, so a case
     /// knows a batch is out rather than assuming the flush window has passed.
     /// </summary>
@@ -139,7 +165,93 @@ internal sealed class FakeSyncHub
             _seeds.TryAdd(taskId, text);
         }
 
-        return page.RouteWebSocketAsync(SyncAddress, socket => Serve(api, socket, membershipId));
+        return page.RouteWebSocketAsync(SyncAddress, socket => Serve(api, socket, membershipId, page));
+    }
+
+    /// <summary>
+    /// Ends every socket <paramref name="page"/> has open as a lost connection ends: no application reason, so the page
+    /// reconnects.
+    /// </summary>
+    /// <param name="page">The page.</param>
+    public void Drop(IPage page)
+    {
+        List<Peer> dropped;
+
+        lock (_gate)
+        {
+            dropped = [.. _peers.Where(peer => ReferenceEquals(peer.Page, page))];
+        }
+
+        foreach (var peer in dropped)
+        {
+            peer.Drop();
+        }
+    }
+
+    /// <summary>
+    /// Keeps <paramref name="page"/>'s channel down: its open sockets are dropped, and every socket it opens until
+    /// <see cref="BringUp"/> is closed before any <c>welcome</c>, as an upgrade that never completes.
+    /// </summary>
+    /// <param name="page">The page.</param>
+    public void KeepDown(IPage page)
+    {
+        lock (_gate)
+        {
+            _keptDown.Add(page);
+        }
+
+        Drop(page);
+    }
+
+    /// <summary>
+    /// Lets <paramref name="page"/>'s next connection attempt through.
+    /// </summary>
+    /// <param name="page">The page.</param>
+    public void BringUp(IPage page)
+    {
+        lock (_gate)
+        {
+            _keptDown.Remove(page);
+        }
+    }
+
+    /// <summary>
+    /// Sends <c>tasks-changed { taskIds }</c> to every page, as the Host does after a Board-visible write. The type is a
+    /// literal until the contract declares it.
+    /// </summary>
+    /// <param name="taskIds">The Tasks that changed.</param>
+    public void TasksChanged(params Guid[] taskIds)
+    {
+        lock (_gate)
+        {
+            foreach (var peer in _peers)
+            {
+                peer.Send(new { type = "tasks-changed", taskIds });
+            }
+        }
+    }
+
+    /// <summary>
+    /// Another editor types <paramref name="first"/> and then <paramref name="second"/> at the start of the Task's text; both
+    /// are admitted, but only the second is relayed, so a page holding neither receives a change it cannot apply yet and
+    /// must re-bootstrap to converge.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    /// <param name="first">The change that is never relayed.</param>
+    /// <param name="second">The change relayed ahead of what it depends on.</param>
+    public void RelayAheadOfItsCause(Guid taskId, string first, string second)
+    {
+        lock (_gate)
+        {
+            var replica = ReplicaOf(taskId);
+            var other = _merge.LoadReplica(new ReplicaId(Guid.NewGuid()), replica.EncodeState().Span).Value!;
+            var cause = other.Insert(0, first);
+            var effect = other.Insert(first.Length, second);
+
+            replica.Apply(_merge.DecodeChange(cause.Encoded.Span).Value!);
+            replica.Apply(_merge.DecodeChange(effect.Encoded.Span).Value!);
+            Relay(taskId, new ArrivedFrame(taskId, [effect.Encoded]), except: null);
+        }
     }
 
     /// <summary>
@@ -232,10 +344,19 @@ internal sealed class FakeSyncHub
 
     private static TaskCompletionSource Released() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private void Serve(FakeYelloApi api, IWebSocketRoute socket, Guid membershipId)
+    private void Serve(FakeYelloApi api, IWebSocketRoute socket, Guid membershipId, IPage page)
     {
         var spaceId = Guid.Parse(socket.Url.Split('/')[^2]);
-        var peer = new Peer(socket, this, membershipId);
+        var peer = new Peer(socket, this, membershipId, page);
+
+        lock (_gate)
+        {
+            if (_keptDown.Contains(page))
+            {
+                peer.Drop();
+                return;
+            }
+        }
 
         socket.OnClose((_, _) =>
         {
@@ -337,7 +458,8 @@ internal sealed class FakeSyncHub
         }
         else if (type == SyncFrameTypes.Join)
         {
-            Join(peer, taskId);
+            // A rejoin offers the identity the page holds; the Host reuses it, so the hub does too.
+            Join(peer, taskId, root.TryGetProperty("replicaId", out var held) && held.ValueKind == JsonValueKind.String ? held.GetGuid() : null);
         }
         else if (type == SyncFrameTypes.Leave)
         {
@@ -364,7 +486,7 @@ internal sealed class FakeSyncHub
         }
     }
 
-    private void Join(Peer peer, Guid taskId)
+    private void Join(Peer peer, Guid taskId, Guid? replicaId)
     {
         lock (_gate)
         {
@@ -376,7 +498,7 @@ internal sealed class FakeSyncHub
             }
 
             editors.Add(peer);
-            peer.Send(new JoinedFrame(taskId, Guid.NewGuid(), replica.EncodeState(), replica.Version.Encoded));
+            peer.Send(new JoinedFrame(taskId, replicaId ?? Guid.NewGuid(), replica.EncodeState(), replica.Version.Encoded));
         }
     }
 
@@ -396,6 +518,13 @@ internal sealed class FakeSyncHub
 
         await released.ConfigureAwait(false);
 
+        if (Interlocked.Exchange(ref _failNextBatch, false))
+        {
+            peer.Drop();
+            return;
+        }
+
+        var refuseAll = Interlocked.Exchange(ref _refuseNextBatch, false);
         var sent = root.GetProperty("changes").EnumerateArray().Select(change => change.GetBytesFromBase64()).ToList();
         var client = _merge.DecodeVersion(root.GetProperty("version").GetBytesFromBase64()).Value;
 
@@ -414,7 +543,8 @@ internal sealed class FakeSyncHub
 
             for (var position = 0; position < sent.Count; position++)
             {
-                if (_merge.DecodeChange(sent[position]) is { Admission: ChangeAdmission.Admitted, Value: { } change }
+                if (!refuseAll
+                    && _merge.DecodeChange(sent[position]) is { Admission: ChangeAdmission.Admitted, Value: { } change }
                     && replica.Admit(change) == ChangeAdmission.Admitted)
                 {
                     admitted.Add(change);
@@ -493,9 +623,16 @@ internal sealed class FakeSyncHub
     /// One page's socket: what it sent is served in order after the upstream delay, and what is sent to it arrives in order
     /// after the downstream delay.
     /// </summary>
-    private sealed class Peer(IWebSocketRoute socket, FakeSyncHub hub, Guid membershipId)
+    private sealed class Peer(IWebSocketRoute socket, FakeSyncHub hub, Guid membershipId, IPage page)
     {
         internal Guid MembershipId => membershipId;
+
+        internal IPage Page => page;
+
+        /// <summary>
+        /// Closes the socket as a lost connection ends, with no application reason.
+        /// </summary>
+        internal void Drop() => _ = socket.CloseAsync(new WebSocketRouteCloseOptions { Code = FakeYelloApi.DroppedCode, Reason = string.Empty });
 
         private readonly Lock _order = new();
 

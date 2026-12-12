@@ -221,6 +221,33 @@ public static class SyncWire
     public static string Leave(Guid taskId) => Serialize(new { type = "leave", taskId });
 
     /// <summary>
+    /// <c>join { taskId, replicaId, version }</c>: a rejoin after a reconnect, offering the identity the editor already holds
+    /// and the version it has, so the server can reuse the identity instead of binding a new one.
+    /// </summary>
+    /// <param name="taskId">The Task.</param>
+    /// <param name="replicaId">The identity the editor holds.</param>
+    /// <param name="version">The editor's encoded version.</param>
+    /// <returns>The frame.</returns>
+    public static string Rejoin(Guid taskId, Guid replicaId, byte[] version) =>
+        Serialize(new { type = "join", taskId, replicaId, version = Convert.ToBase64String(version) });
+
+    /// <summary>
+    /// The outbound frame that names the Tasks whose Board-visible fields changed, by id only. A literal until the contract
+    /// declares the type.
+    /// </summary>
+    public static string TasksChangedType => "tasks-changed";
+
+    /// <summary>
+    /// The Task ids a <c>tasks-changed</c> frame names; empty when it names none.
+    /// </summary>
+    /// <param name="frame">The frame.</param>
+    /// <returns>The ids.</returns>
+    public static IReadOnlyList<Guid> TaskIdsIn(JsonElement frame) =>
+        frame.TryGetProperty("taskIds", out var ids) && ids.ValueKind == JsonValueKind.Array
+            ? [.. ids.EnumerateArray().Select(item => item.GetGuid())]
+            : [];
+
+    /// <summary>
     /// <c>ping</c>: the application heartbeat.
     /// </summary>
     public static string Ping() => Serialize(new { type = "ping" });

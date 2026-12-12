@@ -28,7 +28,7 @@ namespace Yello.Tests.Slices.Sync;
 /// </remarks>
 [Trait("Suite", "Slices")]
 [Trait("Priority", "P0")]
-public sealed class SyncLeaseRegistryTests
+public sealed partial class SyncLeaseRegistryTests
 {
     private static readonly Guid SpaceId = Guid.NewGuid();
 

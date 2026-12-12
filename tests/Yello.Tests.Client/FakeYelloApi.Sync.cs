@@ -79,6 +79,34 @@ internal sealed partial class FakeYelloApi
     public bool DropTheNextChangesFrame { get; set; }
 
     /// <summary>
+    /// The close code a dropped connection ends with: no application reason, so the page treats it as a loss and reconnects.
+    /// </summary>
+    public const int DroppedCode = 1001;
+
+    /// <summary>
+    /// When set, every socket the page opens is closed at once, before any <c>welcome</c>, so the channel stays down until it
+    /// is cleared and the page's next attempt connects.
+    /// </summary>
+    public bool KeepSyncDown { get; set; }
+
+    /// <summary>
+    /// When set, the next socket the page opens is closed at once with this code and reason, before any <c>welcome</c>, as
+    /// a reconnect that meets a removal or a Session's end.
+    /// </summary>
+    public (int Code, string Reason)? CloseTheNextSocket { get; set; }
+
+    /// <summary>
+    /// When cleared, <c>ping</c> is never answered, so the page meets its own inbound-silence deadline.
+    /// </summary>
+    public bool AnswerPings { get; set; } = true;
+
+    /// <summary>
+    /// When set, the next <c>join</c> is answered <c>refused { not-available }</c>, as for a Task deleted while the page was
+    /// away.
+    /// </summary>
+    public bool RefuseTheNextJoinAsNotAvailable { get; set; }
+
+    /// <summary>
     /// Another editor's text waiting to be delivered as <c>arrived</c> once the Task has an open editing lease.
     /// </summary>
     public IReadOnlyList<(Guid TaskId, string Text)> PendingArrivals => [.. _pendingArrivals];
@@ -155,6 +183,30 @@ internal sealed partial class FakeYelloApi
     }
 
     /// <summary>
+    /// Ends the page's open socket as a lost connection ends: <see cref="DroppedCode"/>, no reason.
+    /// </summary>
+    public void DropSync() => CloseSync(DroppedCode, string.Empty);
+
+    /// <summary>
+    /// Sends <paramref name="text"/> as it is on the page's open socket, for a frame the contract never sends.
+    /// </summary>
+    /// <param name="text">The message.</param>
+    public void SendRawSync(string text) => _openSocket?.Send(text);
+
+    /// <summary>
+    /// Sends <c>tasks-changed { taskIds }</c> on the page's open socket, as the Host does after a Board-visible write. The
+    /// type is a literal until the contract declares it.
+    /// </summary>
+    /// <param name="taskIds">The Tasks that changed.</param>
+    public void SendTasksChanged(params Guid[] taskIds)
+    {
+        if (_openSocket is { } socket)
+        {
+            Send(socket, new { type = "tasks-changed", taskIds });
+        }
+    }
+
+    /// <summary>
     /// Routes every Space's sync channel to this fake.
     /// </summary>
     private Task RouteSyncAsync(IPage page) => page.RouteWebSocketAsync(SyncAddress, ServeSync);
@@ -165,6 +217,18 @@ internal sealed partial class FakeYelloApi
         var serving = new SemaphoreSlim(1, 1);
 
         _syncUrls.Enqueue(socket.Url);
+
+        if (KeepSyncDown || CloseTheNextSocket is not null)
+        {
+            var (code, reason) = CloseTheNextSocket ?? (DroppedCode, string.Empty);
+
+            CloseTheNextSocket = null;
+            socket.OnClose((_, _) => Interlocked.Increment(ref _syncSocketsClosed));
+            _ = socket.CloseAsync(new WebSocketRouteCloseOptions { Code = code, Reason = reason });
+
+            return;
+        }
+
         _openSocket = socket;
 
         socket.OnClose((_, _) =>
@@ -214,11 +278,15 @@ internal sealed partial class FakeYelloApi
 
         if (type == SyncFrameTypes.Ping)
         {
-            Send(socket, new PongFrame());
+            if (AnswerPings)
+            {
+                Send(socket, new PongFrame());
+            }
         }
         else if (type == SyncFrameTypes.Join)
         {
-            Join(socket, spaceId, taskId);
+            // A rejoin offers the identity the page holds; the Host reuses it, so the fake does too.
+            Join(socket, spaceId, taskId, root.TryGetProperty("replicaId", out var held) && held.ValueKind == JsonValueKind.String ? held.GetGuid() : null);
         }
         else if (type == SyncFrameTypes.Leave)
         {
@@ -238,11 +306,18 @@ internal sealed partial class FakeYelloApi
         }
     }
 
-    private void Join(IWebSocketRoute socket, Guid spaceId, Guid taskId)
+    private void Join(IWebSocketRoute socket, Guid spaceId, Guid taskId, Guid? replicaId)
     {
         if (Roles.TryGetValue(spaceId, out var role) && role == "viewer")
         {
             Send(socket, new RefusedFrame(taskId, ProblemTypes.InsufficientRole));
+            return;
+        }
+
+        if (RefuseTheNextJoinAsNotAvailable)
+        {
+            RefuseTheNextJoinAsNotAvailable = false;
+            Send(socket, new RefusedFrame(taskId, ProblemTypes.NotAvailable));
             return;
         }
 
@@ -257,7 +332,7 @@ internal sealed partial class FakeYelloApi
         {
             var replica = ReplicaOf(taskId);
 
-            Send(socket, new JoinedFrame(taskId, Guid.NewGuid(), replica.EncodeState(), replica.Version.Encoded));
+            Send(socket, new JoinedFrame(taskId, replicaId ?? Guid.NewGuid(), replica.EncodeState(), replica.Version.Encoded));
         }
 
         _editingLeases[taskId] = socket;

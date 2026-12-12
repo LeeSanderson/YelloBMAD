@@ -273,3 +273,44 @@ internal sealed record SyncFrameServed(string FrameType) : Expectation($"the {Fr
         }
     }
 }
+
+/// <summary>
+/// A Board-visible write reaches only its own Space's channel: the actor holds a socket on the Space the write names and
+/// one on another Space of the same Account (<see cref="CaseRequest.Other"/>); after the write, served over the Session,
+/// the first hears <c>tasks-changed</c> naming the Task (the planted signal, so the absence below is about something), and
+/// the second hears nothing that names it before a <c>pong</c> sent after the write.
+/// </summary>
+internal sealed record TasksChangedStaysInItsSpace() : Expectation("tasks-changed is heard in the write's Space and in no other Space of the same Account")
+{
+    /// <inheritdoc />
+    protected override async Task VerifyCoreAsync(IsolationWorld world, CaseRequest request, IsolationSurface surface)
+    {
+        var elsewhere = request.Other ?? throw new InvalidOperationException("The case needs the Account's view of its other Space.");
+
+        foreach (var (path, _) in request.Paths)
+        {
+            var taskId = SyncCases.TaskIn(path);
+
+            await using var own = await request.Actor.ConnectSyncAsync(world.Host.Client, SyncCases.SpaceIn(path));
+            await using var other = await elsewhere.ConnectSyncAsync(world.Host.Client, elsewhere.SpaceId);
+
+            _ = await own.ReceiveUntilAsync(SyncFrameTypes.Welcome);
+            _ = await other.ReceiveUntilAsync(SyncFrameTypes.Welcome);
+
+            var answer = await request.SendAsync(IsolationSurface.Session, path);
+
+            Assert.True(answer.StatusCode == HttpStatusCode.OK, $"{path}: {answer.StatusCode} {answer.Body}");
+
+            var heard = (await own.ReceiveUntilAsync(SyncWire.TasksChangedType))[^1];
+
+            Assert.Contains(taskId, SyncWire.TaskIdsIn(heard));
+
+            await other.SendAsync(SyncWire.Ping());
+
+            var elsewhereHeard = await other.ReceiveUntilAsync(SyncFrameTypes.Pong);
+
+            Assert.DoesNotContain(elsewhereHeard, frame => SyncWire.StringIn(frame, "type") == SyncWire.TasksChangedType);
+            Assert.DoesNotContain(elsewhereHeard, frame => frame.GetRawText().Contains(taskId.ToString("D"), StringComparison.OrdinalIgnoreCase));
+        }
+    }
+}

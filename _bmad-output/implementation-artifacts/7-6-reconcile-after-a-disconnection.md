@@ -373,6 +373,49 @@ Each has a recommendation, which is the default. The dev phase decides each as a
 - `_bmad-output/implementation-artifacts/7-1-the-merge-port-and-its-conformance-suite.md` (M-6/M-7/M-8 split), `7-3-the-sync-channel-that-carries-no-authority.md` (reconnect loop, close codes), `7-4-edit-a-description-at-the-same-time-as-someone-else.md` (strict admission, deleted state), `7-5-see-who-else-is-here.md` (Presence, review findings)
 - `_bmad-output/implementation-artifacts/deferred-work.md:369`, `:587`, `:1157`, `:1180`, `:1182`, `:1184`, `:1186`, `:1204`, `:1208`-`:1210`, `:1212`, `:1213`, `:1215`, `:1218`-`:1220`, `:1233`-`:1235`, `:1256`, `:1263`, `:1268`
 
+### ATDD artifacts - red-phase scaffolds already in the tree
+
+Checklist: `_bmad-output/test-artifacts/atdd-checklist-7-6-reconcile-after-a-disconnection.md`. It names the stand-ins
+develop replaces: the `SyncWire.Rejoin`, `TasksChangedType` and `TaskIdsIn` literals, the reflection on
+`SyncFrameTypes.TasksChanged`, `TasksChangedFrame`, `JoinFrame.ReplicaId`/`Version` and `SyncOptions.OutboxCapacity`,
+the fakes' `tasks-changed` literal, and the Q7 copy constants.
+
+| File | Cases | ACs |
+|---|---|---|
+| `tests/Yello.Tests.Isolation/IsolationCases.Sync.cs` (`ISO-SYNC-TASKS-CHANGED-OWN-OTHER-SPACE`, expectation `TasksChangedStaysInItsSpace` in `SyncCases.cs`) | 1 row, pending until 7.6 | AC8 |
+| `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.Reconnect.cs` | 7 facts + 1 theory (4 rows) skipped; 1 theory (2 rows) active | AC4, AC5, AC6, AC8 |
+| `tests/Yello.Tests.Slices/Sync/SyncLeaseRegistryTests.Reconnect.cs` | 3 skipped, 1 active | AC9 |
+| `tests/Yello.Tests.Architecture/ReconnectionContractGateTests.cs` | 2 skipped | AC4, AC8 |
+| `tests/Yello.Tests.Architecture/ReconnectionClientGateTests.cs` | 2 skipped, 1 active oracle | AC2, AC3 |
+| `tests/Yello.Tests.Client/DescriptionEditorTests.Reconnect.cs` | 15 skipped | AC1-AC6, AC9 |
+| `tests/Yello.Tests.Client/DescriptionEditorTests.BoardReconnect.cs` | 4 skipped | AC7, AC8 |
+| `tests/Yello.Tests.Client/DescriptionEditorTests.Unreachable.cs` | 1 theory (2 rows) + 1 fact skipped, 1 active | AC10 |
+
+The fakes (AC11) gained additive controls in `FakeYelloApi.Sync.cs` and `FakeSyncHub.cs`.
+
+Green today, left active as standing regression gates:
+- `A_rejoin_after_the_gap_is_answered_with_the_failure_the_gap_left` (bound, deleted).
+- `A_relay_while_the_lease_is_pending_is_discarded_when_the_lease_ends`.
+- `The_connectivity_copy_matcher_reports_each_banned_word_in_a_plant`.
+- `A_Board_the_Space_refuses_still_shows_Not_available`.
+
+Activation order:
+1. The isolation row together with `Tasks_changed_in_one_Space_never_reaches_a_socket_in_another_Space_of_the_same_Account`. This tests the riskiest assumption: the new fan-out's Space boundary.
+2. `ReconnectionContractGateTests`.
+3. The other Slices AC8 cases.
+4. The Slices rejoin identity cases, then M-7, then M-6.
+5. `SyncLeaseRegistryTests.Reconnect`.
+6. `ReconnectionClientGateTests`.
+7. The Client partials, in this order: `Reconnect`, `BoardReconnect`, `Unreachable`.
+
+When these activate, amend these gates in the same change:
+- `SyncChannelGateTests`.
+- `LocalisationGateTests`.
+- `DescriptionEditorTests.Sync` `A_restarting_close_reconnects_rejoins_and_shows_nothing_new` (Q4).
+
+Activate one at a time, confirm it fails for the stated reason, then implement. A scaffold that is wrong is corrected
+and the correction recorded in the Debug Log, not deleted.
+
 ## Dev Agent Record
 
 ### Agent Model Used
