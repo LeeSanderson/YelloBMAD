@@ -415,7 +415,7 @@ public sealed partial class ActiveSpaceEndpointTests
     }
 
     /// <summary>
-    /// Presence never reveals activity in another Space (I-16). An Account that is a Member of Spaces A and B has a Task of A
+    /// Presence never reveals activity in another Space. An Account that is a Member of Spaces A and B has a Task of A
     /// open: a socket in B opened after it gets an empty snapshot, and hears nothing naming the Account. The plant proves the
     /// observer would have heard it: the same Account opening a Task of B is seen at once, under its B Membership, and no
     /// frame anywhere carries its A Membership or its AccountId.
@@ -604,7 +604,7 @@ public sealed partial class ActiveSpaceEndpointTests
     }
 
     /// <summary>
-    /// The newcomer race at the Session bound (<c>deferred-work.md:315</c>): 49 Accounts present, two newcomers' first requests
+    /// The newcomer race at the Session bound: 49 Accounts present, two newcomers' first requests
     /// held behind the Space's <c>SpacePresence</c> application lock until both wait on it (<c>LCK_M_%</c>), then released:
     /// exactly one <c>200</c> and one <c>409 bound-reached</c>, and 50 live rows.
     /// </summary>

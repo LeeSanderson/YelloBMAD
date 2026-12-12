@@ -287,7 +287,9 @@ internal sealed class SyncConnection : IDisposable
         }
 
         // Presence is per connection too: a new one has none until it is said again.
-        if (_presence.Own is { } open)
+        var said = _presence.Own;
+
+        if (said is { } open)
         {
             await SyncSockets.SendAsync(socket, _sending, SyncSockets.PresenceOf(open, present: true)).ConfigureAwait(false);
         }
@@ -300,6 +302,9 @@ internal sealed class SyncConnection : IDisposable
 
         _socket = socket;
         _opened.TrySetResult(true);
+
+        CatchUpPresence(said);
+
         _ = SyncSockets.HeartbeatAsync(socket, () => SendAsync(new PingFrame()), _presence, lifetime);
 
         await SyncInbound.ReadAsync(socket, () => generation == _generation, frame => SyncInbound.DispatchAsync(frame, _editors, _presence), lifetime).ConfigureAwait(false);
@@ -324,6 +329,15 @@ internal sealed class SyncConnection : IDisposable
         socket.Dispose();
 
         return (Final: final, Connected: true);
+    }
+
+    // A panel opened or closed while the reconnect's sends were awaited found no socket to tell, so it is told now.
+    private void CatchUpPresence(Guid? said)
+    {
+        if (SyncSockets.PresenceSince(said, _presence.Own) is { } missed)
+        {
+            _ = SendAsync(missed);
+        }
     }
 
     private Task<bool> SendAsync(object frame)

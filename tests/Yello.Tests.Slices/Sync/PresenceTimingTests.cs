@@ -7,7 +7,7 @@ using Yello.Tests.Slices.Tasks;
 namespace Yello.Tests.Slices.Sync;
 
 /// <summary>
-/// How fast Presence moves over the real Host, at the default settings (P-8): a <c>present</c> on one socket reaches another
+/// How fast Presence moves over the real Host, at the default settings: a <c>present</c> on one socket reaches another
 /// socket of the Space within two seconds, also when re-sent after a reconnect; and a participant leaves the others within
 /// ten seconds of closing the panel, closing the socket, or silently going away.
 /// </summary>

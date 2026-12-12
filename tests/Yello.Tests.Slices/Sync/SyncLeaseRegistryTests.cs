@@ -182,6 +182,25 @@ public sealed class SyncLeaseRegistryTests
     }
 
     /// <summary>
+    /// A <c>present</c> still being served when its connection ended - a removed Member, say - does not bring back the
+    /// Presence the end took away.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "FR-32")]
+    [Trait("Requirement", "AD-8")]
+    public void A_present_served_after_its_connection_ended_changes_nothing()
+    {
+        var registry = Registry();
+        var connection = Connection();
+        var taskId = Guid.NewGuid();
+
+        connection.End(SyncEnds.AccessEnded);
+        registry.Present(connection, taskId, Guid.NewGuid());
+
+        Assert.Empty(registry.PresentOn(SpaceId, taskId));
+    }
+
+    /// <summary>
     /// When the process begins to stop, every open connection is closed <c>4503 restarting</c>.
     /// </summary>
     [Fact]

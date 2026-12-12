@@ -28,22 +28,35 @@ internal sealed partial class SyncLeaseRegistry
         {
             connection.Send(new WelcomeFrame(SyncProtocol.Current, StableCode.Of(connection.Lease.Role)));
 
+            // An end departs under this gate after the lease records it, so an ended lease here has already departed.
+            if (connection.Lease.HasEnded)
+            {
+                return;
+            }
+
             if (!_audience.TryGetValue(spaceId, out var audience))
             {
                 _audience[spaceId] = audience = [];
             }
 
             audience.Add(connection);
-
-            foreach (var ((space, taskId), present) in _present)
-            {
-                if (space == spaceId)
-                {
-                    connection.Relay(new PresenceFrame(taskId, OthersFor(connection, present)));
-                }
-            }
+            Snapshot(connection);
         });
     }
+
+    /// <summary>
+    /// Sends a connection of the audience every Task's state again, once its lease stands after a decision: the states
+    /// relayed while it was pending were dropped, and nothing else would send them before the next change on each Task.
+    /// </summary>
+    /// <param name="connection">The connection whose lease was re-issued.</param>
+    internal void Resnapshot(SyncConnection connection) =>
+        Guarded(() =>
+        {
+            if (_audience.TryGetValue(connection.Lease.SpaceId, out var audience) && audience.Contains(connection))
+            {
+                Snapshot(connection);
+            }
+        });
 
     /// <summary>
     /// The connection has the Task open, under the caller's Membership; it leaves any other Task it was present on. Saying it
@@ -58,6 +71,12 @@ internal sealed partial class SyncLeaseRegistry
 
         Guarded(() =>
         {
+            // A frame still being served when its connection ended must not bring back what the end departed.
+            if (connection.Lease.HasEnded)
+            {
+                return;
+            }
+
             if (_holds.TryGetValue(connection, out var held) && held.TaskId == taskId && !held.Silenced)
             {
                 connection.Relay(new PresenceFrame(taskId, OthersFor(connection, _present[key])));
@@ -162,6 +181,19 @@ internal sealed partial class SyncLeaseRegistry
         if (!held.Silenced)
         {
             Leave(connection, (connection.Lease.SpaceId, held.TaskId));
+        }
+    }
+
+    private void Snapshot(SyncConnection connection)
+    {
+        var spaceId = connection.Lease.SpaceId;
+
+        foreach (var ((space, taskId), present) in _present)
+        {
+            if (space == spaceId)
+            {
+                connection.Relay(new PresenceFrame(taskId, OthersFor(connection, present)));
+            }
         }
     }
 

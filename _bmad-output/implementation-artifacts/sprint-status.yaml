@@ -144,7 +144,7 @@ development_status:
   7-2-a-task-has-a-description-stored-as-an-append-only-log: done
   7-3-the-sync-channel-that-carries-no-authority: done
   7-4-edit-a-description-at-the-same-time-as-someone-else: done
-  7-5-see-who-else-is-here: review
+  7-5-see-who-else-is-here: done
   7-6-reconcile-after-a-disconnection: backlog
   7-7-access-ends-while-the-door-is-still-open: backlog
   7-8-prove-revocation-on-a-live-session: backlog

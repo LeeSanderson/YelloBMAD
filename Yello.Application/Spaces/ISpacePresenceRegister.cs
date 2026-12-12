@@ -9,7 +9,7 @@ namespace Yello.Application.Spaces;
 /// <b>Called by the request pipeline, inside the resolved unit of work</b>, after the Membership is
 /// confirmed and under the Space's session context. The count and the write share that transaction,
 /// so a refusal is raised "inside the same transaction as the creation it refuses" (AC7) and leaves
-/// nothing written. The pipeline is the only caller (AR-3); the sync channel's dispatcher, the
+/// nothing written. The pipeline is the only caller that admits; the sync channel's dispatcher, the
 /// pipeline for a frame, only refreshes.
 /// </para>
 /// <para>

@@ -14,8 +14,8 @@ namespace Yello.Tests.Client;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>The copy is the story's recommendation (Q5 a)</b>: the count "{n} here", the announcement "{n} people here" and "Only
-/// you here". If <c>ClientCopy.resx</c> words it otherwise, correct the constants here and record it.
+/// <b>The copy</b> mirrors <c>ClientCopy.resx</c>: the count "{n} here", the announcement "{n} people here" and "Only you
+/// here".
 /// </para>
 /// <para>
 /// <b>Time is Playwright's clock</b> (<c>page.Clock</c>, installed before the page loads, as <c>RoleDropTests</c> does):

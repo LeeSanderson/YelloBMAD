@@ -2443,9 +2443,9 @@
 
 /*
     THE PRESENCE INDICATOR (DESIGN.md presence-indicator): a 6px dot in the Presence colour, always with its text count -
-    the dot alone would carry Presence by colour, which NFR-9 forbids. The count is .type-presence-count, the sans family:
-    it is prose, and the text the gate rests on must not take mono's non-Latin fallback. The dot is round through the
-    6px radius on a 6px box; the fully-round token stays the column count's alone.
+    the dot alone would carry Presence by colour, which a colour-blind or screen-reader user cannot read. The count is
+    .type-presence-count, the sans family: it is prose, and the text the gate rests on must not take mono's non-Latin
+    fallback. The dot is round through the 6px radius on a 6px box; the fully-round token stays the column count's alone.
 
     It fades in by opacity only - a slide or a transform would shift the Task title beside it - and leaves at once, by being
     removed. base.css's reduced-motion reset removes the fade.

@@ -132,6 +132,20 @@ internal sealed class SyncLease
     }
 
     /// <summary>
+    /// Whether the lease has ended, read without waiting; a pending decision is not an end.
+    /// </summary>
+    internal bool HasEnded
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _end is not null;
+            }
+        }
+    }
+
+    /// <summary>
     /// Whether the lease has ended or is waiting on a decision, read without waiting.
     /// </summary>
     internal bool IsUsable

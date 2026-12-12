@@ -294,6 +294,7 @@ internal sealed partial class SyncLeaseRegistry(IServiceScopeFactory scopes, ILo
                     else
                     {
                         connection.Lease.Reissue();
+                        Resnapshot(connection);
                     }
                 }
             }

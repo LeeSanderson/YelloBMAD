@@ -56,6 +56,20 @@ internal static class SyncSockets
     internal static object PresenceOf(Guid taskId, bool present) => present ? new PresentFrame(taskId) : new AbsentFrame(taskId);
 
     /// <summary>
+    /// The frame that brings the server from the Task it was told the tab has open to the one it has open now, or
+    /// <c>null</c> when they are the same.
+    /// </summary>
+    /// <param name="said">The Task the server was told, or <c>null</c>.</param>
+    /// <param name="now">The Task open now, or <c>null</c>.</param>
+    /// <returns>The frame, or <c>null</c>.</returns>
+    internal static object? PresenceSince(Guid? said, Guid? now) => (said, now) switch
+    {
+        (_, { } open) when open != said => new PresentFrame(open),
+        ({ } closed, null) => new AbsentFrame(closed),
+        _ => null,
+    };
+
+    /// <summary>
     /// Sends one frame as JSON text, one send at a time: a socket throws on concurrent sends.
     /// </summary>
     /// <param name="socket">The socket.</param>

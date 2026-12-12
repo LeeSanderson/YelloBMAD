@@ -115,8 +115,8 @@ public sealed partial class DesignFoundationGateTests
 
     /// <summary>
     /// The translucency gate, widened to keyframes: no keyframe animates opacity on an element carrying a colour token, but
-    /// <c>presence-arrive</c>, admitted by name only while it ends opaque and only Presence indicator rules run it. Green
-    /// today, and anchored: the sheets do declare keyframes, so the scan reads something.
+    /// <c>presence-arrive</c>, admitted by name only while it ends opaque and only Presence indicator rules run it. Anchored:
+    /// the sheets do declare keyframes, so the scan reads something.
     /// </summary>
     [Fact]
     [Trait("Requirement", "UX-DR7")]
@@ -152,8 +152,8 @@ public sealed partial class DesignFoundationGateTests
     /// <summary>
     /// The tombstone and the live avatar are sized from the same tokens: each property that sizes the box from the type and
     /// the spacing is declared identically on both base rules, so the panel header's live avatar and a tombstone elsewhere
-    /// never differ in size (<c>deferred-work.md:1023</c>). <c>min-*</c> is left out: the tombstone holds no initials, so it
-    /// alone needs a floor of two initials' measure and one line. Green today; a standing gate.
+    /// never differ in size. <c>min-*</c> is left out: the tombstone holds no initials, so it alone needs a floor of two
+    /// initials' measure and one line.
     /// </summary>
     [Fact]
     [Trait("Requirement", "UX-DR10")]

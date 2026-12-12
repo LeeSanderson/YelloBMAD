@@ -4,7 +4,7 @@ baseline_commit: c5f6b8e588173d0619eaf00e20ee3cd19c9a9bd4
 
 # Story 7.5: See who else is here
 
-Status: review
+Status: done
 
 Epic: 7 — Write the same Task at the same time, and lose access the moment access ends (the fifth of eight stories)
 Story key: `7-5-see-who-else-is-here`
@@ -161,6 +161,32 @@ So that I understand why the text is moving.
   - [x] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
   - [x] Architecture whole. Isolation whole (the catalogue changes). Slices filtered to `*Sync*`, `*Presence*`, `*ActiveSpaceEndpointTests*`, `*SpacePresence*`/`*BoardPagingTests*`. Client filtered to the new classes, `*DescriptionEditorTests*`, `*TaskDetailTests*` and the Board card classes.
   - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`), in the background, logged to `artifacts/test-runs/7-5-see-who-else-is-here-develop.log`.
+
+### Review Findings
+
+- [x] [Review][Patch] A `present` served after its connection ended (a removed Member, a role change) re-entered Presence after the end had departed it, so the ex-Member stayed shown to others until the loop ended (up to the idle limit) [Yello.Host/Sync/SyncLeaseRegistry.Presence.cs:72] — `Present` and `Welcome` now do nothing on an ended lease (`SyncLease.HasEnded`); registry case `A_present_served_after_its_connection_ended_changes_nothing`.
+- [x] [Review][Patch] Presence states relayed while a recipient's lease was pending a decision were dropped and never resent, so a re-issued lease kept stale counts until the next change on each Task [Yello.Host/Sync/SyncLeaseRegistry.cs:296] — a re-issued lease in the audience is sent the Space's snapshot again (`Resnapshot`).
+- [x] [Review][Patch] A panel opened or closed while a reconnect awaited its join and `present` sends found no socket, so the server kept the tab on the old Task (the 3 s heartbeat kept it alive) [Yello.Client/Sync/SyncConnection.cs:306] — after the socket is published, the difference from what was said is sent (`SyncSockets.PresenceSince`).
+- [x] [Review][Patch] The UX variances for the copy ("{n} here" against "{n} editing") and the dot's radius were not in the ledger, though the story sends them to UX [_bmad-output/implementation-artifacts/deferred-work.md] — two UX entries added.
+- [x] [Review][Patch] Comments added by the diff carried requirement ids, ledger line references, a Q-number and "Green today" history [components.css:2446, ISpacePresenceRegister.cs:12, DescriptionEditorTests.Presence.cs:17, PresenceTimingTests.cs:10, ActiveSpaceEndpointTests.Presence.cs:418,607, DesignFoundationGateTests.Presence.cs:118,155] — reworded.
+- [x] [Review][Defer] A reconnect slower than the 5 s settle announces "Only you here" when nobody left [Yello.Client/Sync/SyncConnection.cs:319] — deferred, medium, owned by story 7.6 (reconnection reconciliation).
+- [x] [Review][Defer] `Heard` runs before the first frame after a silence is served, causing two spurious fan-outs [Yello.Host/Sync/SyncConnection.cs:252] — deferred, low severity
+- [x] [Review][Defer] A refused `present` leaves the client's `Own` set (3 s heartbeat, re-sent on reconnect) [Yello.Client/Sync/SyncConnection.cs:88] — deferred, low severity
+- [x] [Review][Defer] `RefreshAsync` does not tolerate its row deleted between read and save [Yello.Infrastructure/Persistence/SpacePresenceRegister.cs:127] — deferred, low severity
+- [x] [Review][Defer] The unknown-Membership re-read is marked asked before it succeeds [Yello.Client/Components/BoardView.Presence.cs:38] — deferred, low severity
+- [x] [Review][Defer] A throttled hidden tab flaps in and out of Presence [Yello.Client/Sync/SyncSockets.cs:19] — deferred, low severity
+- [x] [Review][Defer] `PresenceSilence` is not validated, and its tie to the client's 3 s beat is a comment [Yello.Host/Sync/SyncOptions.cs] — deferred, low severity
+- [x] [Review][Defer] `SyncFrameCatalogue.Reaches` throws `KeyNotFoundException` for a frame without a method [Yello.Contracts/Sync/SyncFrameCatalogue.cs:44] — deferred, low severity
+- [x] [Review][Defer] Each welcome scans every Space's Presence under the registry gate [Yello.Host/Sync/SyncLeaseRegistry.Presence.cs] — deferred, low severity
+- [x] [Review][Defer] Presence fan-out into unbounded outboxes with no per-Task coalescing [Yello.Host/Sync/SyncLeaseRegistry.Presence.cs] — deferred, low severity
+- [x] [Review][Defer] A deleted Task's Presence is not withdrawn on the server [Yello.Host/Sync/SyncLeaseRegistry.Presence.cs] — deferred, low severity
+- [x] [Review][Defer] The browser burst may coalesce into one change; the 3 s pace assertion has no upper bound [tests/Yello.Tests.Client/DescriptionEditorTests.Presence.cs] — deferred, low severity
+- [x] [Review][Defer] The silent-drop timing case has about 2 s of margin [tests/Yello.Tests.Slices/Sync/PresenceTimingTests.cs] — deferred, low severity
+- [x] [Review][Defer] Missing blank lines before `MembershipIdOfAsync` in three test fakes [tests/Yello.Tests.Slices/Memberships/MembershipHandlerTests.cs] — deferred, low severity
+- [x] [Review][Defer] The avatar size gate leaves `min-*` out [tests/Yello.Tests.Architecture/DesignFoundationGateTests.Presence.cs:160] — deferred, low severity
+- [x] [Review][Defer] "+N" counts only the people the tab can name [Yello.Client/Components/PresenceIndicator.razor] — deferred, low severity
+- [x] [Review][Defer] `PurgePresence` clears the region without a render [Yello.Client/Components/TaskDetail.Presence.cs:135] — deferred, low severity
+- [x] [Review][Defer] A gate failure message cites `deferred-work.md:59` [tests/Yello.Tests.Architecture/DesignFoundationGateTests.Presence.cs:130] — deferred, low severity
 
 ## Dev Notes
 
@@ -449,6 +475,8 @@ Modified:
 - _bmad-output/implementation-artifacts/7-5-see-who-else-is-here.md
 
 ## Change Log
+
+- 2026-12-12: Code review (bmad-code-review). 5 patches: a `present` served after its connection ended no longer re-enters Presence; a re-issued lease is sent the Presence snapshot again; a panel opened or closed during a reconnect is told once the socket is published; the UX copy and dot-radius variances are in the ledger; comments with ids and history reworded. 17 deferred (1 medium to 7.6, 16 low), 7 dismissed. One full run including the browser suite: 3898 total, 3880 passed, 0 failed, 18 skipped (`artifacts/test-runs/7-5-see-who-else-is-here-review.log`). Status done.
 
 - 2026-12-12: Developed (dev-story). FR-32 Presence over the sync channel (three frames, per-recipient fan-out, snapshot, one Task per connection, 8 s Presence-only silence deadline, 3 s heartbeat while present), the client store, card and panel indicators, the debounced and typing-suppressed announcement, the NFR-8 newcomer lock and refresh-only member, the method-aware frame catalogue and isolation gate, the design gates, spine notes, conventions and ledger outcomes. Q1-Q12 decided as (a), with Q12 refined (see Completion Notes). One full run without the browser suite: 3215 total, 3202 passed, 0 failed, 13 skipped (`artifacts/test-runs/7-5-see-who-else-is-here-develop.log`).
 
