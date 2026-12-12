@@ -68,7 +68,7 @@ namespace Yello.Tests.Architecture;
 [Trait("Priority", "P0")]
 [Trait("Requirement", "UX-DR7")]
 [Trait("Requirement", "NFR-9")]
-public sealed class ColorTokenContrastTests
+public sealed partial class ColorTokenContrastTests
 {
     private const double TextThreshold = 4.5;
     private const double NonTextThreshold = 3.0;

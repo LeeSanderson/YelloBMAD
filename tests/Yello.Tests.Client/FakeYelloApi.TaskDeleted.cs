@@ -19,4 +19,19 @@ internal sealed partial class FakeYelloApi
             Send(socket, new TaskDeletedFrame(taskId));
         }
     }
+
+    /// <summary>
+    /// Sends <c>task-deleted { taskId }</c> on the page's open socket whether or not it joined the Task, as the Host tells a
+    /// connection that is only present on it (a Viewer, or an editor that has not joined). Releases any lease too.
+    /// </summary>
+    /// <param name="taskId">The deleted Task.</param>
+    public void SendTaskDeletedToThePresent(Guid taskId)
+    {
+        _editingLeases.TryRemove(taskId, out _);
+
+        if (Volatile.Read(ref _openSocket) is { } socket)
+        {
+            Send(socket, new TaskDeletedFrame(taskId));
+        }
+    }
 }

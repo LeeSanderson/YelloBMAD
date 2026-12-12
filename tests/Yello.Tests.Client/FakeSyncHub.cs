@@ -204,6 +204,29 @@ internal sealed class FakeSyncHub
     }
 
     /// <summary>
+    /// Closes every socket <paramref name="page"/> has open with a code and its stable reason, as the Host closes a
+    /// connection whose access ended. The close follows every frame already sent to the page, in order, so a case can send
+    /// a burst and close behind it.
+    /// </summary>
+    /// <param name="page">The page.</param>
+    /// <param name="code">The WebSocket close status.</param>
+    /// <param name="reason">The reason.</param>
+    public void Close(IPage page, int code, string reason)
+    {
+        List<Peer> closing;
+
+        lock (_gate)
+        {
+            closing = [.. _peers.Where(peer => ReferenceEquals(peer.Page, page))];
+        }
+
+        foreach (var peer in closing)
+        {
+            peer.Close(code, reason);
+        }
+    }
+
+    /// <summary>
     /// Lets <paramref name="page"/>'s next connection attempt through.
     /// </summary>
     /// <param name="page">The page.</param>
@@ -652,6 +675,31 @@ internal sealed class FakeSyncHub
         /// Closes the socket as a lost connection ends, with no application reason.
         /// </summary>
         internal void Drop() => _ = socket.CloseAsync(new WebSocketRouteCloseOptions { Code = FakeYelloApi.DroppedCode, Reason = string.Empty });
+
+        /// <summary>
+        /// Closes the socket with a code and reason once every frame already sent to it has gone.
+        /// </summary>
+        internal void Close(int code, string reason)
+        {
+            lock (_order)
+            {
+                _outbound = _outbound.ContinueWith(
+                    async _ =>
+                    {
+                        try
+                        {
+                            await socket.CloseAsync(new WebSocketRouteCloseOptions { Code = code, Reason = reason }).ConfigureAwait(false);
+                        }
+                        catch (PlaywrightException)
+                        {
+                            // The page went first.
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default).Unwrap();
+            }
+        }
 
         private readonly Lock _order = new();
 

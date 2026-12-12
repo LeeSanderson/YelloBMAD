@@ -368,6 +368,42 @@ Each has a recommendation, which is the default. The dev phase decides each as a
 - `_bmad-output/implementation-artifacts/7-6-reconcile-after-a-disconnection.md`, `7-5-see-who-else-is-here.md`, `7-4-edit-a-description-at-the-same-time-as-someone-else.md`, `7-3-the-sync-channel-that-carries-no-authority.md`, `4-7-a-viewers-space-and-a-role-that-drops-beneath-you.md`
 - `_bmad-output/implementation-artifacts/deferred-work.md:24-28`, `:706-707`, `:721-722`, `:797`, `:832-835`, `:853`, `:901-902`, `:908`, `:910`, `:960`, `:1187`, `:1211`, `:1214`, `:1221`, `:1226`, `:1250`, `:1290`, `:1305`
 
+### ATDD artifacts - red-phase scaffolds already in the tree
+
+Checklist: `_bmad-output/test-artifacts/atdd-checklist-7-7-access-ends-while-the-door-is-still-open.md`. It also lists the
+stand-ins to confirm (copy constants, locators, the in-panel narration carrier), what was not scaffolded and why (AC10, the
+presence race, the after-commit proof, the buffer's Session identity), and the existing tests the implementation will turn
+red (`Access_ending_during_the_reconnect…`, `A_Role_reread_lower…`, `A_deleted_Task_is_stated_in_the_region…`).
+
+| Scaffold file | Cases | ACs | Green today |
+|---|---|---|---|
+| `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.AccessEnded.cs` | 7 (5 skipped) | AC3, AC7, AC9, AC11 | `Unsent_text_held_across_a_removal…`, `Changes_admitted_before_the_removal…` |
+| `tests/Yello.Tests.Architecture/DesignFoundationGateTests.DescriptionEditorReadonly.cs` | 3-row theory + 1 (skipped) | AC4 | none |
+| `tests/Yello.Tests.Architecture/AccessEndedClientGateTests.cs` | 3 (1 skipped) | AC4 | `No_description_field_is_inert_or_disabled`, the matcher oracle |
+| `tests/Yello.Tests.Architecture/ColorTokenContrastTests.UsedPairs.cs` (class made partial) | 2 | AC4 (Q8) | both (the three used pairs and their oracle) |
+| `tests/Yello.Tests.Architecture/RoleReconcileTests.cs` | +1 (skipped) | AC5 (bounded narration) | none |
+| `tests/Yello.Tests.Client/DescriptionEditorTests.AccessEnded.cs` | 7 (skipped) | AC1, AC2, AC3, AC4, AC6, AC8 | none |
+| `tests/Yello.Tests.Client/DescriptionEditorTests.Demotion.cs` | 2 (skipped) | AC5 | none |
+| `tests/Yello.Tests.Client/DescriptionEditorTests.TaskDeletedWhileOpen.cs` | 3 (skipped) | AC9 | none |
+
+Fakes (AC12, additive): `FakeSyncHub.Close(page, code, reason)` (queued behind frames already sent) and
+`FakeYelloApi.SendTaskDeletedToThePresent(taskId)`. Removed-while-disconnected reuses `KeepSyncDown` plus
+`ArrivalRefusals[space] = 404`.
+
+Activation order, riskiest assumption first:
+1. Client `A_burst_ending_in_4403_discloses_nothing_of_the_Space_after_the_banner` (capture before the one purge, purge
+   before announce), with the announce-first plant turning it red once.
+2. Client `Removal_mid_sentence…`, `Access_ending_with_nothing_unsent…`, `A_session_ended_close_lands_on_sign_in…`.
+3. Architecture `A_component_renders_the_description_field_readonly` and the readonly CSS gates; Client
+   `The_revoked_field_is_readonly…`, `The_banner_is_focused…`.
+4. Client `Removed_while_disconnected_resolves_to_access_ended…` (the probe).
+5. Architecture `A_drop_whose_narration_never_renders…`; Client `A_demotion_on_the_channel…`, `A_REST_Role_from_a_request_older…`.
+6. Slices `A_Task_deletion_tells_a_present_connection_that_never_joined`; the three Client Task-deleted cases.
+7. Slices AC11: the part-way Account-deletion refusal, the accept lock, the Session expiry, Q9's publishes.
+
+Activate one at a time, confirm it fails for the stated reason, then implement. A scaffold that is wrong is corrected and
+the correction recorded in the Debug Log, not deleted.
+
 ## Dev Agent Record
 
 ### Agent Model Used

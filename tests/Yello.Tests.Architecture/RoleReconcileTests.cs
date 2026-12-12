@@ -216,6 +216,28 @@ public sealed class RoleReconcileTests
         Assert.Equal("viewer", state.Current?.Role);
     }
 
+    /// <summary>
+    /// A narration that never renders holds a drop for a bounded time only: the lower Role is applied anyway, so no
+    /// request's answer waits on the narration without end. The bound is 2 s; the case allows ten before it calls the
+    /// wait unbounded.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact(Skip = "red: AC5 - DropAsync awaits the narrator with no bound")]
+    [Trait("Requirement", "FR-34")]
+    [Trait("Requirement", "FR-13")]
+    public async Task A_drop_whose_narration_never_renders_is_applied_after_the_bound()
+    {
+        using var state = InSpace(Northwind, "member");
+        var never = new TaskCompletionSource();
+
+        using var narrator = state.RegisterNarrator(_ => never.Task);
+
+        await state.ReconcileAsync(Northwind, "viewer", CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal("viewer", state.Current?.Role);
+    }
+
     private static ActiveSpaceState InSpace(Guid spaceId, string role)
     {
         var state = new ActiveSpaceState();
