@@ -732,7 +732,7 @@ HealthProbes.Map(app);
 SpaceScopedRouteCheck.EnsureEveryRouteIsResolved(app);
 
 // Refuse to start on a version catalogue that serves three versions or withdraws one early - see ApiVersionCheck.
-ApiVersionCheck.EnsureTheCatalogueHolds(ApiVersions.All);
+ApiVersionCheck.EnsureTheCatalogueHolds(ApiVersions.All, app.Services.GetRequiredService<TimeProvider>().GetUtcNow());
 
 // RunAsync, not Run: this file is already an async entry point (the connectivity check above
 // awaits), and the blocking overload would park the entry-point thread for the process

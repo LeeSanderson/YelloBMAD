@@ -82,7 +82,8 @@ public sealed partial class ApiVersionGateTests
 
     /// <summary>
     /// The literal scan's oracle: it finds a planted route constant, a subprotocol, an upper-case route, a bare stem built
-    /// by concatenation and an interpolated path, and passes the unversioned fallback and <c>/api</c>.
+    /// by concatenation, an interpolated path, a relative path and a format string, and passes the unversioned fallback and
+    /// <c>/api</c>.
     /// </summary>
     [Fact]
     [Trait("Priority", "P1")]
@@ -95,7 +96,7 @@ public sealed partial class ApiVersionGateTests
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal(["/API/V3/spaces", "/api/v", "/api/v3/spaces/", "/api/v3/spaces/{spaceId:guid}/projects", "yello.sync.v3"], planted);
+        Assert.Equal(["/API/V3/spaces", "/api/v", "/api/v3/spaces/", "/api/v3/spaces/{spaceId:guid}/projects", "/api/v{0}/spaces", "api/v3/spaces", "yello.sync.v3"], planted);
     }
 
     /// <summary>
@@ -192,6 +193,23 @@ public sealed partial class ApiVersionGateTests
         Assert.Equal([], ApiVersions.ProblemsIn(catalogue, published));
     }
 
+    /// <summary>
+    /// A withdrawal whose sunset or withdrawal date is still to come is refused by the clock, even though its dates keep
+    /// every rule; on or after both dates it passes.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "C-4")]
+    public void A_withdrawal_whose_dates_have_not_come_is_refused_by_the_clock()
+    {
+        var sunset = January.AddDays(ApiVersions.MinimumNoticeDays);
+        IReadOnlyList<ApiVersion> catalogue = [Withdrawn(1, January, sunset, sunset.AddDays(7)), new(2, ApiVersionState.Current)];
+
+        Assert.Equal([], ApiVersions.ProblemsIn(catalogue, [1, 2]));
+        Assert.Contains("v1", Assert.Single(ApiVersions.ProblemsOn(catalogue, sunset.AddDays(-1))), StringComparison.Ordinal);
+        Assert.Single(ApiVersions.ProblemsOn(catalogue, sunset.AddDays(6)));
+        Assert.Equal([], ApiVersions.ProblemsOn(catalogue, sunset.AddDays(7)));
+    }
+
     private static (IReadOnlyList<ApiVersion> Catalogue, IReadOnlyCollection<int> Published) SyntheticCatalogue(string shape)
     {
         var notice = ApiVersions.MinimumNoticeDays;
@@ -276,6 +294,6 @@ public sealed partial class ApiVersionGateTests
         return [.. templates.Concat(builders)];
     }
 
-    [GeneratedRegex(@"/api/v(\d|$)|yello\.sync\.v", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"(^|/)api/v(\d|\{|$)|yello\.sync\.v", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex VersionLiteral { get; }
 }

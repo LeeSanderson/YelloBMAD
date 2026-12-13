@@ -33,7 +33,7 @@ namespace Yello.Tests.Architecture;
 /// </para>
 /// <para>
 /// <b>Every write route the Host maps is listed here</b>, a body-less one with no members, and the Isolation suite fails a
-/// mapped write route this list does not hold. NFR-8 capacity bounds are not input shape and are not here.
+/// mapped write route this list does not hold. Capacity bounds are not input shape and are not here.
 /// </para>
 /// </remarks>
 internal static class ContractInputs
@@ -52,6 +52,35 @@ internal static class ContractInputs
     /// <returns>The inputs.</returns>
     public static IReadOnlyList<SnapshotInput> Inputs() =>
         [.. Writes().Select(write => new SnapshotInput(write.Method, write.Pattern, MembersOf(write.Record, write.Reader)))];
+
+    /// <summary>
+    /// Every contract type a request body reaches inside it, so a member of a nested object is held as the body's own are.
+    /// </summary>
+    /// <returns>The shapes, by type name.</returns>
+    public static IReadOnlyList<SnapshotShape> Shapes()
+    {
+        var shapes = new Dictionary<string, SnapshotShape>(StringComparer.Ordinal);
+        var pending = new Queue<Type>(Writes().Select(write => write.Record).OfType<Type>().SelectMany(record => ContractShapes.MembersOf(record).Reached));
+
+        while (pending.TryDequeue(out var type))
+        {
+            if (shapes.ContainsKey(ContractShapes.NameOf(type)))
+            {
+                continue;
+            }
+
+            var (members, reached) = ContractShapes.MembersOf(type);
+
+            shapes[ContractShapes.NameOf(type)] = new SnapshotShape(ContractShapes.NameOf(type), members);
+
+            foreach (var next in reached)
+            {
+                pending.Enqueue(next);
+            }
+        }
+
+        return [.. shapes.Values];
+    }
 
     /// <summary>
     /// Every closed vocabulary a route accepts.
@@ -77,6 +106,10 @@ internal static class ContractInputs
         Limit(typeof(StatusName), nameof(StatusName.MaxLength)),
         Limit(typeof(ApiTokenName), nameof(ApiTokenName.MaxLength)),
         Limit(typeof(EmailAddressRule), nameof(EmailAddressRule.MaxLength)),
+        Limit(ApplicationType("Accounts.RegisterAccount.RegisterAccountValidator"), "DisplayNameMaxLength"),
+        Limit(ApplicationType("Accounts.RegisterAccount.RegisterAccountValidator"), "PasswordMaxLength"),
+        Limit(ApplicationType("Accounts.AuthenticateAccount.AuthenticateAccountValidator"), "EmailAddressMaxLength"),
+        Limit(ApplicationType("Accounts.AuthenticateAccount.AuthenticateAccountValidator"), "PasswordMaxLength"),
         Limit(HostType("Endpoints.TaskEditBody"), "MostLabelIds"),
         Limit(HostType("Endpoints.TaskEditBody"), "LongestDueDate"),
         Limit(HostType("Endpoints.TaskDescriptionBody"), "MostChanges"),
@@ -177,4 +210,7 @@ internal static class ContractInputs
 
     private static Type HostType(string name) =>
         ProductionAssemblies.Host.GetType("Yello.Host." + name, throwOnError: true)!;
+
+    private static Type ApplicationType(string name) =>
+        ProductionAssemblies.Application.GetType("Yello.Application." + name, throwOnError: true)!;
 }

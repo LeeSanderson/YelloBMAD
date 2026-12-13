@@ -128,6 +128,8 @@ public sealed class ContractSnapshotTests
         Assert.Contains(snapshot.Vocabularies, vocabulary => vocabulary.Name == nameof(Yello.Contracts.Lists.ListSorts) && vocabulary.Values.Count > 0);
         Assert.NotEmpty(snapshot.Inputs);
         Assert.Equal(FrameTypes(), snapshot.Frames.Select(frame => frame.Name).Order(StringComparer.Ordinal));
+        Assert.Subset(snapshot.Frames.Select(frame => frame.Name).ToHashSet(StringComparer.Ordinal), ContractCompatibility.InboundFrames.ToHashSet(StringComparer.Ordinal));
+        Assert.Contains(snapshot.InputShapes ?? [], shape => shape.Name == nameof(Yello.Contracts.Spaces.SpaceStatusDestinationRequest) && shape.Members.Count > 0);
     }
 
     /// <summary>
@@ -141,6 +143,7 @@ public sealed class ContractSnapshotTests
 
         Assert.Contains(1, published);
         Assert.Equal([], ApiVersions.ProblemsIn(ApiVersions.All, published));
+        Assert.Equal([], ApiVersions.ProblemsOn(ApiVersions.All, DateTimeOffset.UtcNow));
     }
 
     /// <summary>

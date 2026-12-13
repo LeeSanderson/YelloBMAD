@@ -18,6 +18,10 @@ internal static class PlantedVersionLiteral
 
     public static string Interpolated(Guid spaceId) => $"/api/v3/spaces/{spaceId:D}";
 
+    public static string Relative() => "api/v3/spaces";
+
+    public static string Formatted(int number) => string.Format(CultureInfo.InvariantCulture, "/api/v{0}/spaces", number);
+
     public static string Fallback() => "/api/{**path}";
 
     public static string Unversioned() => "/api";

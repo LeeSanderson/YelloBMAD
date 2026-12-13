@@ -1197,8 +1197,10 @@ needs no container and runs in seconds.
     document is described by its reader's `AcceptedMembers` and `RequiredMembers`, typed from the request record, and
     `Every_document_readers_declared_members_equal_its_request_records_members` holds the two equal. A bound body is its
     record. Also the closed vocabularies (`ListSorts`, `LabelColours`, `AssignableRoles`) and the input limits, each read
-    from its constant. NFR-8 capacity bounds are not input shape and stay out.
-  - **Frames**: every sync frame of the version's subprotocol, by its `type`.
+    from its constant. NFR-8 capacity bounds are not input shape and stay out. A contract type nested inside a request
+    body (`inputShapes`) is held as the body's own members are.
+  - **Frames**: every sync frame of the version's subprotocol, by its `type`. A frame the client sends
+    (`ContractCompatibility.InboundFrames`) is compared as input; a frame the server sends, as a response.
 - **The compatibility rule** (`ContractCompatibility.Breaks`) compares the committed file with the code. Each of the
   four breaking kinds is its own kind and message:
   - **Removed:** a route, response type, frame, member or limit gone.

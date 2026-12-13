@@ -1,3 +1,5 @@
+using Yello.Contracts.Sync;
+
 namespace Yello.Tests.Architecture;
 
 /// <summary>
@@ -19,6 +21,15 @@ internal static class ContractCompatibility
     private const string TokenSurface = "token";
 
     /// <summary>
+    /// The frames a client sends and the server reads, so a change to one runs in the input direction: a new required
+    /// member or a member that stops taking <c>null</c> narrows it. The server's dispatcher serves exactly these.
+    /// </summary>
+    public static IReadOnlySet<string> InboundFrames { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        SyncFrameTypes.Join, SyncFrameTypes.Leave, SyncFrameTypes.Changes, SyncFrameTypes.Ping, SyncFrameTypes.Present, SyncFrameTypes.Absent,
+    };
+
+    /// <summary>
     /// Every breaking difference from <paramref name="committed"/> to <paramref name="current"/>.
     /// </summary>
     /// <param name="committed">The snapshot in the repository.</param>
@@ -28,7 +39,9 @@ internal static class ContractCompatibility
     [
         .. RouteBreaks(committed.Routes, current.Routes),
         .. ShapeBreaks("response", committed.Responses, current.Responses, input: false),
-        .. ShapeBreaks("frame", committed.Frames, current.Frames, input: false),
+        .. ShapeBreaks("frame", [.. committed.Frames.Where(frame => !InboundFrames.Contains(frame.Name))], current.Frames, input: false),
+        .. ShapeBreaks("frame", [.. committed.Frames.Where(frame => InboundFrames.Contains(frame.Name))], current.Frames, input: true),
+        .. ShapeBreaks("request type", committed.InputShapes ?? [], current.InputShapes ?? [], input: true),
         .. InputBreaks(committed.Inputs, current.Inputs),
         .. VocabularyBreaks(committed.Vocabularies, current.Vocabularies),
         .. LimitBreaks(committed.Limits, current.Limits),

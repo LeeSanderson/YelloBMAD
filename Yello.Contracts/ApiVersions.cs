@@ -98,6 +98,25 @@ public static class ApiVersions
         return problems;
     }
 
+    /// <summary>
+    /// Every withdrawal whose sunset or withdrawal date has not come by <paramref name="now"/>. A withdrawn entry stops
+    /// serving the moment it ships, whatever dates it states, so dates in the future would end the notice early.
+    /// </summary>
+    /// <param name="catalogue">The catalogue.</param>
+    /// <param name="now">The present instant.</param>
+    /// <returns>One line per early withdrawal, naming the version; empty when none.</returns>
+    public static IReadOnlyList<string> ProblemsOn(IReadOnlyList<ApiVersion> catalogue, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(catalogue);
+
+        return
+        [
+            .. catalogue
+                .Where(version => version.State == ApiVersionState.Withdrawn && (version.SunsetOn > now || version.WithdrawnOn > now))
+                .Select(version => $"v{version.Number} is withdrawn, but its sunset or withdrawal date has not come by {IsoDate(now)}."),
+        ];
+    }
+
     private static IEnumerable<string> ProblemsWith(ApiVersion version)
     {
         if (version.State == ApiVersionState.Current)

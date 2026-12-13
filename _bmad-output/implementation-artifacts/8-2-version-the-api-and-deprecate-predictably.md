@@ -3,7 +3,7 @@ baseline_commit: 8a8f5ffbab7c02cf1da6e6434c27cf6abf8cdffb
 ---
 # Story 8.2: Version the API and deprecate predictably
 
-Status: review
+Status: done
 
 Epic: 8, Drive Yello from a script (the second of three stories)
 Story key: `8-2-version-the-api-and-deprecate-predictably`
@@ -306,6 +306,44 @@ so that a Yello release is never an outage for me.
     to one sync class and one routing class, because the constants changed under the client.
   - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`),
     in the background, logged to `artifacts/test-runs/8-2-version-the-api-and-deprecate-predictably-develop.log`.
+
+### Review Findings
+
+Code review 2026-12-13 (Blind Hunter, Edge Case Hunter, Acceptance Auditor; diff `88510d9..d144238`). 44 raw findings,
+33 after merging: 6 patched, 20 deferred as low, 7 dismissed.
+
+- [x] [Review][Patch] Frames the client sends were compared with the response rule, so a new required member or a member that stops taking `null` on `join`/`changes`/`present`/... passed [tests/Yello.Tests.Architecture/ContractCompatibility.cs:21]
+- [x] [Review][Patch] A contract type nested in a request body (`SpaceStatusDestinationRequest` in `RemoveSpaceStatusRequest.exceptions`) was named but never described, so removing or retyping its members narrowed `v1` unseen; now `inputShapes`, compared as input [tests/Yello.Tests.Architecture/ContractInputs.cs:60]
+- [x] [Review][Patch] Account input limits (display name, password and sign-in email maximums) were missing from the snapshot's limits [tests/Yello.Tests.Architecture/ContractInputs.cs:107]
+- [x] [Review][Patch] The version-literal gate missed a relative `api/v1/...` and a format string `/api/v{0}/...`; regex widened, two plants added [tests/Yello.Tests.Architecture/ApiVersionGateTests.cs:297]
+- [x] [Review][Patch] A `Withdrawn` entry with sunset or withdrawal dates still to come passed every gate and stopped serving at once; `ApiVersions.ProblemsOn` refuses it at Host start-up (TimeProvider) and in the Architecture suite [Yello.Contracts/ApiVersions.cs:108]
+- [x] [Review][Patch] A code comment added by the diff carried a requirement id (`NFR-8`) [tests/Yello.Tests.Architecture/ContractInputs.cs:36]
+- [x] [Review][Defer] The generator ignores the version for every part but routes, though the conventions say a second version needs no test change [tests/Yello.Tests.Architecture/ContractSnapshots.cs:87] — deferred, low severity
+- [x] [Review][Defer] Input type, nullability and required-ness come from the request record, and a reader's `AcceptedMembers` list is not bound to its parsing code [tests/Yello.Tests.Architecture/ContractInputs.cs:169] — deferred, low severity
+- [x] [Review][Defer] Query parameters: the handler scan counts five scalar types, ignores `[FromHeader]`/`[FromQuery(Name)]`, and the List and Membership list read their parameters from contract constants [tests/Yello.Tests.Isolation/RouteSnapshot.cs:117] — deferred, low severity
+- [x] [Review][Defer] The response scan does not follow enums or dictionary values, and the `ProblemTypes` URIs are not a snapshot vocabulary [tests/Yello.Tests.Architecture/ContractShapes.cs:34] — deferred, low severity
+- [x] [Review][Defer] The snapshot does not link a route to the response type or status it answers with [tests/Yello.Tests.Architecture/ContractSnapshot.cs:32] — deferred, low severity
+- [x] [Review][Defer] The catalogue rules accept contradictory entries (a Current entry with dates, a Deprecated entry with `WithdrawnOn`, a number below 1, non-midnight dates) [Yello.Contracts/ApiVersions.cs:120] — deferred, low severity
+- [x] [Review][Defer] `PolicyLink` is hard-coded and untested; nothing checks it equals the operations record's anchor [Yello.Host/ApiDeprecation.cs:30] — deferred, low severity
+- [x] [Review][Defer] The Isolation route writer copies the writer settings its remark says it shares, and the route-break rule is implemented twice [tests/Yello.Tests.Isolation/RouteSnapshot.cs:35] — deferred, low severity
+- [x] [Review][Defer] The re-baseline command in the failure message uses bash `VAR=value` syntax and runs `--no-build` binaries [tests/Yello.Tests.Architecture/ContractSnapshots.cs:33] — deferred, low severity
+- [x] [Review][Defer] The operations-record version check is a loose regex over the section and does not compare the dates [tests/Yello.Tests.Architecture/OperationsRecordTests.Versions.cs:66] — deferred, low severity
+- [x] [Review][Defer] The deprecation wire test probes one 200 answer; no sibling prefix or non-200 answer through the real pipeline order [tests/Yello.Tests.Architecture/ApiVersionWireTests.cs:74] — deferred, low severity
+- [x] [Review][Defer] `FrameTypeOf` invokes each frame constructor with null/default arguments, and frames have no name-collision assert [tests/Yello.Tests.Architecture/ContractShapes.cs:177] — deferred, low severity
+- [x] [Review][Defer] The Space-first route rule recognises a Space-scoped route by the `{spaceId` parameter name [tests/Yello.Tests.Isolation/IsolationCaseListTests.Versioning.cs:426] — deferred, low severity
+- [x] [Review][Defer] The subprotocol gate compares the catalogue with itself, not with what `SyncEndpoints` offers [tests/Yello.Tests.Architecture/ApiVersionGateTests.cs:149] — deferred, low severity
+- [x] [Review][Defer] The "published version left the catalogue" rule rests on which `v*.json` files exist [tests/Yello.Tests.Architecture/ContractSnapshots.cs:74] — deferred, low severity
+- [x] [Review][Defer] Nothing asserts `Program.cs` runs the start-up catalogue check, and the Isolation version-set gate hard-codes `2` instead of `ApiVersions.MostServed` [tests/Yello.Tests.Isolation/IsolationCaseListTests.Versioning.cs:380] — deferred, low severity
+- [x] [Review][Defer] Numeric members are recorded as `integer|string` because the web defaults read numbers from strings [tests/Yello.Tests.Architecture/ContractShapes.cs:108] — deferred, low severity
+- [x] [Review][Defer] Two Deprecated entries with one number throw from `ToDictionary` in the middleware before the start-up check names them [Yello.Host/ApiDeprecation.cs:47] — deferred, low severity
+- [x] [Review][Defer] CORS does not expose `Deprecation`, `Sunset` and `Link` to a cross-origin browser caller [Yello.Host/Sessions/CrossOriginPolicy.cs:84] — deferred, low severity
+- [x] [Review][Defer] Duplicate `(method, pattern)` endpoints throw from `ToDictionary` instead of a readable gate failure [tests/Yello.Tests.Isolation/IsolationCaseListTests.Versioning.cs:462] — deferred, low severity
+
+Dismissed (7): a non-object description body cannot 500 (`TaskPositionMembers.AnyIn` checks the value kind); the
+relaxed frame lock is sound (the client's `SyncInbound.DispatchAsync`/`AnswerAsync` skip unknown types, every reader
+uses the web defaults with no `UnmappedMemberHandling`, and the relaxed gate still fails a removed, renamed or retyped
+member); the conventions heading follows the file's own pattern; the vacuity floors are measured values; the assignee
+refusal's problem type is Q9's decision; `MostServed` wrapping a const is style; the unobserved ATDD red run is recorded.
 
 ## Ledger entries carried in (`deferred-work.md`, line numbers as of `4d2f13f`)
 
@@ -824,3 +862,4 @@ Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, unattended.
 
 - 2026-12-13: Story created (bmad-create-story, unattended). Status ready-for-dev.
 - 2026-12-13: Developed (bmad-dev-story, unattended). Added the version catalogue, the route derivation, the startup check, the deprecation headers, the `v1` contract snapshot with its compatibility rule, and Q9's position refusals. Updated the spine note, conventions and the operations record. Decisions Q1-Q9 (a), all reversible. Status review.
+- 2026-12-13: Code review (bmad-code-review, unattended). 44 raw findings, 33 after merging: 6 patched (inbound frames compared as input, nested request types in the snapshot, account input limits, wider version-literal gate, withdrawal refused by the clock, a requirement id in a comment), 20 deferred as low, 7 dismissed. One full run: 4165 total, 0 failed, 18 skipped. Status done.

@@ -53,6 +53,10 @@ public sealed class ContractCompatibilityTests
         { "vocabulary-value-removed", nameof(BreakKind.Narrowed), "due-date" },
         { "query-parameter-removed", nameof(BreakKind.Narrowed), "cursor" },
         { "route-now-session-only", nameof(BreakKind.Narrowed), ProjectsRoute },
+        { "inbound-frame-required-member-added", nameof(BreakKind.Narrowed), "version" },
+        { "inbound-frame-member-no-longer-nullable", nameof(BreakKind.Narrowed), "replicaId" },
+        { "request-type-member-removed", nameof(BreakKind.Removed), "projectId" },
+        { "request-type-member-now-required", nameof(BreakKind.Narrowed), "destinationStatusId" },
     };
 
     /// <summary>
@@ -73,6 +77,9 @@ public sealed class ContractCompatibilityTests
         "nullable-response-member-now-never-null",
         "frame-member-added",
         "frame-type-added",
+        "outbound-frame-required-member-added",
+        "inbound-frame-member-now-nullable",
+        "request-type-optional-member-added",
     };
 
     /// <summary>
@@ -157,7 +164,8 @@ public sealed class ContractCompatibilityTests
         [new SnapshotInput("PATCH", TaskRoute, [.. EditMembers()])],
         [new SnapshotVocabulary("ListSorts", ["due-date", "status", "title"])],
         [new SnapshotLimit("TaskTitle.MaxLength", 200)],
-        [Welcome(WelcomeMembers())]);
+        [Welcome(WelcomeMembers()), Join(JoinMembers())],
+        [Destination(DestinationMembers())]);
 
     private static ContractSnapshot Changed(string shape) =>
         BreakingChange(shape) ?? Growth(shape) ?? throw new ArgumentOutOfRangeException(nameof(shape), shape, "Not a synthetic change this oracle knows.");
@@ -172,14 +180,14 @@ public sealed class ContractCompatibilityTests
             "response-member-removed" => baseline with { Responses = [Task(Without(TaskMembers(), "projectId"))] },
             "request-member-removed" => baseline with { Inputs = [Edit(Without(EditMembers(), "dueDate"))] },
             "frame-type-removed" => baseline with { Frames = [] },
-            "frame-member-removed" => baseline with { Frames = [Welcome(Without(WelcomeMembers(), "role"))] },
+            "frame-member-removed" => baseline with { Frames = [Welcome(Without(WelcomeMembers(), "role")), Join(JoinMembers())] },
             "response-member-renamed" => baseline with { Responses = [Task(Replaced(TaskMembers(), "title", member => member with { Name = "name" }))] },
             "request-member-renamed" => baseline with { Inputs = [Edit(Replaced(EditMembers(), "title", member => member with { Name = "heading" }))] },
-            "frame-member-renamed" => baseline with { Frames = [Welcome(Replaced(WelcomeMembers(), "role", member => member with { Name = "part" }))] },
+            "frame-member-renamed" => baseline with { Frames = [Welcome(Replaced(WelcomeMembers(), "role", member => member with { Name = "part" })), Join(JoinMembers())] },
             "response-member-retyped" => baseline with { Responses = [Task(Replaced(TaskMembers(), "title", member => member with { JsonType = "integer" }))] },
             "response-member-reformatted" => baseline with { Responses = [Task(Replaced(TaskMembers(), "dueDate", member => member with { Format = "date" }))] },
             "response-member-now-nullable" => baseline with { Responses = [Task(Replaced(TaskMembers(), "title", member => member with { Nullable = true }))] },
-            "frame-member-retyped" => baseline with { Frames = [Welcome(Replaced(WelcomeMembers(), "role", member => member with { JsonType = "integer" }))] },
+            "frame-member-retyped" => baseline with { Frames = [Welcome(Replaced(WelcomeMembers(), "role", member => member with { JsonType = "integer" })), Join(JoinMembers())] },
             "request-member-now-required" => baseline with { Inputs = [Edit(Replaced(EditMembers(), "title", member => member with { Required = true }))] },
             "request-member-no-longer-nullable" => baseline with { Inputs = [Edit(Replaced(EditMembers(), "dueDate", member => member with { Nullable = false }))] },
             "required-request-member-added" => baseline with { Inputs = [Edit(EditMembers().Append(Member("labelIds", "array", required: true)))] },
@@ -187,6 +195,10 @@ public sealed class ContractCompatibilityTests
             "vocabulary-value-removed" => baseline with { Vocabularies = [new SnapshotVocabulary("ListSorts", ["status", "title"])] },
             "query-parameter-removed" => baseline with { Routes = [Route("GET", ProjectsRoute, "token"), Route("GET", ListRoute, "token", "sort")] },
             "route-now-session-only" => baseline with { Routes = [Route("GET", ProjectsRoute, "session-only"), Route("GET", ListRoute, "token", "cursor", "sort")] },
+            "inbound-frame-required-member-added" => baseline with { Frames = [Welcome(WelcomeMembers()), Join(JoinMembers().Append(Member("version", "integer", required: true)))] },
+            "inbound-frame-member-no-longer-nullable" => baseline with { Frames = [Welcome(WelcomeMembers()), Join(Replaced(JoinMembers(), "replicaId", member => member with { Nullable = false }))] },
+            "request-type-member-removed" => baseline with { InputShapes = [Destination(Without(DestinationMembers(), "projectId"))] },
+            "request-type-member-now-required" => baseline with { InputShapes = [Destination(Replaced(DestinationMembers(), "destinationStatusId", member => member with { Required = true }))] },
             _ => null,
         };
     }
@@ -208,8 +220,11 @@ public sealed class ContractCompatibilityTests
             "vocabulary-value-added" => baseline with { Vocabularies = [new SnapshotVocabulary("ListSorts", ["created", "due-date", "status", "title"])] },
             "query-parameter-added" => baseline with { Routes = [Route("GET", ProjectsRoute, "token", "cursor"), Route("GET", ListRoute, "token", "cursor", "sort")] },
             "nullable-response-member-now-never-null" => baseline with { Responses = [Task(Replaced(TaskMembers(), "assigneeMembershipId", member => member with { Nullable = false }))] },
-            "frame-member-added" => baseline with { Frames = [Welcome(WelcomeMembers().Append(Member("server", "string")))] },
+            "frame-member-added" => baseline with { Frames = [Welcome(WelcomeMembers().Append(Member("server", "string"))), Join(JoinMembers())] },
             "frame-type-added" => baseline with { Frames = [.. baseline.Frames, new SnapshotShape("pong", [Member("type", "string")])] },
+            "outbound-frame-required-member-added" => baseline with { Frames = [Welcome(WelcomeMembers().Append(Member("server", "string", required: true))), Join(JoinMembers())] },
+            "inbound-frame-member-now-nullable" => baseline with { Frames = [Welcome(WelcomeMembers()), Join(Replaced(JoinMembers(), "taskId", member => member with { Nullable = true }))] },
+            "request-type-optional-member-added" => baseline with { InputShapes = [Destination(DestinationMembers().Append(Member("note", "string")))] },
             _ => null,
         };
     }
@@ -239,11 +254,29 @@ public sealed class ContractCompatibilityTests
         Member("type", "string"),
     ];
 
+    // A frame the client sends: the replica starts nullable, so "no longer nullable" is a change.
+    private static IEnumerable<SnapshotMember> JoinMembers() =>
+    [
+        Member("replicaId", "string", "uuid", nullable: true),
+        Member("taskId", "string", "uuid", required: true),
+        Member("type", "string"),
+    ];
+
+    private static IEnumerable<SnapshotMember> DestinationMembers() =>
+    [
+        Member("destinationStatusId", "string", "uuid", nullable: true),
+        Member("projectId", "string", "uuid", required: true),
+    ];
+
     private static SnapshotRoute Route(string method, string pattern, string surface, params string[] query) => new(method, pattern, surface, query);
 
     private static SnapshotShape Task(IEnumerable<SnapshotMember> members) => new("TaskResponse", [.. members]);
 
     private static SnapshotShape Welcome(IEnumerable<SnapshotMember> members) => new("welcome", [.. members]);
+
+    private static SnapshotShape Join(IEnumerable<SnapshotMember> members) => new("join", [.. members]);
+
+    private static SnapshotShape Destination(IEnumerable<SnapshotMember> members) => new("SpaceStatusDestinationRequest", [.. members]);
 
     private static SnapshotInput Edit(IEnumerable<SnapshotMember> members) => new("PATCH", TaskRoute, [.. members]);
 

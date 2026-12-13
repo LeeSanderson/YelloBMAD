@@ -11,6 +11,7 @@ namespace Yello.Tests.Architecture;
 /// <param name="Vocabularies">Every closed set of values a route accepts.</param>
 /// <param name="Limits">Every input limit, read from its source constant.</param>
 /// <param name="Frames">Every sync frame type, by its <c>type</c>, with its JSON members.</param>
+/// <param name="InputShapes">Every contract type a request body reaches inside it, by name, with its JSON members.</param>
 internal sealed record ContractSnapshot(
     int Version,
     IReadOnlyList<SnapshotRoute> Routes,
@@ -18,7 +19,8 @@ internal sealed record ContractSnapshot(
     IReadOnlyList<SnapshotInput> Inputs,
     IReadOnlyList<SnapshotVocabulary> Vocabularies,
     IReadOnlyList<SnapshotLimit> Limits,
-    IReadOnlyList<SnapshotShape> Frames);
+    IReadOnlyList<SnapshotShape> Frames,
+    IReadOnlyList<SnapshotShape>? InputShapes = null);
 
 /// <summary>
 /// One mapped route.

@@ -166,7 +166,12 @@ internal static class ContractShapes
 
     private static bool Contract(Type type) => type.Assembly == ProductionAssemblies.Contracts && type.IsClass;
 
-    private static string NameOf(Type type) => type.IsNested ? $"{type.DeclaringType!.Name}.{type.Name}" : type.Name;
+    /// <summary>
+    /// The name a contract type has in the snapshot: a nested type under its declaring type.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <returns>The name.</returns>
+    public static string NameOf(Type type) => type.IsNested ? $"{type.DeclaringType!.Name}.{type.Name}" : type.Name;
 
     // The frame's own default, read from an instance built with every constructor argument at its default.
     private static string FrameTypeOf(Type frame)

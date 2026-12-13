@@ -1989,6 +1989,14 @@
       "maximum": 100
     },
     {
+      "name": "AuthenticateAccountValidator.EmailAddressMaxLength",
+      "maximum": 254
+    },
+    {
+      "name": "AuthenticateAccountValidator.PasswordMaxLength",
+      "maximum": 4096
+    },
+    {
       "name": "EmailAddressRule.MaxLength",
       "maximum": 254
     },
@@ -2015,6 +2023,14 @@
     {
       "name": "ProjectName.MaxLength",
       "maximum": 100
+    },
+    {
+      "name": "RegisterAccountValidator.DisplayNameMaxLength",
+      "maximum": 128
+    },
+    {
+      "name": "RegisterAccountValidator.PasswordMaxLength",
+      "maximum": 4096
     },
     {
       "name": "SpaceName.MaxLength",
@@ -2429,6 +2445,27 @@
           "jsonType": "string",
           "nullable": false,
           "required": false
+        }
+      ]
+    }
+  ],
+  "inputShapes": [
+    {
+      "name": "SpaceStatusDestinationRequest",
+      "members": [
+        {
+          "name": "destinationStatusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "projectId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
         }
       ]
     }
