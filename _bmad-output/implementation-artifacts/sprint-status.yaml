@@ -139,7 +139,7 @@ development_status:
   epic-6-retrospective: optional
 
   # Epic 7: Write the same Task at the same time — and lose access the moment access ends
-  epic-7: in-progress
+  epic-7: done
   7-1-the-merge-port-and-its-conformance-suite: done
   7-2-a-task-has-a-description-stored-as-an-append-only-log: done
   7-3-the-sync-channel-that-carries-no-authority: done
