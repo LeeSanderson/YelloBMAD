@@ -191,18 +191,77 @@ public static class SyncWire
         return OpenAsync(client, session, spaceId, origin, overHttp2: true);
     }
 
-    private static async Task<SyncSocket> OpenAsync(HttpClient client, WireSession session, Guid spaceId, string origin, bool overHttp2)
+    /// <summary>
+    /// Sends the extended <c>CONNECT</c> upgrade and reads only its status, for the cases that assert a refusal over HTTP/2:
+    /// a refused WebSocket hides the body, so the status is what the client can see.
+    /// </summary>
+    /// <param name="client">The started Host's client, whose base address the socket follows.</param>
+    /// <param name="session">The session whose cookies are sent.</param>
+    /// <param name="spaceId">The Space.</param>
+    /// <param name="origin">The <c>Origin</c>, or <c>null</c> for none.</param>
+    /// <returns>The upgrade's status: <c>200</c> when it was accepted.</returns>
+    public static Task<HttpStatusCode> UpgradeStatusOverHttp2Async(HttpClient client, WireSession session, Guid spaceId, string? origin)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(session);
+
+        return UpgradeStatusAsync(client, session, spaceId, origin);
+    }
+
+    private static async Task<HttpStatusCode> UpgradeStatusAsync(HttpClient client, WireSession session, Guid spaceId, string? origin)
+    {
+        using var socket = NewSocket(session, origin);
+        using var invoker = Http2Invoker(socket, client);
+        using var deadline = new CancellationTokenSource(ReceiveDeadline);
+
+        try
+        {
+            await socket.ConnectAsync(SocketUriOf(client, spaceId), invoker, deadline.Token).ConfigureAwait(false);
+            socket.Abort();
+        }
+        catch (WebSocketException)
+        {
+            // A refused upgrade throws; its status is still collected on the socket.
+        }
+
+        return socket.HttpStatusCode;
+    }
+
+    private static ClientWebSocket NewSocket(WireSession session, string? origin)
     {
         var socket = new ClientWebSocket();
 
         socket.Options.AddSubProtocol(Protocol);
         socket.Options.CollectHttpResponseDetails = true;
-        socket.Options.SetRequestHeader("Origin", origin);
+
+        if (origin is not null)
+        {
+            socket.Options.SetRequestHeader("Origin", origin);
+        }
 
         if (session.Cookies.Count > 0)
         {
             socket.Options.SetRequestHeader("Cookie", string.Join("; ", session.Cookies.Select(pair => $"{pair.Key}={pair.Value}")));
         }
+
+        return socket;
+    }
+
+    // HTTP/2 needs an invoker, which takes the TLS settings the socket's own options may not then carry.
+    private static HttpMessageInvoker Http2Invoker(ClientWebSocket socket, HttpClient client)
+    {
+        socket.Options.HttpVersion = HttpVersion.Version20;
+        socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
+
+        return new HttpMessageInvoker(new SocketsHttpHandler
+        {
+            SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => client.BaseAddress?.IsLoopback == true },
+        });
+    }
+
+    private static async Task<SyncSocket> OpenAsync(HttpClient client, WireSession session, Guid spaceId, string origin, bool overHttp2)
+    {
+        var socket = NewSocket(session, origin);
 
         using var deadline = new CancellationTokenSource(ReceiveDeadline);
 
@@ -215,15 +274,8 @@ public static class SyncWire
             return new SyncSocket(socket);
         }
 
-        socket.Options.HttpVersion = HttpVersion.Version20;
-        socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
-
-        // HTTP/2 needs an invoker, which takes the TLS settings the socket's own options may not then carry. The invoker
-        // carries the connection, so the socket owns it.
-        var invoker = new HttpMessageInvoker(new SocketsHttpHandler
-        {
-            SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => client.BaseAddress?.IsLoopback == true },
-        });
+        // The invoker carries the connection, so the socket owns it.
+        var invoker = Http2Invoker(socket, client);
 
         try
         {

@@ -4,7 +4,7 @@ baseline_commit: 239f9ef7ac9f36055d64a7dcd8a3a86f011fb57d
 
 # Story 7.8: Prove revocation on a live session
 
-Status: review
+Status: done
 
 Epic: 7 — Write the same Task at the same time, and lose access the moment access ends (the last of eight stories)
 Story key: `7-8-prove-revocation-on-a-live-session`
@@ -229,6 +229,48 @@ So that the requirement the product is judged on is measured rather than believe
     `*DescriptionEditorTests*`, because the routing is shared.
   - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`),
     in the background, logged to `artifacts/test-runs/7-8-prove-revocation-on-a-live-session-develop.log`.
+
+### Review Findings
+
+Code review 2026-12-13, range `483243f..HEAD`, three layers (Blind Hunter, Edge Case Hunter, Acceptance Auditor):
+51 raw findings, 38 after merging duplicates. 9 patched, 18 deferred as low, 2 already on the ledger, 9 dismissed.
+
+- [x] [Review][Patch] The authorisation-state gate skipped every auto-property backing field, so `static Dictionary<,> Roles { get; }` passed; only fields of compiler-generated types are skipped now, and the oracle plants an auto-property cache [tests/Yello.Tests.Architecture/AuthorisationStateGateTests.cs:184] (high)
+- [x] [Review][Patch] The gate's singleton check saw only a closed list of concrete collections and `AddSingleton<T>` in `Program.cs`: it now flags writable singleton fields and interface-typed or other collections and caches, reads `TryAddSingleton`, `typeof` and `new` registrations across the Host's sources, and passes a solution type only when all its state is readonly and immutable (one hand-reviewed sentinel, `IdempotentRequest.None`) [tests/Yello.Tests.Architecture/AuthorisationStateGateTests.cs:63]
+- [x] [Review][Patch] The anti-forgery exemption for an extended-`CONNECT` WebSocket held on any endpoint; it now holds only on the sync channel's endpoint, the one with an `Origin` check [Yello.Host/Sessions/AntiforgeryRequirement.cs:131]
+- [x] [Review][Patch] The HTTP/2 upgrade had only a positive test: `The_upgrade_over_HTTP_2_is_refused_as_the_HTTP_1_1_upgrade_is` holds a foreign and an absent `Origin` `403`, a non-member Space `404` and no Session `401` over extended `CONNECT` [tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.Sync.cs:121]
+- [x] [Review][Patch] The demotion browser case accepted any `refused` frame, which the reconnect's own refused rejoin could supply; it now waits for one `insufficient-role` refusal for the held Task per released frame, counted from the release [tests/Yello.Tests.Client/RevocationLiveSessionTests.cs:157]
+- [x] [Review][Patch] The two-Host oracle passed vacuously when the removal itself took over 1 s; it now also requires no close a full limit after the removal answered [tests/Yello.Tests.Revocation/RevocationTimingTests.cs:99]
+- [x] [Review][Patch] Requirement ids in new code comments ("SM-2 is judged…", "NFR-2's live-session clause") [tests/Yello.Tests.Revocation/RevocationCaseTests.cs:54, tests/Yello.Tests.Revocation/RevocationTimingTests.cs:11]
+- [x] [Review][Patch] AC6's structural gates were not cited; the "Revocation timing" conventions now name them, the oracle's second wait and the HTTP/2 refusals [tests/TESTING-CONVENTIONS.md:1121]
+- [x] [Review][Patch] P-6 and P-7 explicitly need Lee's call but were re-owned to the retrospective; re-owned to Lee [_bmad-output/implementation-artifacts/deferred-work.md:1270]
+- [x] [Review][Defer] Removal case: the release is 0 by construction (the server socket closed), so the class summary's "released to the server" overstates it for the removal [tests/Yello.Tests.Client/RevocationLiveSessionTests.cs:20] — deferred, low severity
+- [x] [Review][Defer] Browser cases: the readonly text and the Viewer narration are checked after the clock stops (same render as the timed element), and "the description shown as text" is not asserted [tests/Yello.Tests.Client/RevocationLiveSessionTests.cs:106] — deferred, low severity
+- [x] [Review][Defer] `SyncProxy` hold flag and `Release` are not synchronised with the page callback, and frame types are matched by substring [tests/Yello.Tests.Client/SyncProxy.cs:75] — deferred, low severity
+- [x] [Review][Defer] `SentCount` counts only the test's own sends (so the watched-socket check cannot fail) and is incremented before the send [tests/Yello.Tests.Shared/SyncWire.cs:466] — deferred, low severity
+- [x] [Review][Defer] `MeasureAsync` reports a cancelled run as "no close", and an abandoned drain can fault unobserved [tests/Yello.Tests.Revocation/RevocationCases.Timing.cs:84] — deferred, low severity
+- [x] [Review][Defer] The oracle fact lacks `[Trait("BurnIn", "100x")]` [tests/Yello.Tests.Revocation/RevocationTimingTests.cs:82] — deferred, low severity
+- [x] [Review][Defer] "Same Token, no reissue" is shown by a Token count of 1, not by plaintext identity [tests/Yello.Tests.Revocation/RevocationCases.HeldEdits.cs] — deferred, low severity
+- [x] [Review][Defer] The timing theory asserts the close code but not the reason [tests/Yello.Tests.Revocation/RevocationTimingTests.cs:72] — deferred, low severity
+- [x] [Review][Defer] The gate matches namespaces exactly, so a future sub-namespace of `Spaces`/`Sessions`/`ApiTokens` is unscanned [tests/Yello.Tests.Architecture/AuthorisationStateGateTests.cs:128] — deferred, low severity
+- [x] [Review][Defer] An already-closed ledger entry (property-harness `Withdraw`/load) was re-owned [_bmad-output/implementation-artifacts/deferred-work.md] — deferred, low severity
+- [x] [Review][Defer] The Q7 served-to-drop figure is taken client side, not from the Host log [story Debug Log] — deferred, low severity
+- [x] [Review][Defer] Spine notes dated 2026-12-12 for 7.8 work of 2026-12-13; conventions heading "added by story 7.8" [ARCHITECTURE-SPINE.md:153, tests/TESTING-CONVENTIONS.md:1089] — deferred, low severity
+- [x] [Review][Defer] On the still-writing rows the resend is a fresh change with the same text, not the held frame [tests/Yello.Tests.Revocation/RevocationCases.HeldEdits.cs] — deferred, low severity
+- [x] [Review][Defer] The real-host session-end case now runs against a do-nothing socket, and duplicates the sync-address regex [tests/Yello.Tests.Client/RealHostBrowserTests.cs] — deferred, low severity
+- [x] [Review][Defer] Minor test code: a garbled vacuity-guard comment, `JoinedAsync` pass-through, `SyncWatch.DisposeAsync` keeps its replica, the hard-coded pushed list [tests/Yello.Tests.Revocation/RevocationCaseTests.cs] — deferred, low severity
+- [x] [Review][Defer] `EndedSessionRows` and `RowsWithAnotherMember` are kept by hand, so a new row can miss them [tests/Yello.Tests.Revocation/RevocationCases.HeldEdits.cs:28] — deferred, low severity
+- [x] [Review][Defer] The poller plant turned 1 of 9 rows red; with a random timer phase a rerun might not [story Debug Log] — deferred, low severity
+- [x] [Review][Defer] Ledger `:1321` and `:1296` closed on idle local samples [_bmad-output/implementation-artifacts/deferred-work.md] — deferred, low severity
+- [x] [Review][Defer] Held-edit floor `admittedBefore` is read after the event and the V-6 check is conditional [tests/Yello.Tests.Revocation/RevocationCases.HeldEdits.cs] — deferred, already on the ledger (sweep)
+- [x] [Review][Defer] Whether the deployed ingress sends the Host an extended `CONNECT` is unmeasured [Yello.Host/Sync/SyncEndpoints.cs] — deferred, already on the ledger (Lee)
+
+Dismissed (9): the production fix's scope (AC4 cannot pass without it; recorded in the story, spine and ledger); the
+resend persisting at a Role that still edits (the AC's "as the row's Role dictates"); the held edit on a third connection
+(recorded D2); a plain `CONNECT` entering the pipeline (refused `400` before resolution by the upgrade filter); the
+Application layer outside the gate (AC7 names the scanned set); `_serverClosed` reset by a reconnect (the client purges
+and does not reconnect after `4403`); ids in an assertion message and in the summary of the test that asserts those
+traits (data, not comments); the other retrospective re-owns (a valid owner).
 
 ## Ledger entries carried in (`deferred-work.md`, line numbers as of `63dd1eb`)
 
@@ -691,3 +733,8 @@ Each decision is reversible; each line can be cut on its own.
   - FR-34, FR-36, NFR-2, SM-2. Plants: poller, plant 10, Q5, HTTP/2 route. AC7 gate green with `FrozenSet`.
   - Ledger: `:835`, `:1233` closed; `:910-911` noted; `:1296`, `:1321` closed accepted; `:1247` re-owned to sweep; 41
     epic 7 entries re-owned to epic-7-retrospective; 3 new deferrals.
+- 2026-12-13: Code review. Status done. 51 raw findings, 38 after merging: 9 patched, 18 deferred as low, 2 already on the ledger, 9 dismissed.
+  - Dominant finding: the AC7 gate skipped auto-property backing fields, so a `static Dictionary<,> Roles { get; }` cache passed. The gate now scans them, flags writable singleton fields and more holder types, and reads every Host singleton registration form.
+  - The anti-forgery exemption for an extended-`CONNECT` WebSocket now holds only on the sync channel's endpoint, and the HTTP/2 upgrade's refusals (`403` Origin, `404` non-member, `401` no Session) are tested.
+  - Demotion browser case waits for one `insufficient-role` refusal per released frame; the two-Host oracle cannot pass on a slow removal; P-6/P-7 re-owned to Lee.
+  - One full run with the browser suite: 4018 total, 4000 passed, 0 failed, 18 skipped (`artifacts/test-runs/7-8-prove-revocation-on-a-live-session-review.log`).

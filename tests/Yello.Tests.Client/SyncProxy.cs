@@ -23,7 +23,11 @@ internal sealed class SyncProxy
 
     private readonly TaskCompletionSource _firstHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private readonly ConcurrentDictionary<string, TaskCompletionSource> _awaited = new(StringComparer.Ordinal);
+    private readonly Lock _fromServerGate = new();
+
+    private readonly List<string> _fromServer = [];
+
+    private readonly List<(Func<IReadOnlyList<string>, bool> Seen, TaskCompletionSource Done)> _awaited = [];
 
     private IWebSocketRoute? _server;
 
@@ -90,12 +94,40 @@ internal sealed class SyncProxy
     }
 
     /// <summary>
-    /// Completes when the server next sends the page a frame of <paramref name="type"/>.
+    /// How many text frames the server has sent the page, on every socket so far.
     /// </summary>
-    /// <param name="type">The frame type.</param>
+    public int ServerFrameCount
+    {
+        get
+        {
+            lock (_fromServerGate)
+            {
+                return _fromServer.Count;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Completes once the text frames the server has sent the page, in order, satisfy <paramref name="seen"/>.
+    /// </summary>
+    /// <param name="seen">The condition, re-read after every frame.</param>
     /// <returns>The wait.</returns>
-    public Task ServerSendsAsync(string type) =>
-        _awaited.GetOrAdd(type, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+    public Task ServerSendsAsync(Func<IReadOnlyList<string>, bool> seen)
+    {
+        lock (_fromServerGate)
+        {
+            if (seen(_fromServer))
+            {
+                return Task.CompletedTask;
+            }
+
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            _awaited.Add((seen, done));
+
+            return done.Task;
+        }
+    }
 
     private static bool IsOfType(string text, string type) =>
         text.Contains($"\"type\":\"{type}\"", StringComparison.Ordinal);
@@ -150,12 +182,10 @@ internal sealed class SyncProxy
         {
             if (frame.Text is { } text)
             {
-                foreach (var (type, awaited) in _awaited)
+                lock (_fromServerGate)
                 {
-                    if (IsOfType(text, type) && awaited.TrySetResult())
-                    {
-                        _awaited.TryRemove(type, out _);
-                    }
+                    _fromServer.Add(text);
+                    _awaited.RemoveAll(awaited => awaited.Seen(_fromServer) && awaited.Done.TrySetResult());
                 }
             }
 

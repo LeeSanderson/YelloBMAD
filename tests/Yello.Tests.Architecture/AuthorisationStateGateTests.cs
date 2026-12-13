@@ -44,11 +44,26 @@ public sealed class AuthorisationStateGateTests
     private static readonly string[] MutableHolders =
     [
         "System.Collections.Generic.Dictionary`2",
+        "System.Collections.Generic.IDictionary`2",
+        "System.Collections.Generic.SortedDictionary`2",
+        "System.Collections.Generic.SortedList`2",
         "System.Collections.Concurrent.ConcurrentDictionary`2",
         "System.Collections.Generic.HashSet`1",
+        "System.Collections.Generic.SortedSet`1",
+        "System.Collections.Generic.ISet`1",
         "System.Collections.Generic.List`1",
+        "System.Collections.Generic.IList`1",
+        "System.Collections.Generic.ICollection`1",
+        "System.Collections.Generic.LinkedList`1",
+        "System.Collections.Generic.Queue`1",
+        "System.Collections.Generic.Stack`1",
+        "System.Collections.Concurrent.ConcurrentBag`1",
+        "System.Collections.Concurrent.ConcurrentQueue`1",
+        "System.Collections.Concurrent.ConcurrentStack`1",
         "System.Lazy`1",
         "Microsoft.Extensions.Caching.Memory.MemoryCache",
+        "Microsoft.Extensions.Caching.Memory.IMemoryCache",
+        "Microsoft.Extensions.Caching.Distributed.IDistributedCache",
         "System.Runtime.Caching.MemoryCache",
     ];
 
@@ -58,9 +73,19 @@ public sealed class AuthorisationStateGateTests
         "System.Type", "System.Text.RegularExpressions.Regex", "System.Text.CompositeFormat",
     ];
 
+    // Fields the IL cannot prove immutable, read and passed by hand. `IdempotentRequest.None` is an all-null sentinel: its
+    // `IResult` member is an interface the scan cannot see through, and it is null.
+    private static readonly string[] ReviewedFields =
+    [
+        "Yello.Host.Spaces.ActiveSpaceResolution/IdempotentRequest::<None>k__BackingField",
+    ];
+
     private static readonly string[] ImmutableNamespaces = ["System.Collections.Frozen", "System.Collections.Immutable"];
 
-    private static readonly Regex SingletonRegistration = new(@"AddSingleton<\s*(?:[\w.]+\s*,\s*)?([\w.]+)\s*>", RegexOptions.None, TimeSpan.FromSeconds(1));
+    private static readonly Regex SingletonRegistration = new(
+        @"(?:Try)?AddSingleton(?:<\s*(?:[\w.]+\s*,\s*)?(?<type>[\w.]+)\s*>|\(\s*typeof\(\s*(?<type>[\w.]+)\s*\)|\(\s*new\s+(?<type>[\w.]+)\s*\()",
+        RegexOptions.None,
+        TimeSpan.FromSeconds(1));
 
     /// <summary>
     /// The authorisation path holds no mutable static field and no singleton-held collection or cache.
@@ -109,8 +134,11 @@ public sealed class AuthorisationStateGateTests
             .SelectMany(type => OffendingFields(type, type.Name == nameof(PlantedSingletonRoles)))
             .ToList();
 
-        Assert.Contains(planted, offender => offender.Contains("PlantedRoleCache::Roles", StringComparison.Ordinal));
-        Assert.Contains(planted, offender => offender.Contains("PlantedSingletonRoles::_roles", StringComparison.Ordinal));
+        Assert.Contains(planted, offender => offender.Contains("PlantedRoleCache::Roles ", StringComparison.Ordinal));
+        Assert.Contains(planted, offender => offender.Contains("PlantedRoleCache::<RolesByProperty>k__BackingField", StringComparison.Ordinal));
+        Assert.Contains(planted, offender => offender.Contains("PlantedSingletonRoles::_roles ", StringComparison.Ordinal));
+        Assert.Contains(planted, offender => offender.Contains("PlantedSingletonRoles::_rolesByInterface", StringComparison.Ordinal));
+        Assert.Contains(planted, offender => offender.Contains("PlantedSingletonRoles::_lastRole", StringComparison.Ordinal));
         Assert.DoesNotContain(planted, offender => offender.Contains("Limit", StringComparison.Ordinal));
         Assert.Null(PlantedRoleCache.RoleOf(Guid.Empty));
         Assert.Null(new PlantedSingletonRoles().RoleOf(Guid.Empty));
@@ -131,12 +159,20 @@ public sealed class AuthorisationStateGateTests
 
     private static IEnumerable<string> OffendingFields(TypeDefinition type, bool isSingleton) =>
         type.Fields
-            .Where(field => !IsCompilerGenerated(field))
-            .Where(field => field.IsStatic ? IsMutableStatic(field) : isSingleton && HoldsMutableState(field.FieldType))
+            .Where(field => !IsInCompilerGeneratedType(field) && !ReviewedFields.Contains($"{type.FullName}::{field.Name}", StringComparer.Ordinal))
+            .Where(field => field.IsStatic ? IsMutableStatic(field) : isSingleton && IsMutableSingletonField(field))
             .Select(field => $"{type.FullName}::{field.Name} ({field.FieldType.FullName})");
 
     private static bool IsMutableStatic(FieldDefinition field) =>
         !field.HasConstant && (!field.IsInitOnly || HoldsMutableState(field.FieldType) || !IsImmutable(field.FieldType));
+
+    // A captured primary-constructor parameter is a writable field in IL, but the language never assigns it after
+    // construction, so a singleton's injected services are not state. What it holds is still checked.
+    private static bool IsMutableSingletonField(FieldDefinition field) =>
+        (!field.IsInitOnly && !IsCapturedParameter(field)) || HoldsMutableState(field.FieldType);
+
+    private static bool IsCapturedParameter(FieldDefinition field) =>
+        field.Name.StartsWith('<') && field.Name.EndsWith(">P", StringComparison.Ordinal);
 
     private static bool HoldsMutableState(TypeReference type)
     {
@@ -150,7 +186,9 @@ public sealed class AuthorisationStateGateTests
         return MutableHolders.Contains(name, StringComparer.Ordinal) || type.IsArray;
     }
 
-    private static bool IsImmutable(TypeReference type)
+    private static bool IsImmutable(TypeReference type) => IsImmutable(type, []);
+
+    private static bool IsImmutable(TypeReference type, HashSet<string> visiting)
     {
         if (type.IsPrimitive || ImmutableTypes.Contains(type.FullName, StringComparer.Ordinal))
         {
@@ -166,7 +204,45 @@ public sealed class AuthorisationStateGateTests
 
         var definition = SafeResolve(element);
 
-        return definition is not null && definition.IsEnum;
+        if (definition is null)
+        {
+            return false;
+        }
+
+        if (definition.IsEnum)
+        {
+            return true;
+        }
+
+        // A solution type is immutable when every instance field it holds is readonly and immutable, so a marker such as
+        // a stateless `Instance` passes while a holder of anything writable does not. Base types count too.
+        return definition.Module.Assembly.Name.Name.StartsWith("Yello.", StringComparison.Ordinal)
+            && !definition.IsInterface
+            && !definition.IsAbstract
+            && HasOnlyImmutableState(definition, visiting);
+    }
+
+    private static bool HasOnlyImmutableState(TypeDefinition definition, HashSet<string> visiting)
+    {
+        if (!visiting.Add(definition.FullName))
+        {
+            return true;
+        }
+
+        for (var current = definition; current is not null && current.FullName != "System.Object"; current = current.BaseType is null ? null : SafeResolve(current.BaseType))
+        {
+            if (!current.Module.Assembly.Name.Name.StartsWith("Yello.", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (current.Fields.Any(field => !field.IsStatic && (!field.IsInitOnly || HoldsMutableState(field.FieldType) || !IsImmutable(field.FieldType, visiting))))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static TypeDefinition? SafeResolve(TypeReference type)
@@ -181,14 +257,14 @@ public sealed class AuthorisationStateGateTests
         }
     }
 
-    private static bool IsCompilerGenerated(FieldDefinition field) =>
-        field.Name.StartsWith('<')
-        || field.DeclaringType.Name.StartsWith('<')
-        || field.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.Runtime.CompilerServices.CompilerGeneratedAttribute");
+    // Only a compiler-generated type's own fields are skipped (lambda caches, state machines). An auto-property's backing
+    // field is compiler-generated too, but it is the property's state, so it is scanned like any field.
+    private static bool IsInCompilerGeneratedType(FieldDefinition field) =>
+        field.DeclaringType.Name.StartsWith('<');
 
     /// <summary>
     /// The simple names of every type registered as a singleton: by the infrastructure's composition method, read from the
-    /// container it builds, and by the Host's <c>Program.cs</c>, read from its text because top-level statements offer no
+    /// container it builds, and by the Host's sources, read from their text because top-level statements offer no
     /// composition method to call.
     /// </summary>
     private static HashSet<string> SingletonTypeNames()
@@ -196,16 +272,22 @@ public sealed class AuthorisationStateGateTests
         var names = new ServiceCollection()
             .AddYelloInfrastructure(connectionString: null)
             .Where(descriptor => descriptor.Lifetime == ServiceLifetime.Singleton)
-            .SelectMany(descriptor => new[] { descriptor.ServiceType, descriptor.ImplementationType })
+            .SelectMany(descriptor => new[] { descriptor.ServiceType, descriptor.ImplementationType, descriptor.ImplementationInstance?.GetType() })
             .OfType<Type>()
             .Select(type => type.Name)
             .ToHashSet(StringComparer.Ordinal);
 
-        var program = File.ReadAllText(Path.Combine(RepositoryLayout.Root.FullName, "Yello.Host", "Program.cs"));
+        var host = Path.Combine(RepositoryLayout.Root.FullName, "Yello.Host");
+        var sources = Directory.EnumerateFiles(host, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
 
-        foreach (Match match in SingletonRegistration.Matches(program))
+        foreach (var source in sources)
         {
-            names.Add(match.Groups[1].Value.Split('.')[^1]);
+            foreach (Match match in SingletonRegistration.Matches(File.ReadAllText(source)))
+            {
+                names.Add(match.Groups["type"].Value.Split('.')[^1]);
+            }
         }
 
         // Vacuity guard: the Host registers the Space request establishment as a singleton, so a read that misses it is

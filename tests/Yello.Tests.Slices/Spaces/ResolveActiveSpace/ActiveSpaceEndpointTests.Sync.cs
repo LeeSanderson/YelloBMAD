@@ -119,6 +119,45 @@ public sealed partial class ActiveSpaceEndpointTests
     }
 
     /// <summary>
+    /// The HTTP/2 upgrade is exempt from anti-forgery, so the channel's own refusals are all that stand in front of it: a
+    /// foreign or absent <c>Origin</c> is <c>403</c>, a Space the Account is not a Member of is the boundary <c>404</c>, and no
+    /// Session is <c>401</c>, exactly as on the HTTP/1.1 upgrade.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    [Trait("Requirement", "AD-3")]
+    [Trait("Requirement", "AD-7")]
+    public async Task The_upgrade_over_HTTP_2_is_refused_as_the_HTTP_1_1_upgrade_is()
+    {
+        var database = Available();
+        var wire = Wire();
+        var foreignSpace = Guid.NewGuid();
+        HttpStatusCode? foreignOrigin = null;
+        HttpStatusCode? noOrigin = null;
+        HttpStatusCode? notAMember = null;
+        HttpStatusCode? noSession = null;
+
+        await fixture.Hosts.RunAsync(fixture.ConnectionString!, Configured, async client =>
+        {
+            var world = await SyncWorldAsync(client, database, wire, "member");
+            var strangerAddress = RandomAddress();
+
+            _ = await SignedInAsync(client, strangerAddress);
+            await SeedAssignableSpaceAsync(database, foreignSpace, "Foreign " + Suffix(), await AccountIdOfAsync(database, strangerAddress));
+
+            foreignOrigin = await SyncWire.UpgradeStatusOverHttp2Async(client, world.Editor, world.SpaceId, ForeignOrigin);
+            noOrigin = await SyncWire.UpgradeStatusOverHttp2Async(client, world.Editor, world.SpaceId, origin: null);
+            notAMember = await SyncWire.UpgradeStatusOverHttp2Async(client, world.Editor, foreignSpace, ClientOrigin);
+            noSession = await SyncWire.UpgradeStatusOverHttp2Async(client, new WireSession(client), world.SpaceId, ClientOrigin);
+        });
+
+        Assert.Equal(HttpStatusCode.Forbidden, foreignOrigin);
+        Assert.Equal(HttpStatusCode.Forbidden, noOrigin);
+        Assert.Equal(HttpStatusCode.NotFound, notAMember);
+        Assert.Equal(HttpStatusCode.Unauthorized, noSession);
+    }
+
+    /// <summary>
     /// While a socket is open, no session of the Host's holds a transaction in this database: the upgrade's unit of work
     /// committed before the socket was accepted. A Role change of the connected Member, which takes the Memberships lock
     /// Exclusive, answers without waiting.

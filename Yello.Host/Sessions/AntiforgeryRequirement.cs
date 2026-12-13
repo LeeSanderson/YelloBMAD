@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.Features;
 using Yello.Contracts;
 using Yello.Host.ApiTokens;
+using Yello.Host.Sync;
 
 namespace Yello.Host.Sessions;
 
@@ -126,12 +127,14 @@ internal static class AntiforgeryRequirement
     /// <summary>
     /// An HTTP/2 WebSocket upgrade, which arrives as an extended <c>CONNECT</c>: the same request as the HTTP/1.1 upgrade's
     /// <c>GET</c>, which is safe here. A browser cannot attach the anti-forgery header to either, and the channel's own
-    /// <c>Origin</c> check is what refuses a third-party page.
+    /// <c>Origin</c> check is what refuses a third-party page, so only the channel's endpoint is exempt: any other route
+    /// that came to accept <c>CONNECT</c> would have no such check.
     /// </summary>
     private static bool IsWebSocketOverHttp2(HttpContext context) =>
         HttpMethods.IsConnect(context.Request.Method)
         && context.Features.Get<IHttpExtendedConnectFeature>() is { IsExtendedConnect: true } connect
-        && string.Equals(connect.Protocol, "websocket", StringComparison.OrdinalIgnoreCase);
+        && string.Equals(connect.Protocol, "websocket", StringComparison.OrdinalIgnoreCase)
+        && context.GetEndpoint()?.Metadata.GetMetadata<SyncChannelEndpoint>() is not null;
 
     private static async ValueTask<object?> ValidateAsync(
         EndpointFilterInvocationContext context,

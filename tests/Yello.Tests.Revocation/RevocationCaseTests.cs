@@ -51,7 +51,7 @@ public sealed class RevocationCaseTests(RevocationWorldFixture fixture) : IClass
     }
 
     /// <summary>
-    /// SM-2 is judged on 100% of the tested cases, so no revocation row is skipped or pending.
+    /// The release gate is judged on every tested case, so no revocation row is skipped or pending.
     /// </summary>
     [Fact]
     [Trait("Requirement", "SM-2")]

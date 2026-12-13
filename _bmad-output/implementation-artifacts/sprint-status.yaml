@@ -147,7 +147,7 @@ development_status:
   7-5-see-who-else-is-here: done
   7-6-reconcile-after-a-disconnection: done
   7-7-access-ends-while-the-door-is-still-open: done
-  7-8-prove-revocation-on-a-live-session: review
+  7-8-prove-revocation-on-a-live-session: done
   epic-7-retrospective: optional
 
   # Epic 8: Drive Yello from a script

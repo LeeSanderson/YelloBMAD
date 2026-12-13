@@ -8,7 +8,7 @@ using Yello.Tests.Shared;
 namespace Yello.Tests.Revocation;
 
 /// <summary>
-/// NFR-2's live-session clause, measured: on every pushed row, the watched connection - which sends nothing after the
+/// The live-session clause, measured: on every pushed row, the watched connection - which sends nothing after the
 /// event - receives its close within one second of the act, and the measurement is shown able to fail.
 /// </summary>
 /// <remarks>
@@ -98,6 +98,7 @@ public sealed class RevocationTimingTests(RevocationWorldFixture fixture) : ICla
         var membership = await world.Database.MembershipOfAsync(owner.SpaceId, member.AccountId);
         var started = Stopwatch.GetTimestamp();
         var removed = await owner.SendAsync(IsolationSurface.Session, HttpMethod.Delete, MembershipRoutes.MembershipOf(owner.SpaceId, membership.Id));
+        var committed = Stopwatch.GetTimestamp();
 
         Assert.True(removed.StatusCode == HttpStatusCode.NoContent, $"The removal through the first Host: {removed.StatusCode} {removed.Body}");
 
@@ -105,6 +106,17 @@ public sealed class RevocationTimingTests(RevocationWorldFixture fixture) : ICla
 
         LiveSessionClause.Record($"oracle (second Host): {verdict.Describe()}");
         Assert.False(verdict.ClosedWithinLimit, $"The measurement passed across a second Host, so it cannot see a cross-replica hop - {verdict.Describe()}");
+
+        // A slow removal alone would also leave no close inside the limit. Still no close a full limit after the removal
+        // answered shows that nothing crossed the hop at all.
+        var quiet = RevocationCases.LiveSessionLimit - Stopwatch.GetElapsedTime(committed);
+
+        if (quiet > TimeSpan.Zero)
+        {
+            await Task.WhenAny(verdict.Drain, Task.Delay(quiet, TestContext.Current.CancellationToken));
+        }
+
+        Assert.False(verdict.Drain.IsCompleted, "The second Host's connection closed after the removal, so something crossed the hop.");
 
         var change = replica.Insert(0, "sent to the second Host after the removal");
 

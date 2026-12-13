@@ -1117,11 +1117,20 @@ needs no container and runs in seconds.
   the page's `changes` frames so the typed text is provably unsynchronised. The clock runs from just before the
   removal or demotion request to the rendered effect ("Access ended." with the text `readonly`, or the field gone). Then
   the held frames are released: after a removal the server socket has closed and takes nothing; after a demotion they
-  reach the reconnected Viewer socket and are refused. The evidence is the database and the Owner's REST read.
+  reach the reconnected Viewer socket and each is refused `insufficient-role` for the held Task, counted from the
+  release. The evidence is the database and the Owner's REST read.
 - **The two-Host oracle.** `A_second_Host_fails_the_live_session_clause_and_still_discards_the_next_frame` starts a second
   `RunningHost` on the timing world's database, holds the watched socket there and commits the removal through the first.
-  The measurement must report no close within the limit (a check that can never fail is not a test), and the next frame
-  on the second Host is still discarded `4403`. It tests the measurement; one replica is the architecture.
+  The measurement must report no close within the limit (a check that can never fail is not a test), and still no close
+  a full limit after the removal answered, so a slow removal cannot pass it. The next frame on the second Host is still
+  discarded `4403`. It tests the measurement; one replica is the architecture.
+- **The structural gates beside it.** A poller or a backplane is also refused by construction:
+  `No_production_code_runs_on_a_timer_or_as_a_hosted_service`, `No_client_file_polls_on_an_interval` and
+  `No_production_code_references_a_backplane` (SignalR, Redis, Web PubSub) stay green.
+- **The HTTP/2 upgrade.** The channel's extended `CONNECT` is exempt from anti-forgery only on the channel's endpoint, so
+  `The_upgrade_over_HTTP_2_is_refused_as_the_HTTP_1_1_upgrade_is` holds its refusals: a foreign or absent `Origin`
+  `403`, a Space the Account is not a Member of `404`, no Session `401`. The isolation route gates fold the `CONNECT`
+  into the `GET` rows.
 - **Plants that turn it red** (each run once and restored from saved content in a `finally`): a poller deferring
   `SyncLeaseInvalidation` behind a 2 s timer turns the timing theory red; a static Role cache in the resolver turns
   `No_mutable_static_or_singleton_held_state_in_the_authorisation_path` and the Role rows on both HTTP surfaces red.

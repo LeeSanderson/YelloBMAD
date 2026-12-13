@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Xunit;
+using Yello.Contracts;
 using Yello.Contracts.Memberships;
 using Yello.Contracts.Projects;
 using Yello.Contracts.Sync;
@@ -154,13 +155,18 @@ public sealed class RevocationLiveSessionTests(RealHostFixture world) : IClassFi
             await Assertions.Expect(page.Locator(Dialog).Locator("[role='alert']").Filter(new LocatorFilterOptions { HasText = NowAViewerCopy })).ToBeVisibleAsync();
             Assert.Equal(0, await page.EvaluateAsync<int>("() => window.__inputs"));
 
-            // The page reconnected as a Viewer; the released frames reach that socket and are answered with a refusal.
-            var refused = proxy.ServerSendsAsync(SyncFrameTypes.Refused);
+            // The page reconnected as a Viewer; each released frame reaches that socket and is refused for the Role. Counted
+            // from the release, so the reconnect's own refused rejoin cannot stand in for them.
+            var before = proxy.ServerFrameCount;
+            var released = proxy.Release();
 
-            Assert.True(proxy.Release() > 0, "No held frame reached the reconnected socket.");
+            Assert.True(released > 0, "No held frame reached the reconnected socket.");
+
+            var refused = proxy.ServerSendsAsync(frames => frames.Skip(before).Count(frame => IsRoleRefusalOf(frame, space.TaskId)) >= released);
+
             Assert.True(
                 await Task.WhenAny(refused, Task.Delay(TimeSpan.FromMilliseconds(Timeout), TestContext.Current.CancellationToken)) == refused,
-                "The server never answered the released frames.");
+                $"The server did not refuse each of the {released} released frames for the Role.");
 
             await AssertTheHeldTextNeverLandsAsync(space);
         }
@@ -225,6 +231,19 @@ public sealed class RevocationLiveSessionTests(RealHostFixture world) : IClassFi
 
         Assert.True(read.StatusCode == HttpStatusCode.OK, $"The Owner's description read: {read.StatusCode}");
         Assert.False((TaskDescriptionWire.TextIn(read.Body) ?? string.Empty).Contains(HeldText, StringComparison.Ordinal), "The held text reached the Space.");
+    }
+
+    private static bool IsRoleRefusalOf(string frame, Guid taskId)
+    {
+        using var document = JsonDocument.Parse(frame);
+        var root = document.RootElement;
+
+        if (SyncWire.StringIn(root, "type") != SyncFrameTypes.Refused || SyncWire.StringIn(root, "problem") != ProblemTypes.InsufficientRole)
+        {
+            return false;
+        }
+
+        return root.TryGetProperty("taskId", out var task) && task.GetGuid() == taskId;
     }
 
     private static Guid IdIn(WireResponse created)
