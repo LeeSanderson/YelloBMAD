@@ -27,7 +27,7 @@ namespace Yello.Tests.Isolation;
 [Trait("Requirement", "AR-35")]
 [Trait("Requirement", "NFR-1")]
 [Trait("Requirement", "AD-4")]
-public sealed class IsolationCaseListTests
+public sealed partial class IsolationCaseListTests
 {
     /// <summary>
     /// 1.9-GATE-001 / AC1 - every case declares an expectation for every surface; there is no "not

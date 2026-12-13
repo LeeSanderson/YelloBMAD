@@ -537,6 +537,31 @@ Completion Notes and the Change Log. None needs Lee before work starts. None req
 - `docs/operations.md` §7 (NFR-5 measured warm)
 - `_bmad-output/implementation-artifacts/deferred-work.md:419`, `:432`, `:1140` and the table above
 
+### ATDD artifacts - red-phase scaffolds already in the tree
+
+- **Checklist:** `_bmad-output/test-artifacts/atdd-checklist-8-1-read-and-write-projects-and-tasks-over-the-api.md`. It
+  lists every placeholder, the open-question dependencies and the run-time estimate.
+- **Scaffolds:**
+
+  | File | Cases | ACs | Today |
+  |---|---|---|---|
+  | `tests/Yello.Tests.Isolation/SurfaceParityTests.cs` | 9 once active: the sweep theory (4 Roles), the problem-type theory (4 Roles), the enumeration fact | AC1, AC2, AC6, AC7 | skipped |
+  | `tests/Yello.Tests.Isolation/IsolationCaseListTests.Parity.cs` | 11: the gap report, its 7-row oracle, the narrowing gate, only-the-move, the Token-admission gate | AC3, AC4, AC6 | **green**: standing regression gates |
+  | `tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.ApiParity.cs` | 10: read order (1), the position refusal theory (8), the unhandled `500` (1) | AC5, AC7 | read order **green** (standing gate); the other two skipped |
+  | `tests/Yello.Tests.Architecture/SurfaceBranchGateTests.cs` (+ `PlantedSurfaceReader.cs`) | 2: the gate and its planted oracle | AC8 | **green**: standing regression gates |
+
+  Supporting test code: `tests/Yello.Tests.Shared/ApiNarrowings.cs` (the T1 list), `HostRouteTable.ReadEndpointsAsync`,
+  `IsolationCases.ParityWorldAsync`, `WireDatabase.RefusalsAsync`.
+- **Activation order** (riskiest assumption first):
+  1. the sweep theory in `SurfaceParityTests` (non-destructive targets and the cited-mutation list);
+  2. the problem-type theory in `SurfaceParityTests`;
+  3. the position refusal theory in `TaskEndpointTests.ApiParity.cs` (Q2);
+  4. the unhandled-`500` case in `TaskEndpointTests.ApiParity.cs` (Q7). Then tighten the `>= 500` assertions that the
+     checklist lists;
+  5. the enumeration case in `SurfaceParityTests`, after it seeds an Invitation and an offer in the other Space.
+- Activate one at a time, confirm it fails for the stated reason, then implement. A scaffold that is wrong is corrected
+  and the correction recorded in the Debug Log, not deleted.
+
 ## Dev Agent Record
 
 ### Agent Model Used

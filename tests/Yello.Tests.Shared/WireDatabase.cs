@@ -79,6 +79,35 @@ public sealed class WireDatabase(string connectionString)
     }
 
     /// <summary>
+    /// The kind and capability of every refusal recorded for (<paramref name="accountId"/>, <paramref name="targetSpaceId"/>),
+    /// oldest first, so two surfaces' refusals can be compared on both.
+    /// </summary>
+    /// <param name="accountId">The acting Account.</param>
+    /// <param name="targetSpaceId">The Space in the route.</param>
+    /// <returns>Each refusal's kind and capability, as stored.</returns>
+    public async Task<IReadOnlyList<(string Kind, string Capability)>> RefusalsAsync(Guid accountId, Guid targetSpaceId)
+    {
+        await using var connection = await OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText =
+            "SELECT Kind, Capability FROM dbo.[AccessRefusal] WHERE AccountId = @account AND TargetSpaceId = @space ORDER BY OccurredAt, Id";
+        command.Parameters.Add(new SqlParameter("@account", accountId));
+        command.Parameters.Add(new SqlParameter("@space", targetSpaceId));
+
+        var refusals = new List<(string Kind, string Capability)>();
+
+        await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+
+        while (await reader.ReadAsync().ConfigureAwait(false))
+        {
+            refusals.Add((reader.GetString(0), reader.GetString(1)));
+        }
+
+        return refusals;
+    }
+
+    /// <summary>
     /// The number of refusals recorded for <paramref name="accountId"/>, against any Space.
     /// </summary>
     /// <param name="accountId">The acting Account.</param>
