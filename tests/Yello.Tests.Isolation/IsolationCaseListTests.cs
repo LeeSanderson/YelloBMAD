@@ -1,6 +1,7 @@
 using Xunit;
 using Yello.Contracts.Accounts;
 using Yello.Contracts.Spaces;
+using Yello.Contracts.Sync;
 using Yello.Tests.Shared;
 
 namespace Yello.Tests.Isolation;
@@ -62,6 +63,14 @@ public sealed class IsolationCaseListTests
     };
 
     /// <summary>
+    /// A mapped method and pattern as the request a row sends. The channel's <c>CONNECT</c> is the HTTP/2 shape of its
+    /// <c>GET</c> upgrade: the same endpoint and pipeline, so the <c>GET</c> rows cover it, and
+    /// <c>The_upgrade_over_HTTP_2_reaches_the_channel_as_the_HTTP_1_1_upgrade_does</c> holds that it reaches that endpoint.
+    /// </summary>
+    private static (string Method, string Pattern) AsRequest((string Method, string Pattern) route) =>
+        route.Method == HttpMethod.Connect.Method && route.Pattern == SyncRoutes.Sync ? (HttpMethod.Get.Method, route.Pattern) : route;
+
+    /// <summary>
     /// 1.9-GATE-002 / AC8 - every <c>/api</c> route the real Host maps, other than the named
     /// credential-establishing routes and the unmatched fallback, is named by at least one case, so a
     /// route added without an isolation row fails the suite whatever its parameter is called and
@@ -74,6 +83,8 @@ public sealed class IsolationCaseListTests
         var all = await HostRouteTable.ReadAsync();
         var mapped = all
             .Where(route => route.Pattern.StartsWith("/api/", StringComparison.Ordinal) && !NotIsolationRoutes.ContainsKey(route))
+            .Select(AsRequest)
+            .Distinct()
             .ToList();
 
         // Vacuity guard: the comparison set must hold a route known to exist before anything is asserted.
@@ -317,6 +328,8 @@ public sealed class IsolationCaseListTests
     {
         var spaceScoped = (await HostRouteTable.ReadAsync())
             .Where(route => route.Pattern.StartsWith(SpaceRoutes.Active, StringComparison.Ordinal))
+            .Select(AsRequest)
+            .Distinct()
             .ToList();
         var active = IsolationCases.All.Where(@case => @case.PendingUntil is null).ToList();
         var covered = active

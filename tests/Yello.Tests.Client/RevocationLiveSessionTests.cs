@@ -7,6 +7,7 @@ using Microsoft.Playwright;
 using Xunit;
 using Yello.Contracts.Memberships;
 using Yello.Contracts.Projects;
+using Yello.Contracts.Sync;
 using Yello.Contracts.Tasks;
 using Yello.Tests.Shared;
 
@@ -78,7 +79,7 @@ public sealed class RevocationLiveSessionTests(RealHostFixture world) : IClassFi
     /// the <c>readonly</c> field; then the held frames go to the server, and no change from the Member is stored.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - the proxied route (ConnectToServer) has never run against the real Host in this suite; activation proves it composes (T6) and measures the 1 s")]
+    [Fact]
     [Trait("Requirement", "V-4")]
     public async Task A_removal_mid_edit_shows_access_ended_with_the_text_readonly_within_one_second()
     {
@@ -109,7 +110,11 @@ public sealed class RevocationLiveSessionTests(RealHostFixture world) : IClassFi
             Assert.True((await page.Locator(Retained).InputValueAsync()).Contains(HeldText, StringComparison.Ordinal), "The typed text is not in the readonly field.");
             Assert.Equal(0, await page.EvaluateAsync<int>("() => window.__inputs"));
 
-            await AssertTheHeldTextNeverLandsAsync(proxy, space);
+            // The server ended the socket, so the released frames have nowhere to land: that is the product's outcome.
+            Assert.True(proxy.ServerClosed, "The server never closed the removed Member's socket.");
+            Assert.Equal(0, proxy.Release());
+
+            await AssertTheHeldTextNeverLandsAsync(space);
         }
     }
 
@@ -118,7 +123,7 @@ public sealed class RevocationLiveSessionTests(RealHostFixture world) : IClassFi
     /// panel; then the held frames go to the server on the page's reconnected socket, and no change from the Member is stored.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - the proxied route (ConnectToServer) has never run against the real Host in this suite; activation proves it composes (T6) and measures the 1 s")]
+    [Fact]
     [Trait("Requirement", "V-8")]
     [Trait("Requirement", "UX-DR30")]
     public async Task A_demotion_to_Viewer_mid_edit_removes_the_field_within_one_second()
@@ -149,7 +154,15 @@ public sealed class RevocationLiveSessionTests(RealHostFixture world) : IClassFi
             await Assertions.Expect(page.Locator(Dialog).Locator("[role='alert']").Filter(new LocatorFilterOptions { HasText = NowAViewerCopy })).ToBeVisibleAsync();
             Assert.Equal(0, await page.EvaluateAsync<int>("() => window.__inputs"));
 
-            await AssertTheHeldTextNeverLandsAsync(proxy, space);
+            // The page reconnected as a Viewer; the released frames reach that socket and are answered with a refusal.
+            var refused = proxy.ServerSendsAsync(SyncFrameTypes.Refused);
+
+            Assert.True(proxy.Release() > 0, "No held frame reached the reconnected socket.");
+            Assert.True(
+                await Task.WhenAny(refused, Task.Delay(TimeSpan.FromMilliseconds(Timeout), TestContext.Current.CancellationToken)) == refused,
+                "The server never answered the released frames.");
+
+            await AssertTheHeldTextNeverLandsAsync(space);
         }
     }
 
@@ -197,21 +210,15 @@ public sealed class RevocationLiveSessionTests(RealHostFixture world) : IClassFi
         await editor.WaitForAsync(new LocatorWaitForOptions { Timeout = Timeout });
         await editor.PressSequentiallyAsync(HeldText);
 
-        var deadline = DateTimeOffset.UtcNow.AddMilliseconds(Timeout);
-
-        while (proxy.HeldCount == 0)
-        {
-            Assert.True(DateTimeOffset.UtcNow < deadline, "The client never sent the typed text, so it was never provably unsynchronised.");
-            await Task.Yield();
-        }
+        Assert.True(
+            await Task.WhenAny(proxy.FirstHeld, Task.Delay(TimeSpan.FromMilliseconds(Timeout), TestContext.Current.CancellationToken)) == proxy.FirstHeld,
+            "The client never sent the typed text, so it was never provably unsynchronised.");
 
         return proxy;
     }
 
-    private async Task AssertTheHeldTextNeverLandsAsync(SyncProxy proxy, EditingSpace space)
+    private async Task AssertTheHeldTextNeverLandsAsync(EditingSpace space)
     {
-        proxy.Release();
-
         Assert.Equal(0, await world.Database.DescriptionChangeCountAsync(space.Owner.SpaceId, space.TaskId));
 
         var read = await space.Owner.SendAsync(IsolationSurface.Session, HttpMethod.Get, TaskDescriptionWire.Of(space.Owner.SpaceId, space.TaskId));

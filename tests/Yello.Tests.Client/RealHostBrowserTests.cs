@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Xunit;
 
@@ -34,6 +35,8 @@ public sealed class RealHostBrowserTests(RealHostFixture world)
     private const string RoleChip = "nav.context-bar .role-chip";
     private const string SpaceName = "nav.context-bar .context-bar__space-name";
     private const string Heading = "#app h1";
+
+    private static readonly Regex SilentChannel = new("/api/v1/spaces/[0-9a-fA-F-]{36}/sync$", RegexOptions.None, TimeSpan.FromSeconds(1));
 
     /// <summary>
     /// 1.9-E2E-006 - signing in through <c>SignIn.razor</c> against the real Host lands on A's Space
@@ -120,7 +123,10 @@ public sealed class RealHostBrowserTests(RealHostFixture world)
         // running client has somewhere listed to move to.
         var actor = await world.NewActorAsync();
         var second = await world.AddSecondSpaceAsync(actor);
-        var (context, page) = await world.OpenSignedInAsync(actor);
+
+        // The channel is held silent: connected, the Host's sign-out push closes it 4401 and lands the tab on sign-in
+        // before the navigation below asks anything, so the REST 401 path under test would never run.
+        var (context, page) = await world.OpenSignedInAsync(actor, held => held.RouteWebSocketAsync(SilentChannel, _ => { }));
 
         await using (context)
         {

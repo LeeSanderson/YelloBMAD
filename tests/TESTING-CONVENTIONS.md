@@ -991,8 +991,16 @@ needs no container and runs in seconds.
   state route since story 7.4, `changes` to the change route): a row on one of those routes runs a real socket (`SyncFrameRefused`,
   `SyncFrameServed`), and every other row's channel expectation is `NoFrameReaches`, checked against the catalogue and
   sending nothing. `Every_route_a_frame_reaches_is_mapped_and_its_rows_run_a_socket` keeps the two in step. A revocation
-  row's Sync step holds two connections across its event (`SyncWatch`): the next `changes` frame is not persisted and
-  not answered, the joined connection closes with the stated reason, and a pushed event closes the idle one too.
+  row's Sync step holds two connections across its event (`SyncWatch`): a watched one that only reads, and a writer
+  joined to a Task. After the event the writer's next `changes` frame is not persisted and not answered and the writer
+  closes with the row's code. On a row whose event goes through the product (`SyncEnded.Pushed`) the watched connection
+  is closed by the push before anything is sent on it; on a raw-SQL row (`SyncEnded.OnTheNextFrame`) nothing is pushed
+  and only the next frame meets the change. The correctness theory asserts the close, never its time; the time is
+  `RevocationTimingTests`' (see "Revocation timing" below).
+- **An HTTP/2 upgrade is a second shape of the same request** (story 7.8). A browser that speaks HTTP/2 to the Host opens
+  the socket with an extended `CONNECT` (RFC 8441), so the channel's route is mapped for `GET` and `CONNECT`.
+  `SyncWire.ConnectOverHttp2Async` opens it that way, and
+  `The_upgrade_over_HTTP_2_reaches_the_channel_as_the_HTTP_1_1_upgrade_does` holds it.
 - **The browser suite fakes the channel with `page.RouteWebSocketAsync`** (`FakeYelloApi.Sync.cs`), installed by
   `FakeYelloApi.InstallWithSyncAsync` where a case needs it (a page load that unloads a routed socket breaks Playwright
   1.62's connection, so it is not installed for every case), and backs `join`, `changes` and `arrived` with the same per-Task replica
@@ -1077,6 +1085,46 @@ needs no container and runs in seconds.
   observer never sees the banner beside Space content. What the case guards is that no render shows both.
 - **Server races still wait on `LCK_M_%`**: the Invitation accept against a Space deletion, and a request past the
   boundary against a removal of its Member, never on timing.
+
+## Revocation timing - added by story 7.8
+
+- **The clock.** NFR-2's live-session clause (within 1 s of the transaction boundary) is measured by the case's own
+  `Stopwatch`, started immediately before the event's mutating request (`SyncWatch.ActStartingAsync`, called by every
+  product-driven event helper after its setup and anchors) and read when the watched connection's close has been
+  received (`LiveSessionClause.MeasureAsync`). It measures more than commit to close, never less, so a pass is a true
+  pass, and no clock is shared between processes. The limit is the fixed `RevocationCases.LiveSessionLimit`
+  (`TimeSpan.FromSeconds(1)`): never a setting, never moved per row. The figure is written to the case's output.
+- **Pushed rows only.** `RevocationCases.PushedRows` is every row whose Sync step is `SyncEnded.Pushed`: the nine
+  product-driven rows. The raw-SQL rows publish nothing, so nothing could ever close an idle connection there; they keep
+  the next-frame close and are never timed. `The_pushed_rows_are_the_product_driven_rows_and_include_the_ownership_transfer`
+  holds the list. The watched connection must send nothing between the act and the close (`SyncSocket.SentCount`).
+- **Alone.** `RevocationTimingTests` runs in `RevocationTimingCollection` (`DisableParallelization`) on a
+  `RevocationWorldFixture` of its own. Its theory carries `[Trait("BurnIn", "100x")]`; the 100x run is made once, by
+  hand, and recorded with its distribution (max, p99, median) and its failures, never as part of every run. No retry, no
+  timeout tolerance and no "rerun once" in the suite: CLAUDE.md's rerun rule covers an engine that failed to start or a
+  process killed for memory, never a timing failure.
+- **Hold and send.** `A_held_edit_never_reaches_the_Space_once_the_event_ends_the_channel` runs every Sync row with an
+  edit made in a replica of its own on a third connection before the event and sent only after it
+  (`SyncWatch.HoldEditsAcrossAsync`, `SendHeldAsync`); on a pushed row the writer also has a change in flight at the act.
+  After the event the held change is not answered and not persisted on the ended connection; a remaining Member's REST
+  read never shows it (`SyncWatch.RemainsAfter`); a reconnect is refused at the upgrade (`404` for a lost Space, `401`
+  for a Session end), refused `insufficient-role` for a Viewer, and admitted as a new write at a Role that still edits
+  (an Admin made Member, an Owner made Admin). The rolled-back removal persists its held edit, which shows the machinery
+  is not vacuous.
+- **The real browser.** `RevocationLiveSessionTests` (Client, `BrowserTimingCollection`, its own `RealHostFixture`, real
+  time, no `page.Clock`) routes the page's socket through `SyncProxy`: `page.RouteWebSocketAsync` with
+  `ConnectToServer()`, forwarding every frame both ways and the server's close with its code and reason, and holding
+  the page's `changes` frames so the typed text is provably unsynchronised. The clock runs from just before the
+  removal or demotion request to the rendered effect ("Access ended." with the text `readonly`, or the field gone). Then
+  the held frames are released: after a removal the server socket has closed and takes nothing; after a demotion they
+  reach the reconnected Viewer socket and are refused. The evidence is the database and the Owner's REST read.
+- **The two-Host oracle.** `A_second_Host_fails_the_live_session_clause_and_still_discards_the_next_frame` starts a second
+  `RunningHost` on the timing world's database, holds the watched socket there and commits the removal through the first.
+  The measurement must report no close within the limit (a check that can never fail is not a test), and the next frame
+  on the second Host is still discarded `4403`. It tests the measurement; one replica is the architecture.
+- **Plants that turn it red** (each run once and restored from saved content in a `finally`): a poller deferring
+  `SyncLeaseInvalidation` behind a 2 s timer turns the timing theory red; a static Role cache in the resolver turns
+  `No_mutable_static_or_singleton_held_state_in_the_authorisation_path` and the Role rows on both HTTP surfaces red.
 
 ## CI: the PR stage - built by story 1.10
 

@@ -1,6 +1,10 @@
+---
+baseline_commit: 239f9ef7ac9f36055d64a7dcd8a3a86f011fb57d
+---
+
 # Story 7.8: Prove revocation on a live session
 
-Status: ready-for-dev
+Status: review
 
 Epic: 7 — Write the same Task at the same time, and lose access the moment access ends (the last of eight stories)
 Story key: `7-8-prove-revocation-on-a-live-session`
@@ -189,41 +193,41 @@ So that the requirement the product is judged on is measured rather than believe
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Rows** (AC1, AC8)
-  - [ ] `REV-OWNERSHIP-TRANSFERRED`. The Owner offers ownership to an Admin and the Admin accepts through the product.
+- [x] **T1. Rows** (AC1, AC8)
+  - [x] `REV-OWNERSHIP-TRANSFERRED`. The Owner offers ownership to an Admin and the Admin accepts through the product.
     Use `OwnershipOfferWire`, which is shared. On `Session` and `ApiToken`, the former Owner's next Owner-only request
     is refused `403`, recorded, and a read answers `200`. On `Sync`, the step is pushed `4409`.
-  - [ ] Make "the same Token, no reissue" explicit on the three Token-narrowing rows. Add the `FR-36` traits.
-- [ ] **T2. Live-session timing** (AC2, AC5)
-  - [ ] Split each product-driven event helper into its setup and its **act** (the mutating request), so the stopwatch
+  - [x] Make "the same Token, no reissue" explicit on the three Token-narrowing rows. Add the `FR-36` traits.
+- [x] **T2. Live-session timing** (AC2, AC5)
+  - [x] Split each product-driven event helper into its setup and its **act** (the mutating request), so the stopwatch
     wraps only the act. Keep the setup's anchors.
-  - [ ] `SyncEnded.Pushed` measures from just before the act to the watched close. It asserts `<= 1 s` and that nothing
+  - [x] `SyncEnded.Pushed` measures from just before the act to the watched close. It asserts `<= 1 s` and that nothing
     was sent on the watched socket. It records the figure.
-  - [ ] Decide where the timing runs (Q4). Recommended: a timing class in the Revocation project, with its own
+  - [x] Decide where the timing runs (Q4). Recommended: a timing class in the Revocation project, with its own
     `DisableParallelization` collection and its own `RevocationWorldFixture` instance (another database and Host on the
     same engine), over the pushed rows. The existing theory keeps the correctness asserts and runs in parallel with
     nothing else in the project.
-  - [ ] Run the timing class 100x once (`BurnIn`). Record the distribution and the log path.
-- [ ] **T3. Unsynchronised edits** (AC3)
-  - [ ] `SyncWatch`: hold an unsent change before the event and, on pushed rows, one in flight. After the event, send the
+  - [x] Run the timing class 100x once (`BurnIn`). Record the distribution and the log path.
+- [x] **T3. Unsynchronised edits** (AC3)
+  - [x] `SyncWatch`: hold an unsent change before the event and, on pushed rows, one in flight. After the event, send the
     held change, reconnect and resend, and read as a remaining Member. `SyncStillServed` persists its held change.
-- [ ] **T4. Real browser** (AC4)
-  - [ ] A browser class in `BrowserTimingCollection` with `IClassFixture<RealHostFixture>`. A WebSocket proxy route that
+- [x] **T4. Real browser** (AC4)
+  - [x] A browser class in `BrowserTimingCollection` with `IClassFixture<RealHostFixture>`. A WebSocket proxy route that
     holds `changes` frames. The two cases (removal, demotion). Release the held frames after the effect. The Host log and
     a REST read are the evidence.
-- [ ] **T5. Falsification** (AC6, AC7)
-  - [ ] Two-Host cross-replica oracle (permanent).
-  - [ ] Poller plant (once, recorded, restored in a `finally`).
-  - [ ] Mutable-static/singleton gate with its oracle (Architecture).
-  - [ ] Plant 10 re-run (once, recorded, restored).
-- [ ] **T6. Ledger entries** (table below). Each is closed, re-owned or accepted, dated.
-- [ ] **T7. Docs** (AC9).
-- [ ] **T8. Verify**
-  - [ ] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
-  - [ ] Architecture whole. Revocation whole. Isolation whole. Slices filtered to `*SyncOrdering*`, `*AccessEnded*`,
+- [x] **T5. Falsification** (AC6, AC7)
+  - [x] Two-Host cross-replica oracle (permanent).
+  - [x] Poller plant (once, recorded, restored in a `finally`).
+  - [x] Mutable-static/singleton gate with its oracle (Architecture).
+  - [x] Plant 10 re-run (once, recorded, restored).
+- [x] **T6. Ledger entries** (table below). Each is closed, re-owned or accepted, dated.
+- [x] **T7. Docs** (AC9).
+- [x] **T8. Verify**
+  - [x] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
+  - [x] Architecture whole. Revocation whole. Isolation whole. Slices filtered to `*SyncOrdering*`, `*AccessEnded*`,
     `*Sync*`, `*PresenceTimingTests*`. Client filtered to the new real-host class, `*RealHost*`, and
     `*DescriptionEditorTests*`, because the routing is shared.
-  - [ ] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`),
+  - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`),
     in the background, logged to `artifacts/test-runs/7-8-prove-revocation-on-a-live-session-develop.log`.
 
 ## Ledger entries carried in (`deferred-work.md`, line numbers as of `63dd1eb`)
@@ -556,13 +560,117 @@ the correction recorded in the Debug Log, not deleted.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, unattended.
+
 ### Debug Log References
+
+- **Product bug found by the real-browser cases (AC4).** Both `RevocationLiveSessionTests` cases were red for the wrong
+  reason: the editor never appeared ("Disconnected"). The Host log showed `HTTP/2 CONNECT /api/v1/spaces/{id}/sync - 404`.
+  Chromium opens a WebSocket over HTTP/2 with an extended `CONNECT` (RFC 8441); the route was `MapGet` only, so on a real
+  Host over HTTPS no tab ever had a sync channel. Every 7.x browser case ran on a routed fake, so none saw it. A first fix
+  (rewrite `CONNECT` to `GET` before routing) failed `400 sync-upgrade-required`: the WebSocket middleware needs the method
+  to stay `CONNECT`. Final fix: `MapMethods(GET, CONNECT)` in `SyncEndpoints.MapSync`, and `AntiforgeryRequirement` treats
+  an extended-CONNECT `websocket` request as the safe upgrade it is (the channel's `Origin` check still refuses third-party
+  pages). Then both browser cases passed: removal mid-edit 134 ms, demotion mid-edit 94 ms (limit 1000 ms).
+- **New Slices case** `The_upgrade_over_HTTP_2_reaches_the_channel_as_the_HTTP_1_1_upgrade_does` (`SyncWire.ConnectOverHttp2Async`).
+  Red under a plant that put the route back to `GET` only (`artifacts/test-runs/7-8-plant-http2.log`: `404` when `200` was
+  expected), green restored.
+- **Consequences of the fix in existing gates:**
+  - Isolation `Every_api_route_the_Host_maps_but_the_named_credential_routes_is_named_by_a_case` and
+    `Every_Space_scoped_route_a_Token_reaches_...` went red on the new `CONNECT .../sync` route. The gates now fold the
+    channel's `CONNECT` into its `GET` (`AsRequest`): the same endpoint and pipeline, covered by the `GET` rows, and the
+    new Slices case holds that it reaches that endpoint. Isolation whole: 897/897.
+  - Client `RealHostBrowserTests.A_Session_ended_on_the_server_lands_the_client_on_sign_in_with_the_reason` went red:
+    with a working channel the Host's sign-out push (`4401`) lands the tab on sign-in before the in-app navigation asks
+    anything, so the REST `401` path under test never ran (the log slice was empty). The case now holds the channel
+    silent with a routed socket (`RealHostFixture.OpenSignedInAsync` gained an optional `beforeSignIn`). Green.
+- **Scaffold corrections:**
+  - `SyncProxy`: the spin-wait on the held frame was replaced by signals (`FirstHeld`, `ServerSendsAsync(type)`,
+    `ServerClosed`); `Release()` returns how many frames reached an open server socket. The removal case asserts the
+    server closed and 0 frames were forwarded; the demotion case asserts frames were forwarded and the server answered
+    `refused`. Diagnostic tracing used while chasing the 404 was removed.
+  - `RevocationCases.HeldEdits`: a Viewer's join is refused, so the Viewer path sends the held frame directly and expects
+    `refused` with problem `insufficient-role` (the stand-in assumed `refused`; confirmed, not `edit-refused`).
+  - `RevocationCases.HeldEdits`: the remaining reader's check moved before the reconnect resend, because on the
+    still-writing rows the resend is a new authorised write (D3).
+  - Stand-ins wired: `SyncWatch.ActStartingAsync` in every product-driven helper (sign-out, Space deletion, the three
+    Role changes, removal by an Admin, leaving, Account deletion, ownership acceptance); `SyncWatch.RemainsAfter` with the
+    Owner (the new Owner on the transfer). `EndedSessionRows` confirmed (`REV-ACCOUNT-DELETED` reconnects `401`).
+    `"type":"changes"` detection confirmed. Q11's probe kept. The oracle's pending read disposes cleanly.
+  - `PresenceTimingTests` records the time from the watcher hearing the `present` to the drop (Q7).
+  - `ActiveSpaceEndpointTests.SyncOrdering` Retried case: summary corrected to "either defence", both proofs named (Q5).
+- **Falsification (once each, restored in a `finally` by a scratch script that saves the original bytes; `git status`
+  checked after each):**
+  - Poller plant (`artifacts/test-runs/7-8-plant-poller.log`): the lease invalidation queued and drained by a 2 s timer.
+    The timing theory went red (1 failed of 9: `REV-SPACE-DELETED-BY-OWNER` no close within 1000 ms; the delayed rows
+    closed at 225-987 ms; sign-out rows unaffected). Two earlier attempts ran stale binaries because the plant's build
+    step failed silently; the script now aborts on a failed build, and only the third run counts.
+  - Plant 10 (`artifacts/test-runs/7-8-plant-10.log`): a static Role cache in `MembershipActiveSpaceResolver`. The new
+    gate went red on `MembershipActiveSpaceResolver::RoleCache`; 11 of 45 revocation rows went red (every Role row on
+    Session and ApiToken, three on Sync).
+  - Q5 plant (`artifacts/test-runs/7-8-plant-1233.log`): the re-read's close removed in `SyncFrameDispatcher.Judge`. The
+    Retried case stayed green (the lease check suffices); `REV-MEMBERSHIP-REMOVED`, `REV-SPACE-DELETED` and
+    `REV-ACCOUNT-DELETED` on Sync went red (raw SQL: only the re-read refuses).
+- **Grants are out of scope of the revocation rows**: Membership-creating operations (accepting an Invitation, creating a
+  Space, registering) grant access and are covered by the Isolation suite.
+- **Burn-in** (`artifacts/test-runs/7-8-burn-in.log`): 100 runs of the 9 pushed rows, 0 failures, no 1205: 900 samples, median 33 ms, p99 213 ms, max 275 ms (`REV-SPACE-DELETED-BY-OWNER`; limit 1000 ms). The first attempt stopped at run 15 (all green) when Docker stopped overnight; rerun from the start. Per-row figures are at the end of the log.
 
 ### Completion Notes List
 
-- Ultimate context engine analysis completed - comprehensive developer guide created.
+Each decision is reversible; each line can be cut on its own.
+
+- Q1 (a): the 1 s clock starts immediately before the mutating request and stops on the close (INT) or the rendered effect
+  (E2E). An upper bound with no shared clock.
+- Q2 (a): two real-browser cases (removal, demotion) through a proxying routed socket that holds `changes` frames; the
+  request-path clause stays on the `Session` surface.
+- Q3 (a): the two-Host oracle is permanent (`RevocationTimingTests`): a second Host misses the 1 s, and the next frame is
+  still discarded.
+- Q4 (a): timing runs in its own `DisableParallelization` class with its own world, over the 9 pushed rows. Raw-SQL rows
+  carry no live-session time: nothing would ever close an idle connection.
+- Q5 (a): each defence proved alone by plant (see Debug Log); `:1233` closed.
+- Q6 (a): `:1247` (frame-size cap) re-owned to sweep; not revocation.
+- Q7 (a): `:1296` closed as accepted; served-to-drop 8011 ms beside 8065 ms from send.
+- Q8 (a): `:1321` closed as accepted on the burn-in's evidence.
+- Q9 (a): no epic 7 candidate was exposed (no 1205, no missed 1 s, the browser demotion met the 1 s through the
+  `welcome` path); all 41 open "epic 7" entries got a dated "RE-OWNED to epic-7-retrospective" line, content unchanged.
+- Q10 (a): the gate reads the authorisation path only; the sync registry excluded with its reason.
+- Q11 (a): the Owner-only probe is making an ownership offer; anchor is the pending-offer read.
+- D1, D2, D4: confirmed as the ATDD phase wrote them.
+- D3 confirmed: on Admin to Member and Owner to Admin, the reconnect resend is a new authorised write and is persisted;
+  "nothing persisted" holds on the ended connection on every row. Reverse by asserting a refusal there instead.
+- AC7: `AntiforgeryRequirement.SafeMethods` is now a `FrozenSet` (no exemption added to the gate).
+- The sync route accepts HTTP/2 extended `CONNECT` and the anti-forgery filter treats it as the `GET` upgrade. Product
+  change, required for any real browser to connect over HTTPS. Its deployed-ingress check is deferred to Lee.
+- The isolation route gates fold the channel's `CONNECT` into its `GET` rather than adding a `CONNECT` row per vector.
+- `RealHostBrowserTests`' session-end case holds the channel silent so it still tests the REST `401` path.
+- New deferrals: deployed-ingress HTTP/2 check (Lee), poller faster than 1 s passes the clause (epic-7-retrospective),
+  held-edit V-6 assert only when admitted before the event (sweep).
 
 ### File List
+
+- Yello.Host/Sessions/AntiforgeryRequirement.cs
+- Yello.Host/Sync/SyncEndpoints.cs
+- tests/TESTING-CONVENTIONS.md
+- tests/Yello.Tests.Architecture/AuthorisationStateGateTests.cs
+- tests/Yello.Tests.Client/RealHostBrowserTests.cs
+- tests/Yello.Tests.Client/RealHostFixture.cs
+- tests/Yello.Tests.Client/RevocationLiveSessionTests.cs
+- tests/Yello.Tests.Client/SyncProxy.cs
+- tests/Yello.Tests.Isolation/IsolationCaseListTests.cs
+- tests/Yello.Tests.Revocation/RevocationCaseTests.cs
+- tests/Yello.Tests.Revocation/RevocationCases.cs
+- tests/Yello.Tests.Revocation/RevocationCases.HeldEdits.cs
+- tests/Yello.Tests.Revocation/RevocationCases.OwnershipTransfer.cs
+- tests/Yello.Tests.Revocation/RevocationCases.Sync.cs
+- tests/Yello.Tests.Revocation/RevocationTimingTests.cs
+- tests/Yello.Tests.Shared/SyncWire.cs
+- tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.Sync.cs
+- tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.SyncOrdering.cs
+- tests/Yello.Tests.Slices/Sync/PresenceTimingTests.cs
+- _bmad-output/planning-artifacts/architecture/architecture-YelloBMAD-2026-08-17/ARCHITECTURE-SPINE.md (dated additive notes on AD-9 and AD-14)
+- _bmad-output/implementation-artifacts/deferred-work.md
+- _bmad-output/implementation-artifacts/sprint-status.yaml
+- _bmad-output/implementation-artifacts/7-8-prove-revocation-on-a-live-session.md
 
 ## Change Log
 
@@ -576,3 +684,10 @@ the correction recorded in the Debug Log, not deleted.
   - Ledger entries owned by 7.8: `:835`, `:910-911` (note), `:1233`, `:1247`, `:1296`, `:1321`. Epic 7 candidates:
     `:1334`, `:1339-1344`.
   - No production change expected.
+- 2026-12-13: Develop (dev-story). Status review. Full run (no browser suite): 3295 total, 3282 passed, 0 failed, 13 skipped (`artifacts/test-runs/7-8-prove-revocation-on-a-live-session-develop.log`).
+  - Dominant finding: the sync channel never connected for a real browser over HTTPS, because Chromium upgrades with an
+    HTTP/2 extended `CONNECT` and the route was `GET` only. Fixed in `SyncEndpoints` and `AntiforgeryRequirement`.
+  - NFR-2's live-session clause measured on all 9 pushed rows (INT) and 2 real-browser cases (E2E); 100x burn-in.
+  - FR-34, FR-36, NFR-2, SM-2. Plants: poller, plant 10, Q5, HTTP/2 route. AC7 gate green with `FrozenSet`.
+  - Ledger: `:835`, `:1233` closed; `:910-911` noted; `:1296`, `:1321` closed accepted; `:1247` re-owned to sweep; 41
+    epic 7 entries re-owned to epic-7-retrospective; 3 new deferrals.

@@ -112,6 +112,10 @@ public sealed class PresenceTimingTests(MigratedDatabaseFixture fixture) : IClas
 
             _ = await watcher.ReceivePresenceAsync(taskId, others => others.Contains(membershipId));
 
+            // Later than the server armed the silence deadline, so the figure from here shows the margin the clock at send
+            // leaves for database latency.
+            var served = Stopwatch.GetTimestamp();
+
             if (cause == "absent")
             {
                 caused = Stopwatch.GetTimestamp();
@@ -131,7 +135,7 @@ public sealed class PresenceTimingTests(MigratedDatabaseFixture fixture) : IClas
 
             var elapsed = Stopwatch.GetElapsedTime(caused);
 
-            Record($"Disappear ({cause}): {elapsed.TotalMilliseconds:F1} ms.");
+            Record($"Disappear ({cause}): {elapsed.TotalMilliseconds:F1} ms; {Stopwatch.GetElapsedTime(served).TotalMilliseconds:F1} ms after the watcher heard the present.");
             Assert.True(elapsed <= DisappearBudget, $"Presence disappeared {elapsed.TotalMilliseconds:F0} ms after the {cause}; the budget is {DisappearBudget.TotalMilliseconds:F0} ms.");
         }
         finally

@@ -28,7 +28,7 @@ internal static partial class RevocationCases
         var (world, actor) = (context.World, context.Actor);
         var recipient = await world.NewActorAsync();
 
-        _ = await JoinOwnersSpaceAsync(world, actor, recipient, "admin", "rev-new-owner");
+        var newOwner = await JoinOwnersSpaceAsync(world, actor, recipient, "admin", "rev-new-owner");
 
         var recipientMembership = await world.Database.MembershipOfAsync(actor.SpaceId, recipient.AccountId);
 
@@ -46,6 +46,8 @@ internal static partial class RevocationCases
         var offer = OwnershipOfferWire.Parse(offered.Body);
 
         await SyncWatch.BeforeActAsync(context, actor);
+        SyncWatch.RemainsAfter(context, newOwner);
+        await SyncWatch.ActStartingAsync(context);
 
         var accepted = await recipient.SendAsync(IsolationSurface.Session, HttpMethod.Post, OwnershipOfferRoutes.AcceptanceOf(actor.SpaceId, offer.Id), body: null, headers: null);
 

@@ -86,6 +86,39 @@ public sealed partial class ActiveSpaceEndpointTests
     }
 
     /// <summary>
+    /// A browser that speaks HTTP/2 to the Host opens the channel with an extended <c>CONNECT</c>, not an HTTP/1.1 upgrade,
+    /// and reaches the same channel: <c>200</c> with the subprotocol, then <c>welcome</c> with the lease's Role.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    [Trait("Requirement", "AR-15")]
+    [Trait("Requirement", "NFR-2")]
+    public async Task The_upgrade_over_HTTP_2_reaches_the_channel_as_the_HTTP_1_1_upgrade_does()
+    {
+        var database = Available();
+        var wire = Wire();
+        JsonElement? welcome = null;
+        var status = default(HttpStatusCode);
+        string? protocol = null;
+
+        await fixture.Hosts.RunAsync(fixture.ConnectionString!, Configured, async client =>
+        {
+            var world = await SyncWorldAsync(client, database, wire, "member");
+
+            await using var socket = await SyncWire.ConnectOverHttp2Async(client, world.Editor, world.SpaceId, ClientOrigin);
+
+            (status, protocol) = (socket.UpgradeStatus, socket.SubProtocol);
+            welcome = await socket.ReceiveAsync();
+        });
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(SyncWire.Protocol, protocol);
+        Assert.NotNull(welcome);
+        Assert.Equal("welcome", SyncWire.StringIn(welcome.Value, "type"));
+        Assert.Equal("member", SyncWire.StringIn(welcome.Value, "role"));
+    }
+
+    /// <summary>
     /// While a socket is open, no session of the Host's holds a transaction in this database: the upgrade's unit of work
     /// committed before the socket was accepted. A Role change of the connected Member, which takes the Memberships lock
     /// Exclusive, answers without waiting.

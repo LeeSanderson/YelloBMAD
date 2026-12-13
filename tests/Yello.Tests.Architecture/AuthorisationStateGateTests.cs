@@ -65,7 +65,7 @@ public sealed class AuthorisationStateGateTests
     /// <summary>
     /// The authorisation path holds no mutable static field and no singleton-held collection or cache.
     /// </summary>
-    [Fact(Skip = "red: AC7 - the gate finds AntiforgeryRequirement.SafeMethods, a static readonly HashSet<string>; develop decides FrozenSet or a stated exemption (Q10)")]
+    [Fact]
     public void No_mutable_static_or_singleton_held_state_in_the_authorisation_path()
     {
         var singletons = SingletonTypeNames();

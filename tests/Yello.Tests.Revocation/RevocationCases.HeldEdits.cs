@@ -96,8 +96,7 @@ internal static partial class RevocationCases
         Assert.Equal(ended.Code, watch.Holder.CloseCode);
         Assert.Equal(admittedBefore, await database.DescriptionChangeCountAsync(watch.SpaceId, watch.TaskId));
 
-        await ResendAfterReconnectAsync(context, watch, caseId, ended.Code, admittedBefore);
-
+        // Read before the reconnect: on a row whose new Role still edits, the resend is a new, authorised write.
         if (RowsWithAnotherMember.Contains(caseId, StringComparer.Ordinal))
         {
             var reader = watch.RemainingReader;
@@ -110,11 +109,13 @@ internal static partial class RevocationCases
                 Assert.True(await DescriptionHoldsAsync(reader, watch, watch.InFlightText), $"{caseId}: a change admitted before the event is missing after it.");
             }
         }
+
+        await ResendAfterReconnectAsync(context, watch, caseId, ended.Code, admittedBefore);
     }
 
     /// <summary>
     /// The same text, resent after a reconnect: refused at the upgrade when the Space or the Session is gone; refused by the
-    /// Viewer's Role; a new write at the Role that still edits.
+    /// Viewer's Role, which may not even join; a new write at the Role that still edits.
     /// </summary>
     private static async Task ResendAfterReconnectAsync(RevocationContext context, SyncWatch watch, string caseId, int code, int admittedBefore)
     {
@@ -132,20 +133,27 @@ internal static partial class RevocationCases
         }
 
         await using var socket = await watch.View.ConnectSyncAsync(context.World.Host.Client, watch.SpaceId);
-        var replica = await SyncWatch.JoinAsync(socket, watch.TaskId);
-        var change = replica.Insert(0, watch.HeldText);
-
-        await socket.SendAsync(SyncWire.Changes(watch.TaskId, [change.Encoded.ToArray()], replica.Version.Encoded.ToArray()));
 
         if (StillWritingRows.Contains(caseId, StringComparer.Ordinal))
         {
-            _ = await socket.ReceiveUntilAsync(SyncFrameTypes.Answer);
+            var replica = await SyncWatch.JoinAsync(socket, watch.TaskId);
+            var change = replica.Insert(0, watch.HeldText);
+
+            await socket.SendAsync(SyncWire.Changes(watch.TaskId, [change.Encoded.ToArray()], replica.Version.Encoded.ToArray()));
+
+            var answer = (await socket.ReceiveUntilAsync(SyncFrameTypes.Answer))[^1];
+
+            Assert.Equal(0, answer.GetProperty("refused").GetArrayLength());
             Assert.Equal(admittedBefore + 1, await database.DescriptionChangeCountAsync(watch.SpaceId, watch.TaskId));
 
             return;
         }
 
-        _ = await socket.ReceiveUntilAsync(SyncFrameTypes.Refused);
+        await socket.SendAsync(watch.HeldFrame());
+
+        var refusal = (await socket.ReceiveUntilAsync(SyncFrameTypes.Refused))[^1];
+
+        Assert.Equal(Yello.Contracts.ProblemTypes.InsufficientRole, SyncWire.StringIn(refusal, "problem"));
         Assert.Equal(admittedBefore, await database.DescriptionChangeCountAsync(watch.SpaceId, watch.TaskId));
     }
 

@@ -154,9 +154,15 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <summary>
     /// Retried after invalidation: a second connection of the same Member, opened and joined before the removal, sends a
     /// <c>changes</c> frame after the removal has committed and its lease has been invalidated. The frame is discarded
-    /// unanswered (the in-memory check), the socket closes <c>access-ended</c>, a reconnect is the boundary <c>404</c>, and
-    /// nothing from either attempt reaches the log.
+    /// unanswered, the socket closes <c>access-ended</c>, a reconnect is the boundary <c>404</c>, and nothing from either
+    /// attempt reaches the log.
     /// </summary>
+    /// <remarks>
+    /// Either defence would discard the frame here: the in-memory lease check and the append's re-read of the Membership.
+    /// Each is proved alone elsewhere. With the re-read's close removed this case stays green, so the lease check suffices;
+    /// the revocation row <c>REV-MEMBERSHIP-REMOVED</c> on the channel removes the Membership with raw SQL, which pushes
+    /// nothing, so there only the re-read can refuse.
+    /// </remarks>
     /// <returns>A task.</returns>
     [Fact]
     [Trait("Requirement", "NFR-2")]

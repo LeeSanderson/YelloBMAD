@@ -48,7 +48,7 @@ public sealed class RevocationTimingTests(RevocationWorldFixture fixture) : ICla
     /// <param name="caseId">The row.</param>
     /// <param name="code">The close code.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC2 - the event helpers do not mark their act yet (SyncWatch.ActStartingAsync), so the clock has no start that excludes the setup")]
+    [Theory]
     [MemberData(nameof(PushedRows))]
     [Trait("BurnIn", "100x")]
     [Trait("Requirement", "V-4")]

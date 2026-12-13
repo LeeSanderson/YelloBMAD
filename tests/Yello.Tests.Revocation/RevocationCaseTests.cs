@@ -85,7 +85,7 @@ public sealed class RevocationCaseTests(RevocationWorldFixture fixture) : IClass
     /// The three Token-narrowing rows trace to FR-36 (the Role at the time each request is evaluated) and NFR-2 on every
     /// surface's generated row.
     /// </summary>
-    [Fact(Skip = "red: AC8 - the rows carry no Requirement traits yet: add a Requirements column emitted with WithTrait, as Assumption is")]
+    [Fact]
     [Trait("Requirement", "FR-36")]
     public void The_token_narrowing_rows_carry_FR_36_and_NFR_2_on_every_surface()
     {
@@ -109,7 +109,7 @@ public sealed class RevocationCaseTests(RevocationWorldFixture fixture) : IClass
     /// </summary>
     /// <param name="caseId">The row.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC3 - the events do not call SyncWatch.ActStartingAsync before their act or SyncWatch.RemainsAfter for the remaining Member yet")]
+    [Theory]
     [MemberData(nameof(HeldEditRows))]
     [Trait("Requirement", "SM-2")]
     public async Task A_held_edit_never_reaches_the_Space_once_the_event_ends_the_channel(string caseId)

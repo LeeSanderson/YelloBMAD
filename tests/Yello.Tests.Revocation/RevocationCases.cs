@@ -35,6 +35,8 @@ internal static partial class RevocationCases
 {
     private const string CrossSpace = "CrossSpace";
 
+    private static readonly string[] TokenNarrowing = ["FR-36", "NFR-2"];
+
     /// <summary>
     /// The Owner's Space, as each <c>REV-ROLE-CHANGED-BY-OWNER</c> run's actor sees it after joining: its Session and a Token
     /// bound there. Story 4.4 (ATDD run).
@@ -120,12 +122,16 @@ internal static partial class RevocationCases
             Http(new RevocationStep(AdminDemotedByTheOwnerAsync, new GovernedAsMember()), new RevocationStep(AdminDemotedByTheOwnerAsync, SyncEnded.Pushed(SyncCloseReasons.RoleChangedCode))))
         {
             Assumption = "PRD-12-4",
+            Requirements = TokenNarrowing,
         },
 
         // A Member's Token narrows with a demotion made through the product: no reissue, the very next write is refused.
         new(
             "REV-DEMOTED-TO-VIEWER-BY-OWNER", "I-10, NFR-2, FR-16",
-            Http(new RevocationStep(MemberDemotedToViewerByTheOwnerAsync, new GovernedAsViewer()), new RevocationStep(MemberDemotedToViewerByTheOwnerAsync, SyncEnded.Pushed(SyncCloseReasons.RoleChangedCode)))),
+            Http(new RevocationStep(MemberDemotedToViewerByTheOwnerAsync, new GovernedAsViewer()), new RevocationStep(MemberDemotedToViewerByTheOwnerAsync, SyncEnded.Pushed(SyncCloseReasons.RoleChangedCode))))
+        {
+            Requirements = TokenNarrowing,
+        },
 
         // The endpoint-driven twins of REV-MEMBERSHIP-REMOVED, which stays as the raw-SQL schema proof. The actor joins an
         // Owner's Space through an accepted Invitation, holds a Token bound there, and is then removed by an Admin of that
@@ -152,7 +158,10 @@ internal static partial class RevocationCases
         // covers, reached through the one operation that narrows the Owner.
         new(
             "REV-OWNERSHIP-TRANSFERRED", "V-1, V-10, FR-36, NFR-2",
-            Http(new RevocationStep(OwnershipAcceptedFromTheOwnerAsync, new GovernedAsFormerOwner()), new RevocationStep(OwnershipAcceptedFromTheOwnerAsync, SyncEnded.Pushed(SyncCloseReasons.RoleChangedCode)))),
+            Http(new RevocationStep(OwnershipAcceptedFromTheOwnerAsync, new GovernedAsFormerOwner()), new RevocationStep(OwnershipAcceptedFromTheOwnerAsync, SyncEnded.Pushed(SyncCloseReasons.RoleChangedCode))))
+        {
+            Requirements = TokenNarrowing,
+        },
 
         new(
             "REV-ROLLED-BACK-REMOVAL", "V-3 (negative anchor)",
@@ -185,6 +194,11 @@ internal static partial class RevocationCases
         {
             var row = new TheoryDataRow<string, IsolationSurface>(@case.Id, surface) { TestDisplayName = $"{@case.Id} / {surface}", Skip = @case.Skip };
 
+            foreach (var requirement in @case.Requirements)
+            {
+                row = row.WithTrait("Requirement", requirement);
+            }
+
             // A case resting on an unresolved assumption carries it as a trait on each surface's row (story 3.4, AC14).
             return @case.Assumption is { } assumption ? row.WithTrait("Assumption", assumption) : row;
         }));
@@ -203,6 +217,8 @@ internal static partial class RevocationCases
     /// </summary>
     private static async Task SignOutAsync(RevocationContext context)
     {
+        await SyncWatch.ActStartingAsync(context);
+
         Assert.Equal(HttpStatusCode.NoContent, (await context.Actor.SignOutAndKeepTheOldCookieAsync()).StatusCode);
         Assert.NotNull(await context.World.Database.SessionsValidAfterAsync(context.Actor.AccountId));
     }
@@ -212,8 +228,12 @@ internal static partial class RevocationCases
     /// <c>204</c>. Whatever the surface under test, the event is the Owner's deletion in the browser; the very next request
     /// on that surface is what the row asserts (V-3: a script's Token dies with the Space).
     /// </summary>
-    private static async Task OwnerDeletesTheSpaceAsync(RevocationContext context) =>
+    private static async Task OwnerDeletesTheSpaceAsync(RevocationContext context)
+    {
+        await SyncWatch.ActStartingAsync(context);
+
         Assert.Equal(HttpStatusCode.NoContent, (await context.Actor.SendAsync(IsolationSurface.Session, HttpMethod.Delete, SpaceRoutes.ActiveOf(context.Actor.SpaceId))).StatusCode);
+    }
 
     /// <summary>
     /// Story 4.4 - a fresh Owner invites the row's actor at Admin through 4.1's route; the actor accepts through 4.3's route
@@ -253,8 +273,12 @@ internal static partial class RevocationCases
         }
 
         await SyncWatch.BeforeActAsync(context, view);
+        SyncWatch.RemainsAfter(context, owner);
 
         var membership = await world.Database.MembershipOfAsync(owner.SpaceId, actor.AccountId);
+
+        await SyncWatch.ActStartingAsync(context);
+
         var demoted = await owner.SendAsync(IsolationSurface.Session, HttpMethod.Patch, MembershipRoutes.MembershipOf(owner.SpaceId, membership.Id), MembershipWire.ChangeBody("member"), headers: null);
 
         Assert.True(demoted.StatusCode == HttpStatusCode.OK, $"The Owner's demotion through the product: {demoted.StatusCode} {demoted.Body}");
@@ -281,8 +305,12 @@ internal static partial class RevocationCases
         }
 
         await SyncWatch.BeforeActAsync(context, view);
+        SyncWatch.RemainsAfter(context, owner);
 
         var membership = await world.Database.MembershipOfAsync(owner.SpaceId, actor.AccountId);
+
+        await SyncWatch.ActStartingAsync(context);
+
         var demoted = await owner.SendAsync(IsolationSurface.Session, HttpMethod.Patch, MembershipRoutes.MembershipOf(owner.SpaceId, membership.Id), MembershipWire.ChangeBody("viewer"), headers: null);
 
         Assert.True(demoted.StatusCode == HttpStatusCode.OK, $"The Owner's demotion through the product: {demoted.StatusCode} {demoted.Body}");
@@ -306,8 +334,12 @@ internal static partial class RevocationCases
 
         await AnchorBothSurfacesAsync(view);
         await SyncWatch.BeforeActAsync(context, view);
+        SyncWatch.RemainsAfter(context, owner);
 
         var membership = await world.Database.MembershipOfAsync(owner.SpaceId, actor.AccountId);
+
+        await SyncWatch.ActStartingAsync(context);
+
         var removed = await adminView.SendAsync(IsolationSurface.Session, HttpMethod.Delete, MembershipRoutes.MembershipOf(owner.SpaceId, membership.Id));
 
         Assert.True(removed.StatusCode == HttpStatusCode.NoContent, $"The Admin's removal through the product: {removed.StatusCode} {removed.Body}");
@@ -329,6 +361,8 @@ internal static partial class RevocationCases
 
         await AnchorBothSurfacesAsync(view);
         await SyncWatch.BeforeActAsync(context, view);
+        SyncWatch.RemainsAfter(context, owner);
+        await SyncWatch.ActStartingAsync(context);
 
         var left = await view.SendAsync(IsolationSurface.Session, HttpMethod.Delete, MembershipRoutes.OwnOf(owner.SpaceId));
 
@@ -350,10 +384,13 @@ internal static partial class RevocationCases
 
         await AnchorBothSurfacesAsync(view);
         await SyncWatch.BeforeActAsync(context, view);
+        SyncWatch.RemainsAfter(context, owner);
 
         var personal = await actor.SendAsync(IsolationSurface.Session, HttpMethod.Delete, SpaceRoutes.ActiveOf(actor.SpaceId));
 
         Assert.True(personal.StatusCode == HttpStatusCode.NoContent, $"Deleting the Personal Space through the product: {personal.StatusCode} {personal.Body}");
+
+        await SyncWatch.ActStartingAsync(context);
 
         var deleted = await AccountDeletionWire.DeleteAndKeepTheOldCookieAsync(actor.Session);
 
@@ -532,6 +569,9 @@ internal static partial class RevocationCases
             var written = await view.SendAsync(surface, HttpMethod.Post, ProjectRoutes.ListIn(view.SpaceId));
 
             Assert.True(written.StatusCode == HttpStatusCode.Created, $"{surface}: a Member's Project create answered {written.StatusCode} {written.Body}");
+
+            // The Token sent here is the one issued while an Admin, and it is still the only one: narrowed, never reissued.
+            Assert.Equal(1, await context.World.Database.TokenCountAsync(view.AccountId, view.SpaceId));
         }
     }
 
@@ -559,6 +599,9 @@ internal static partial class RevocationCases
             using var document = JsonDocument.Parse(read.Body);
 
             Assert.Equal("viewer", document.RootElement.GetProperty("role").GetString());
+
+            // The Token sent here is the one issued while a Member, and it is still the only one: narrowed, never reissued.
+            Assert.Equal(1, await context.World.Database.TokenCountAsync(view.AccountId, view.SpaceId));
         }
     }
 
@@ -652,6 +695,11 @@ internal sealed record RevocationCase(string Id, string TestDesignId, IReadOnlyD
     /// each surface's generated row (story 3.4, AC14), or <c>null</c>.
     /// </summary>
     public string? Assumption { get; init; }
+
+    /// <summary>
+    /// Requirement ids the row traces to beyond its class's, emitted as <c>Requirement</c> traits on each surface's row.
+    /// </summary>
+    public IReadOnlyList<string> Requirements { get; init; } = [];
 
     /// <summary>
     /// A red-phase skip reason (story 4.4's ATDD run): the row is generated on every surface but skipped with this reason

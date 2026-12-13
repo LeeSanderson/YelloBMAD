@@ -65,7 +65,7 @@
 #   - issues 8, 9: PRD §7's stale sentence; missing `status` fields
 
 generated: 2026-08-22 13:10
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 project: YelloBMAD
 project_key: NOKEY
 tracking_system: file-system
@@ -147,7 +147,7 @@ development_status:
   7-5-see-who-else-is-here: done
   7-6-reconcile-after-a-disconnection: done
   7-7-access-ends-while-the-door-is-still-open: done
-  7-8-prove-revocation-on-a-live-session: ready-for-dev
+  7-8-prove-revocation-on-a-live-session: review
   epic-7-retrospective: optional
 
   # Epic 8: Drive Yello from a script

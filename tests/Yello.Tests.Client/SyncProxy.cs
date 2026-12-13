@@ -21,7 +21,13 @@ internal sealed class SyncProxy
 
     private readonly ConcurrentQueue<IWebSocketFrame> _held = new();
 
+    private readonly TaskCompletionSource _firstHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> _awaited = new(StringComparer.Ordinal);
+
     private IWebSocketRoute? _server;
+
+    private bool _serverClosed;
 
     /// <summary>
     /// Whether the page's <c>changes</c> frames are held rather than forwarded.
@@ -34,9 +40,19 @@ internal sealed class SyncProxy
     public int HeldCount => _held.Count;
 
     /// <summary>
+    /// Completes when the first <c>changes</c> frame is held.
+    /// </summary>
+    public Task FirstHeld => _firstHeld.Task;
+
+    /// <summary>
     /// How many sockets the page has opened through the proxy.
     /// </summary>
     public int Connections { get; private set; }
+
+    /// <summary>
+    /// Whether the server side of the page's latest socket has closed.
+    /// </summary>
+    public bool ServerClosed => _serverClosed;
 
     /// <summary>
     /// Routes every sync socket the page opens through a new proxy.
@@ -53,26 +69,41 @@ internal sealed class SyncProxy
     }
 
     /// <summary>
-    /// Forwards every held frame to the server side of the page's latest socket, in order. A socket the server already
-    /// closed takes nothing, which is the same outcome as a frame sent after the end.
+    /// Forwards every held frame to the server side of the page's latest socket, in order, unless that side has closed.
     /// </summary>
-    public void Release()
+    /// <returns>How many held frames were forwarded to an open server socket.</returns>
+    public int Release()
     {
         HoldChanges = false;
 
+        var forwarded = 0;
+
         while (_held.TryDequeue(out var frame))
         {
-            if (_server is { } server)
+            if (_server is { } server && !_serverClosed && Forward(server, frame))
             {
-                Forward(server, frame);
+                forwarded++;
             }
         }
+
+        return forwarded;
     }
 
-    private static bool IsChanges(IWebSocketFrame frame) =>
-        frame.Text is { } text && text.Contains($"\"type\":\"{SyncFrameTypes.Changes}\"", StringComparison.Ordinal);
+    /// <summary>
+    /// Completes when the server next sends the page a frame of <paramref name="type"/>.
+    /// </summary>
+    /// <param name="type">The frame type.</param>
+    /// <returns>The wait.</returns>
+    public Task ServerSendsAsync(string type) =>
+        _awaited.GetOrAdd(type, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
 
-    private static void Forward(IWebSocketRoute to, IWebSocketFrame frame)
+    private static bool IsOfType(string text, string type) =>
+        text.Contains($"\"type\":\"{type}\"", StringComparison.Ordinal);
+
+    private static bool IsChanges(IWebSocketFrame frame) =>
+        frame.Text is { } text && IsOfType(text, SyncFrameTypes.Changes);
+
+    private static bool Forward(IWebSocketRoute to, IWebSocketFrame frame)
     {
         try
         {
@@ -84,10 +115,13 @@ internal sealed class SyncProxy
             {
                 to.Send(frame.Binary ?? []);
             }
+
+            return true;
         }
         catch (PlaywrightException)
         {
             // That side has closed; nothing more reaches it.
+            return false;
         }
     }
 
@@ -96,6 +130,7 @@ internal sealed class SyncProxy
         var server = page.ConnectToServer();
 
         _server = server;
+        _serverClosed = false;
         Connections++;
 
         page.OnMessage(frame =>
@@ -103,6 +138,7 @@ internal sealed class SyncProxy
             if (HoldChanges && IsChanges(frame))
             {
                 _held.Enqueue(frame);
+                _firstHeld.TrySetResult();
 
                 return;
             }
@@ -110,8 +146,31 @@ internal sealed class SyncProxy
             Forward(server, frame);
         });
 
-        server.OnMessage(frame => Forward(page, frame));
-        server.OnClose((code, reason) => _ = page.CloseAsync(new WebSocketRouteCloseOptions { Code = code, Reason = reason }));
+        server.OnMessage(frame =>
+        {
+            if (frame.Text is { } text)
+            {
+                foreach (var (type, awaited) in _awaited)
+                {
+                    if (IsOfType(text, type) && awaited.TrySetResult())
+                    {
+                        _awaited.TryRemove(type, out _);
+                    }
+                }
+            }
+
+            Forward(page, frame);
+        });
+
+        server.OnClose((code, reason) =>
+        {
+            if (ReferenceEquals(_server, server))
+            {
+                _serverClosed = true;
+            }
+
+            _ = page.CloseAsync(new WebSocketRouteCloseOptions { Code = code, Reason = reason });
+        });
         page.OnClose((code, reason) => _ = server.CloseAsync(new WebSocketRouteCloseOptions { Code = code, Reason = reason }));
     }
 }

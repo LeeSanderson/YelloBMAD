@@ -15,13 +15,14 @@ namespace Yello.Tests.Revocation;
 /// The sync channel's step on every revocation row: two connections are open on the Space the event acts on, one joined to
 /// a Task, before the event. After it, a <c>changes</c> frame on the joined connection is not persisted and not answered,
 /// and that connection closes with the stated reason; when the event went through the product, its push closes the other
-/// connection too, with nothing sent on it. This theory asserts no timing; <c>RevocationTimingTests</c> measures the pushed
-/// close, and <c>VerifyHeldEditAsync</c> carries an edit held unsent across the event.
+/// connection too, with nothing sent on it. Here the close is asserted, not its time: <c>RevocationTimingTests</c> holds
+/// every pushed row to one second from the act, alone, and <c>VerifyHeldEditAsync</c> carries an edit held unsent across
+/// the event.
 /// </summary>
 /// <remarks>
 /// An event made with raw SQL publishes no <c>MembershipChanged</c>, so nothing is pushed: the next frame that writes is
-/// what meets the change, under the Memberships lock. That is the correctness the channel rests on; the push is only how
-/// soon an idle connection hears of it.
+/// what meets the change, under the Memberships lock. That is the correctness the channel rests on, and it is all those
+/// rows can show: no live-session time is asserted on them, because nothing would ever close an idle connection.
 /// </remarks>
 internal static partial class RevocationCases
 {
@@ -271,11 +272,9 @@ internal sealed class SyncWatch : IAsyncDisposable
     /// <returns>The frames received.</returns>
     public async Task<IReadOnlyList<JsonElement>> SendHeldAsync(bool drain = true)
     {
-        var (change, version) = _held ?? throw new InvalidOperationException("The watch holds no edit.");
-
         try
         {
-            await Holder.SendAsync(SyncWire.Changes(TaskId, [change], version));
+            await Holder.SendAsync(HeldFrame());
         }
         catch (WebSocketException)
         {
@@ -284,6 +283,18 @@ internal sealed class SyncWatch : IAsyncDisposable
 
         return drain ? await Holder.DrainToCloseAsync() : await Holder.ReceiveUntilAsync(SyncFrameTypes.Answer);
     }
+
+    /// <summary>
+    /// The held edit as a <c>changes</c> frame, the same bytes whichever connection carries it.
+    /// </summary>
+    /// <returns>The frame.</returns>
+    public string HeldFrame()
+    {
+        var (change, version) = _held ?? throw new InvalidOperationException("The watch holds no edit.");
+
+        return SyncWire.Changes(TaskId, [change], version);
+    }
+
     /// <summary>
     /// Sends one insert to the joined Task on the writer and reads what comes back: to the close, or to the answer.
     /// </summary>

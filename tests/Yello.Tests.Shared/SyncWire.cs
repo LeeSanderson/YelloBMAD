@@ -171,16 +171,32 @@ public static class SyncWire
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(session);
 
-        return OpenAsync(client, session, spaceId, origin);
+        return OpenAsync(client, session, spaceId, origin, overHttp2: false);
     }
 
-    private static async Task<SyncSocket> OpenAsync(HttpClient client, WireSession session, Guid spaceId, string origin)
+    /// <summary>
+    /// Opens the channel as a browser that speaks HTTP/2 to the Host does: an extended <c>CONNECT</c> (RFC 8441), never an
+    /// HTTP/1.1 upgrade.
+    /// </summary>
+    /// <param name="client">The started Host's client, whose base address the socket follows.</param>
+    /// <param name="session">The signed-in session whose cookies are sent.</param>
+    /// <param name="spaceId">The Space.</param>
+    /// <param name="origin">The <c>Origin</c> header.</param>
+    /// <returns>The open socket.</returns>
+    public static Task<SyncSocket> ConnectOverHttp2Async(HttpClient client, WireSession session, Guid spaceId, string origin)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(session);
+
+        return OpenAsync(client, session, spaceId, origin, overHttp2: true);
+    }
+
+    private static async Task<SyncSocket> OpenAsync(HttpClient client, WireSession session, Guid spaceId, string origin, bool overHttp2)
     {
         var socket = new ClientWebSocket();
 
         socket.Options.AddSubProtocol(Protocol);
         socket.Options.CollectHttpResponseDetails = true;
-        socket.Options.RemoteCertificateValidationCallback = (_, _, _, _) => client.BaseAddress?.IsLoopback == true;
         socket.Options.SetRequestHeader("Origin", origin);
 
         if (session.Cookies.Count > 0)
@@ -190,9 +206,36 @@ public static class SyncWire
 
         using var deadline = new CancellationTokenSource(ReceiveDeadline);
 
-        await socket.ConnectAsync(SocketUriOf(client, spaceId), deadline.Token).ConfigureAwait(false);
+        if (!overHttp2)
+        {
+            socket.Options.RemoteCertificateValidationCallback = (_, _, _, _) => client.BaseAddress?.IsLoopback == true;
 
-        return new SyncSocket(socket);
+            await socket.ConnectAsync(SocketUriOf(client, spaceId), deadline.Token).ConfigureAwait(false);
+
+            return new SyncSocket(socket);
+        }
+
+        socket.Options.HttpVersion = HttpVersion.Version20;
+        socket.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
+
+        // HTTP/2 needs an invoker, which takes the TLS settings the socket's own options may not then carry. The invoker
+        // carries the connection, so the socket owns it.
+        var invoker = new HttpMessageInvoker(new SocketsHttpHandler
+        {
+            SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => client.BaseAddress?.IsLoopback == true },
+        });
+
+        try
+        {
+            await socket.ConnectAsync(SocketUriOf(client, spaceId), invoker, deadline.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            invoker.Dispose();
+            throw;
+        }
+
+        return new SyncSocket(socket, invoker);
     }
 
     /// <summary>
@@ -326,7 +369,8 @@ public static class SyncWire
 /// One open channel: send a frame, receive the next, drain to the close and read its code and reason.
 /// </summary>
 /// <param name="socket">The connected socket, owned from here.</param>
-public sealed class SyncSocket(ClientWebSocket socket) : IAsyncDisposable
+/// <param name="connection">What carries an HTTP/2 socket, owned from here too, or <c>null</c>.</param>
+public sealed class SyncSocket(ClientWebSocket socket, IDisposable? connection = null) : IAsyncDisposable
 {
     private int _sent;
 
@@ -496,5 +540,6 @@ public sealed class SyncSocket(ClientWebSocket socket) : IAsyncDisposable
         }
 
         socket.Dispose();
+        connection?.Dispose();
     }
 }

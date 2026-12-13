@@ -133,8 +133,9 @@ public sealed class RealHostFixture(SqlServerEngine engine, ClientSurfaceFixture
     /// <paramref name="actor"/> through the real sign-in page.
     /// </summary>
     /// <param name="actor">Who signs in.</param>
+    /// <param name="beforeSignIn">Routes to add to the page before it loads, such as one that keeps the sync channel silent.</param>
     /// <returns>The context and its page.</returns>
-    internal async Task<(IBrowserContext Context, IPage Page)> OpenSignedInAsync(ProductActor actor)
+    internal async Task<(IBrowserContext Context, IPage Page)> OpenSignedInAsync(ProductActor actor, Func<IPage, Task>? beforeSignIn = null)
     {
         var context = await surface.NewContextAsync(new BrowserNewContextOptions
         {
@@ -153,6 +154,11 @@ public sealed class RealHostFixture(SqlServerEngine engine, ClientSurfaceFixture
                 ContentType = "application/json",
                 Body = JsonSerializer.Serialize(new Dictionary<string, string>(StringComparer.Ordinal) { ["HostBaseAddress"] = Host.Address.GetLeftPart(UriPartial.Authority) }),
             }));
+
+            if (beforeSignIn is not null)
+            {
+                await beforeSignIn(page);
+            }
 
             await page.GotoAsync(new Uri(ClientAddress, "sign-in").ToString());
             await page.Locator("#email-address").FillAsync(actor.EmailAddress, new LocatorFillOptions { Timeout = 30_000 });

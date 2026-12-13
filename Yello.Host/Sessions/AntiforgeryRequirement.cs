@@ -1,4 +1,6 @@
+using System.Collections.Frozen;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Http.Features;
 using Yello.Contracts;
 using Yello.Host.ApiTokens;
 
@@ -66,13 +68,13 @@ internal static class AntiforgeryRequirement
     /// client. Stated as what is <i>exempt</i> rather than as what is covered, so a verb a later
     /// story reaches for is protected by default rather than by remembering to add it.
     /// </remarks>
-    private static readonly HashSet<string> SafeMethods = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenSet<string> SafeMethods = new[]
     {
         HttpMethods.Get,
         HttpMethods.Head,
         HttpMethods.Options,
         HttpMethods.Trace,
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Validates the anti-forgery token on every request whose method changes state. Registered
@@ -115,10 +117,21 @@ internal static class AntiforgeryRequirement
         // bearer, since CORS admits one origin. One carrying an invalid bearer has no principal, so it
         // is answered exactly as a request with no credential is.
         return SafeMethods.Contains(context.HttpContext.Request.Method)
+            || IsWebSocketOverHttp2(context.HttpContext)
             || ApiTokenPrincipal.IsToken(context.HttpContext.User)
             ? next(context)
             : ValidateAsync(context, next);
     }
+
+    /// <summary>
+    /// An HTTP/2 WebSocket upgrade, which arrives as an extended <c>CONNECT</c>: the same request as the HTTP/1.1 upgrade's
+    /// <c>GET</c>, which is safe here. A browser cannot attach the anti-forgery header to either, and the channel's own
+    /// <c>Origin</c> check is what refuses a third-party page.
+    /// </summary>
+    private static bool IsWebSocketOverHttp2(HttpContext context) =>
+        HttpMethods.IsConnect(context.Request.Method)
+        && context.Features.Get<IHttpExtendedConnectFeature>() is { IsExtendedConnect: true } connect
+        && string.Equals(connect.Protocol, "websocket", StringComparison.OrdinalIgnoreCase);
 
     private static async ValueTask<object?> ValidateAsync(
         EndpointFilterInvocationContext context,

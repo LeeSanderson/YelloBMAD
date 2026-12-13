@@ -26,13 +26,20 @@ namespace Yello.Host.Sync;
 /// </remarks>
 internal static class SyncEndpoints
 {
+    private static readonly string[] UpgradeMethods = [HttpMethods.Get, HttpMethods.Connect];
+
     /// <summary>
     /// Registers the upgrade.
     /// </summary>
+    /// <remarks>
+    /// <c>CONNECT</c> as well as <c>GET</c>: a browser that speaks HTTP/2 to the Host opens a WebSocket with an extended
+    /// <c>CONNECT</c> (RFC 8441), which Kestrel accepts. A <c>GET</c>-only route would answer it the fallback <c>404</c>,
+    /// and that tab would never connect, so nothing could be pushed to it.
+    /// </remarks>
     /// <param name="endpoints">The route builder.</param>
     /// <returns>The registered route.</returns>
     internal static RouteHandlerBuilder MapSync(this IEndpointRouteBuilder endpoints) =>
-        endpoints.MapGet(SyncRoutes.Sync, Upgrade)
+        endpoints.MapMethods(SyncRoutes.Sync, UpgradeMethods, Upgrade)
             .RequiresCapability(Capability.ReadProjectsAndTasks)
             .SessionOnly()
             .WithMetadata(SyncChannelEndpoint.Instance);
