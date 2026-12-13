@@ -659,6 +659,64 @@ package. Any other package needs Lee's approval and appears here only as an alte
 - `_bmad-output/implementation-artifacts/deferred-work.md:419`, `:1431`, `:1432`, `:1438`, `:1446`, `:1451`, `:1343`,
   `:1146`
 
+### ATDD artifacts - red-phase scaffolds already in the tree
+
+**Checklist:** `_bmad-output/test-artifacts/atdd-checklist-8-2-version-the-api-and-deprecate-predictably.md`. It also
+lists every stand-in to replace, the Q dependencies and the findings.
+
+| Scaffold | Cases once active | ACs | Today |
+|---|---|---|---|
+| `tests/Yello.Tests.Architecture/ContractCompatibilityTests.cs` | 35 (19 breaking pairs, 13 growth pairs, a removal beside a different-typed addition, 2 re-baseline) | AC5 | skipped |
+| `tests/Yello.Tests.Architecture/ContractSnapshotTests.cs` | 6 | AC4, AC5, AC6 | 1 green (the schema exporter probe), 5 skipped |
+| `tests/Yello.Tests.Architecture/ApiVersionGateTests.cs` | 15 (6 broken catalogues, 4 well-formed, 5 facts) | AC1, AC3, AC6, AC7 | 3 green (the literal-scan oracle, every route under `/api/v1/`, `yello.sync.v1`), the rest skipped |
+| `tests/Yello.Tests.Architecture/ApiVersionWireTests.cs` | 3 | AC3, AC7 | skipped |
+| `tests/Yello.Tests.Architecture/OperationsRecordTests.Versions.cs` | 1 | AC7 | skipped |
+| `tests/Yello.Tests.Isolation/IsolationCaseListTests.Versioning.cs` | 24 (route-shape oracle 12, version-set oracle 6, Token admission 2, gates 4) | AC2, AC3, AC4, AC5, AC8 | 20 green (both oracles, the admission agreement and its plant), 4 skipped |
+| `tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.Versioning.cs` | 4 (unserved `v2`/`v0`/`x`, upper-case `V1`) | AC2 | green |
+| `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.CacheControl.cs` (one method added) | 1 | AC7 | green |
+| `tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.PositionBaseline.cs` | 4 (two bodies x two surfaces) | AC8 (Q9) | skipped |
+
+**Supporting test code.**
+
+- `ContractSnapshot.cs` holds the model and the stand-ins for the rule, the generator and the re-baseline.
+- `ApiVersionStandIns.cs` holds the stand-ins for the catalogue, the startup check and the middleware.
+- `PlantedVersionLiteral.cs` holds the literal gate's plant.
+- `HostRouteTable.ReadRouteEndpointsAsync` returns each `HostEndpoint` with its framework endpoint.
+
+**No baseline file was generated.** `v1.json` must come from the dev phase's generator after Q9 lands, never by hand.
+
+**Green today.** These are standing regression gates; keep them green:
+
+- an unserved version is already the boundary `404` byte for byte, with no refusal row;
+- `/api/V1` is routed as `v1`;
+- `v1` carries no deprecation header;
+- every contract route is under `/api/v1/`: 15 classes and 98 paths, not about 22 classes;
+- the schema exporter reads nullability, formats and `init` members. Use `JsonSerializerOptions.Web`:
+  `new JsonSerializerOptions(JsonSerializerDefaults.Web)` has no resolver;
+- the Token-admission copy agrees with `ApiTokenAuthentication.AdmitsTokens`, run by reflection on every real
+  endpoint. Ledger `:1446` can close on this gate with no `InternalsVisibleTo` change.
+
+**Activation order.** The riskiest assumption is first.
+
+1. `ContractCompatibilityTests`. The pure rule must tell the four kinds apart, rename from removal and the nullability
+   directions, with no false break on growth.
+2. `ApiVersionGateTests`, in this order:
+   - the catalogue fact;
+   - the literal gate, with the route refactor; then Architecture whole, and Isolation whole once;
+   - the subprotocol fact;
+   - the catalogue theories.
+3. `IsolationCaseListTests.Versioning`: the route-shape and version-set gates.
+4. `TaskEndpointTests.PositionBaseline` (Q9). It comes before the baseline.
+5. `ContractSnapshotTests`:
+   - the readers' members (Q3) first;
+   - then generate `v1.json`; then compatible, current, vacuity and sorted;
+   - then the two snapshot-route facts in Isolation;
+   - then plants 1-5.
+6. `ApiVersionWireTests` with the middleware, then `OperationsRecordTests.Versions` with the record.
+
+Activate one at a time, confirm it fails for the stated reason, then implement. A scaffold that is wrong is corrected
+and the correction recorded in the Debug Log, not deleted.
+
 ## Dev Agent Record
 
 ### Agent Model Used

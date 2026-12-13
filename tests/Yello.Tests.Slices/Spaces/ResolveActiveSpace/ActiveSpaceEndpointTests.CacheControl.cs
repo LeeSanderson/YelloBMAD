@@ -89,4 +89,50 @@ public sealed partial class ActiveSpaceEndpointTests
                 $"The {what} answer carries Cache-Control '{cacheControl}', not no-store (story 3.2 AC18).");
         }
     }
+
+    /// <summary>
+    /// <c>v1</c> is current, so no answer under it announces a deprecation: the switcher, a Space-scoped <c>200</c>, the
+    /// boundary's <c>404</c>, an anonymous <c>401</c> and an unmatched path carry no <c>Deprecation</c>, no <c>Sunset</c>
+    /// and no <c>Link</c> with <c>rel="deprecation"</c>.
+    /// </summary>
+    /// <remarks>
+    /// Green before the deprecation headers exist and after: the in-process Architecture case proves a deprecated version
+    /// carries all three, so this one is not vacuous once they do.
+    /// </remarks>
+    /// <returns>A task.</returns>
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Requirement", "FR-37")]
+    [Trait("Requirement", "C-4")]
+    public async Task No_answer_under_the_current_version_announces_a_deprecation()
+    {
+        var database = Available();
+        var (address, name) = (RandomAddress(), DisplayName());
+        var absent = Guid.NewGuid();
+        var answers = new List<(string What, WireResponse Response)>();
+
+        await fixture.Hosts.RunAsync(fixture.ConnectionString!, Configured, async client =>
+        {
+            var session = await RegisteredAndSignedInAsync(client, address, name);
+            var personal = await PersonalSpaceOfAsync(database, name);
+
+            answers.Add(("switcher", await session.GetAsync(SpaceRoutes.Directory)));
+            answers.Add(("active Space", await session.GetAsync(SpaceRoutes.ActiveOf(personal))));
+            answers.Add(("boundary 404", await session.GetAsync(SpaceRoutes.ActiveOf(absent))));
+            answers.Add(("anonymous 401", await session.GetAnonymouslyAsync(SpaceRoutes.ActiveOf(personal))));
+            answers.Add(("unmatched path", await session.GetAsync("/api/v1/no-such-route-" + absent.ToString("N"))));
+        });
+
+        // Anchors: each route answered as itself.
+        Assert.Equal(
+            [HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.NotFound, HttpStatusCode.Unauthorized, HttpStatusCode.NotFound],
+            answers.Select(answer => answer.Response.StatusCode));
+
+        foreach (var (what, response) in answers)
+        {
+            Assert.True(response.Header("Deprecation") is null, $"The {what} answer carries Deprecation '{response.Header("Deprecation")}'.");
+            Assert.True(response.Header("Sunset") is null, $"The {what} answer carries Sunset '{response.Header("Sunset")}'.");
+            Assert.DoesNotContain("rel=\"deprecation\"", response.Header("Link") ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 }

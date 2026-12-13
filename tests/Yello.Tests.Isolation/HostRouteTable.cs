@@ -45,7 +45,15 @@ internal static class HostRouteTable
     /// capability it declares, and whether it carries the Session-only or the Account-scoped marker.
     /// </summary>
     /// <returns>The endpoints, one entry per method.</returns>
-    public static async Task<IReadOnlyList<HostEndpoint>> ReadEndpointsAsync()
+    public static async Task<IReadOnlyList<HostEndpoint>> ReadEndpointsAsync() =>
+        [.. (await ReadRouteEndpointsAsync()).Select(read => read.Entry)];
+
+    /// <summary>
+    /// Every endpoint as <see cref="ReadEndpointsAsync"/> reads it, with the framework's own endpoint beside it, so a gate can
+    /// run the Host's own predicates on the endpoint a request would be routed to.
+    /// </summary>
+    /// <returns>The endpoints, one entry per method.</returns>
+    public static async Task<IReadOnlyList<(HostEndpoint Entry, RouteEndpoint Endpoint)>> ReadRouteEndpointsAsync()
     {
         await OneAtATime.WaitAsync();
 
@@ -59,7 +67,7 @@ internal static class HostRouteTable
         }
     }
 
-    private static async Task<IReadOnlyList<HostEndpoint>> ReadCoreAsync()
+    private static async Task<IReadOnlyList<(HostEndpoint Entry, RouteEndpoint Endpoint)>> ReadCoreAsync()
     {
         var built = new TaskCompletionSource<IHost>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var observer = new HostingObserver(built);
@@ -92,7 +100,7 @@ internal static class HostRouteTable
             : throw new InvalidOperationException("Yello.Host's entry point returned before it built a host.", run.Exception);
 
         var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
-        List<HostEndpoint> routes;
+        List<(HostEndpoint Entry, RouteEndpoint Endpoint)> routes;
 
         try
         {
@@ -109,7 +117,7 @@ internal static class HostRouteTable
             routes = host.Services.GetRequiredService<EndpointDataSource>().Endpoints
                 .OfType<RouteEndpoint>()
                 .SelectMany(endpoint => (endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["*"])
-                    .Select(method => HostEndpoint.Of(method, endpoint)))
+                    .Select(method => (HostEndpoint.Of(method, endpoint), endpoint)))
                 .ToList();
         }
         finally
