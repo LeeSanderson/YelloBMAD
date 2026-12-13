@@ -19,17 +19,17 @@ public static class ApiTokenRoutes
     /// Space. <c>201</c> with an <see cref="IssuedApiTokenResponse"/> - the only response that ever
     /// carries the plaintext.
     /// </summary>
-    public static string Issue => "/api/v1/spaces/{spaceId:guid}/api-tokens";
+    public static string Issue => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/api-tokens";
 
     /// <summary>
     /// <c>GET</c> here for the Account's Tokens, as <see cref="ApiTokenResponse"/> rows.
     /// </summary>
-    public static string List => "/api/v1/account/api-tokens";
+    public static string List => ApiVersions.V1.Prefix + "/account/api-tokens";
 
     /// <summary>
     /// <c>DELETE</c> here to revoke one of the Account's Tokens. <c>204</c> whether or not it was one.
     /// </summary>
-    public static string Revoke => "/api/v1/account/api-tokens/{tokenId:guid}";
+    public static string Revoke => ApiVersions.V1.Prefix + "/account/api-tokens/{tokenId:guid}";
 
     /// <summary>
     /// The route parameter naming a Token.
@@ -41,12 +41,12 @@ public static class ApiTokenRoutes
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <returns>The path.</returns>
-    public static string IssueIn(Guid spaceId) => $"/api/v1/spaces/{spaceId:D}/api-tokens";
+    public static string IssueIn(Guid spaceId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/api-tokens";
 
     /// <summary>
     /// The revoke path for one Token.
     /// </summary>
     /// <param name="tokenId">The Token.</param>
     /// <returns>The path.</returns>
-    public static string RevokeOf(Guid tokenId) => $"/api/v1/account/api-tokens/{tokenId:D}";
+    public static string RevokeOf(Guid tokenId) => $"{ApiVersions.V1.Prefix}/account/api-tokens/{tokenId:D}";
 }

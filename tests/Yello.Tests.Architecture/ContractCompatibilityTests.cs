@@ -81,7 +81,7 @@ public sealed class ContractCompatibilityTests
     /// <param name="shape">The synthetic change.</param>
     /// <param name="kind">The kind it must be reported as.</param>
     /// <param name="names">The names the message must carry, separated by <c>|</c>.</param>
-    [Theory(Skip = "red: AC5 - ContractCompatibility.Breaks is a stand-in; the rule is not written")]
+    [Theory]
     [MemberData(nameof(BreakingShapes))]
     public void A_breaking_change_is_reported_as_its_own_kind(string shape, string kind, string names)
     {
@@ -98,7 +98,7 @@ public sealed class ContractCompatibilityTests
     /// Every permitted growth passes the rule with no break at all.
     /// </summary>
     /// <param name="shape">The synthetic change.</param>
-    [Theory(Skip = "red: AC5 - ContractCompatibility.Breaks is a stand-in; the rule is not written")]
+    [Theory]
     [MemberData(nameof(GrowthShapes))]
     public void A_growth_passes_the_rule(string shape)
     {
@@ -111,7 +111,7 @@ public sealed class ContractCompatibilityTests
     /// A member removed and another of a different JSON type added is a removal, not a rename: only a like-typed pair is
     /// one member under a new name.
     /// </summary>
-    [Fact(Skip = "red: AC5 - ContractCompatibility.Breaks is a stand-in; the rule is not written")]
+    [Fact]
     public void A_removal_beside_an_addition_of_another_type_is_a_removal()
     {
         var current = Baseline() with
@@ -128,7 +128,7 @@ public sealed class ContractCompatibilityTests
     /// <summary>
     /// The re-baseline refuses a breaking difference, naming the break, so a break can never be blessed by regenerating.
     /// </summary>
-    [Fact(Skip = "red: AC5 - ContractSnapshots.Rebaseline is a stand-in; the additive re-baseline is not written")]
+    [Fact]
     public void The_rebaseline_refuses_a_breaking_difference()
     {
         var refused = Assert.Throws<InvalidOperationException>(() => ContractSnapshots.Rebaseline(Baseline(), Changed("response-member-removed")));
@@ -140,7 +140,7 @@ public sealed class ContractCompatibilityTests
     /// <summary>
     /// The re-baseline writes a growth: what it returns is the code's snapshot.
     /// </summary>
-    [Fact(Skip = "red: AC5 - ContractSnapshots.Rebaseline is a stand-in; the additive re-baseline is not written")]
+    [Fact]
     public void The_rebaseline_writes_a_growth()
     {
         var grown = Changed("response-member-added");

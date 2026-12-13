@@ -1181,6 +1181,59 @@ needs no container and runs in seconds.
 - **Run time.** The sweep and the problem-type theory take about 1 min each for their four Roles; the enumeration case
   about 15 s.
 
+## The contract snapshot - added by story 8.2
+
+- **One committed file per served version**, `tests/Yello.Tests.Architecture/ContractSnapshots/v<n>.json`, generated
+  from the code and never typed by hand. It is sorted by ordinal comparison, indented by two spaces, ends lines with
+  `\n` and holds nothing that varies by machine. It has four parts:
+  - **Routes** (the Isolation suite's part, `RouteSnapshot`): every route the real Host maps under the version, read
+    from `HostRouteTable` with no database, with its surface (`token`, `session-only`, or `account` outside any Space)
+    and the query parameters it reads.
+  - **Responses** (`ContractShapes`): every public `*Response` type in `Yello.Contracts` and every contract type it
+    reaches, each member by its JSON name, type, format and nullability as `JsonSchemaExporter` states them under
+    `JsonSerializerOptions.Web` with `TreatNullObliviousAsNonNullable`. An array's items and a nested object are named
+    in `format`.
+  - **Accepted input** (`ContractInputs`): every write route, a body-less one with no members. A body read as a
+    document is described by its reader's `AcceptedMembers` and `RequiredMembers`, typed from the request record, and
+    `Every_document_readers_declared_members_equal_its_request_records_members` holds the two equal. A bound body is its
+    record. Also the closed vocabularies (`ListSorts`, `LabelColours`, `AssignableRoles`) and the input limits, each read
+    from its constant. NFR-8 capacity bounds are not input shape and stay out.
+  - **Frames**: every sync frame of the version's subprotocol, by its `type`.
+- **The compatibility rule** (`ContractCompatibility.Breaks`) compares the committed file with the code. Each of the
+  four breaking kinds is its own kind and message:
+  - **Removed:** a route, response type, frame, member or limit gone.
+  - **Renamed:** a member gone beside an added member of the same JSON type and format on the same shape.
+  - **Retyped:** a member's JSON type or format changed, or a response member that was never `null` now can be.
+  - **Narrowed:** a request member now required or no longer taking `null`, a new required request member, a lower
+    limit, a vocabulary value or query parameter dropped, or a Token route made Session-only.
+
+  Growth passes: a new route, response type, member, optional request member, frame member or frame type; a wider
+  limit; a new vocabulary value or query parameter; a response member that could be `null` and now never is. Its
+  oracle is `ContractCompatibilityTests`, one synthetic pair per shape. The Isolation suite applies the same route
+  rule (`RouteBreaks`, with its own oracle).
+- **Growth is recorded in the change that makes it.** `Every_served_versions_committed_snapshot_is_current` and
+  `Every_route_the_Host_maps_under_a_served_version_is_in_its_snapshot` fail until the file holds the growth. The
+  re-baseline is additive only. It refuses a break, so a break cannot be blessed by regenerating:
+
+  ```powershell
+  $env:YELLO_CONTRACT_SNAPSHOT = 'update'
+  dotnet test --project tests/Yello.Tests.Architecture/Yello.Tests.Architecture.csproj --no-build -- --filter-class "*ContractSnapshotTests"
+  dotnet test --project tests/Yello.Tests.Isolation/Yello.Tests.Isolation.csproj --no-build -- --filter-method "*_is_in_its_snapshot"
+  Remove-Item Env:YELLO_CONTRACT_SNAPSHOT
+  ```
+
+  Run the Architecture command first: it writes every part but the routes and carries the committed routes through.
+- **A breaking change means a new version**, never a regenerated snapshot. The new version gets its own file, which
+  the facts pick up from `ApiVersions.Served` with no change to the tests.
+- **Readers after `v1` is published.** Making a reader more permissive (matching member names in any letter case,
+  accepting a value it refused) is growth and stays legal. Making one stricter (refusing duplicate members, refusing a
+  member it ignored) narrows `v1` and needs a new version.
+- **The version gates.** `ApiVersionGateTests` reads every production assembly's string literals from IL and fails on
+  an `/api/v<n>` or `yello.sync.v<n>` literal outside `ApiVersions` (`PlantedVersionLiteral` is its oracle), and holds
+  the catalogue rules over synthetic catalogues. `IsolationCaseListTests.Versioning` holds the route shape (a served
+  version first, then `spaces/{spaceId:guid}` on a Space-scoped route) and the routed versions against the served
+  ones. `ApiVersionWireTests` proves on an in-process application that a `v1` answer is the same bytes with a second
+  version mapped beside it, and that a deprecated version answers the same bytes plus the three headers.
 ## CI: the PR stage - built by story 1.10
 
 `.github/workflows/ci.yml` runs on every push and pull request to `main`. Its `test` job runs these

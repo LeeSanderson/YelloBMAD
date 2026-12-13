@@ -26,11 +26,11 @@ public static class AccountRoutes
     /// <c>POST</c> here to register an Account. Answers <c>204 No Content</c> whether the address
     /// was new or already registered (AD-23).
     /// </summary>
-    public static string Register => "/api/v1/accounts";
+    public static string Register => ApiVersions.V1.Prefix + "/accounts";
 
     /// <summary>
     /// <c>DELETE</c> here to delete the signed-in Account. Session only, no body and no <c>Idempotency-Key</c>: a replay
     /// after success meets a dead Session, and a replay of a refusal reads the Account's Spaces again.
     /// </summary>
-    public static string Account => "/api/v1/account";
+    public static string Account => ApiVersions.V1.Prefix + "/account";
 }

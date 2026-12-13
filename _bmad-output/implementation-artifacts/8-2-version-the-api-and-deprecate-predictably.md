@@ -1,6 +1,9 @@
+---
+baseline_commit: 8a8f5ffbab7c02cf1da6e6434c27cf6abf8cdffb
+---
 # Story 8.2: Version the API and deprecate predictably
 
-Status: ready-for-dev
+Status: review
 
 Epic: 8, Drive Yello from a script (the second of three stories)
 Story key: `8-2-version-the-api-and-deprecate-predictably`
@@ -260,48 +263,48 @@ so that a Yello release is never an outage for me.
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Version catalogue and derivation** (AC1)
-  - [ ] Declare `ApiVersions` (or similar) in `Yello.Contracts`: number, prefix, subprotocol and state for `v1`
+- [x] **T1. Version catalogue and derivation** (AC1)
+  - [x] Declare `ApiVersions` (or similar) in `Yello.Contracts`: number, prefix, subprotocol and state for `v1`
     (`Current`). Add the minimum notice period constant.
-  - [ ] Rewrite every `Yello.Contracts/*/*Routes.cs` path and path builder to use `v1`'s prefix. Make
+  - [x] Rewrite every `Yello.Contracts/*/*Routes.cs` path and path builder to use `v1`'s prefix. Make
     `SyncProtocol.Current` and `SyncRoutes` derive from it. Check `Yello.Client` and `Yello.Host` for any
     `/api/v1` string in code (not comments) and route it through the constants. `ApiNoStore`'s `/api` and the
     fallback `/api/{**path}` are unversioned on purpose and stay.
-  - [ ] IL literal gate with a planted oracle.
-  - [ ] Build: 0 warnings. Run Architecture whole, then Slices filtered to one route-heavy class to confirm the paths
+  - [x] IL literal gate with a planted oracle.
+  - [x] Build: 0 warnings. Run Architecture whole, then Slices filtered to one route-heavy class to confirm the paths
     did not change.
-- [ ] **T2. Route-shape and version-count gates** (AC2, AC3)
-  - [ ] Gate on `HostRouteTable.ReadEndpointsAsync`: version first, served version, `spaces/{spaceId:guid}` next on
+- [x] **T2. Route-shape and version-count gates** (AC2, AC3)
+  - [x] Gate on `HostRouteTable.ReadEndpointsAsync`: version first, served version, `spaces/{spaceId:guid}` next on
     Space-scoped routes, served set equals catalogue, at most two. Synthetic-pattern oracle.
-  - [ ] Startup check (beside `SpaceScopedRouteCheck`) refusing more than two served versions, with a pure test.
-  - [ ] Slices case in an existing class: an unserved version prefix answers the unmatched `404 not-available`, with no
+  - [x] Startup check (beside `SpaceScopedRouteCheck`) refusing more than two served versions, with a pure test.
+  - [x] Slices case in an existing class: an unserved version prefix answers the unmatched `404 not-available`, with no
     refusal row.
-- [ ] **T3. Snapshot generator and `v1.json`** (AC4)
-  - [ ] Generate routes (with surface and query parameters), response type shapes (via `JsonSchemaExporter`, web
+- [x] **T3. Snapshot generator and `v1.json`** (AC4)
+  - [x] Generate routes (with surface and query parameters), response type shapes (via `JsonSchemaExporter`, web
     defaults), accepted input per write route (Q3), vocabularies, limits from their source constants, and frames.
-  - [ ] Commit `v1.json`, sorted and stable. Add the vacuity guards.
-- [ ] **T4. Compatibility rule** (AC5)
-  - [ ] Four breaking assertions and the permitted growths, as a pure function over two snapshots.
-  - [ ] Synthetic-pair oracle, one pair per shape claimed.
-  - [ ] Additive-only re-baseline path, plus the "snapshot is current" fact.
-  - [ ] Run plants 1 to 5 and record them in the Debug Log.
-- [ ] **T5. Sync frames under the version** (AC6)
-  - [ ] Subprotocol gate. Fold or cite the frame lock (Q5).
-- [ ] **T6. Deprecation** (AC7)
-  - [ ] Catalogue states, the notice rule and the withdrawal gate, with a synthetic-catalogue oracle.
-  - [ ] Header middleware driven by the catalogue, in the pipeline once. `v1` carries no deprecation header (existing
+  - [x] Commit `v1.json`, sorted and stable. Add the vacuity guards.
+- [x] **T4. Compatibility rule** (AC5)
+  - [x] Four breaking assertions and the permitted growths, as a pure function over two snapshots.
+  - [x] Synthetic-pair oracle, one pair per shape claimed.
+  - [x] Additive-only re-baseline path, plus the "snapshot is current" fact.
+  - [x] Run plants 1 to 5 and record them in the Debug Log.
+- [x] **T5. Sync frames under the version** (AC6)
+  - [x] Subprotocol gate. Fold or cite the frame lock (Q5).
+- [x] **T6. Deprecation** (AC7)
+  - [x] Catalogue states, the notice rule and the withdrawal gate, with a synthetic-catalogue oracle.
+  - [x] Header middleware driven by the catalogue, in the pipeline once. `v1` carries no deprecation header (existing
     wire case). In-process synthetic proof that a deprecated version answers the same bytes plus the headers.
-  - [ ] `docs/operations.md` section, with `OperationsRecordTests` extended to match it to the catalogue.
-- [ ] **T7. Ledger** (AC8): `:1446` close (Host predicate, planted), `:1431` per Q7, `:1438` per Q9, `:419` stays
+  - [x] `docs/operations.md` section, with `OperationsRecordTests` extended to match it to the catalogue.
+- [x] **T7. Ledger** (AC8): `:1446` close (Host predicate, planted), `:1431` per Q7, `:1438` per Q9, `:419` stays
   closed (note).
-- [ ] **T8. Docs** (AC9): spine note under AD-19, the "contract snapshot" conventions section, operations section.
-- [ ] **T9. Verify**
-  - [ ] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
-  - [ ] Architecture whole. Isolation filtered to `*IsolationCaseListTests*` (route gates, no database), then
+- [x] **T8. Docs** (AC9): spine note under AD-19, the "contract snapshot" conventions section, operations section.
+- [x] **T9. Verify**
+  - [x] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
+  - [x] Architecture whole. Isolation filtered to `*IsolationCaseListTests*` (route gates, no database), then
     Isolation whole once, because the route constants changed under every row. Slices filtered to the classes touched
     (`*ProjectEndpointTests*` for the fallback case, `*ActiveSpaceEndpointTests*` for the header case). Client filtered
     to one sync class and one routing class, because the constants changed under the client.
-  - [ ] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`),
+  - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`),
     in the background, logged to `artifacts/test-runs/8-2-version-the-api-and-deprecate-predictably-develop.log`.
 
 ## Ledger entries carried in (`deferred-work.md`, line numbers as of `4d2f13f`)
@@ -721,14 +724,103 @@ and the correction recorded in the Debug Log, not deleted.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, unattended.
+
 ### Debug Log References
+
+- **Activation, red and green.** Scaffolds were activated in the checklist's order. `ContractCompatibilityTests` (35) and the `ApiVersionGateTests` catalogue theories went red on the stand-ins' `NotSupportedException` and green on the real rule and catalogue. `ContractSnapshotTests` went red on the missing `v1.json` (4 of 6), then green after the generator wrote it. `OperationsRecordTests.Versions` went red on the missing section, then green. `ApiVersionWireTests` went red on the stand-in middleware. **Q9 was implemented before `TaskEndpointTests.PositionBaseline` was un-skipped**, so its red run was not observed in this phase (the ATDD phase recorded it red while skipped). It is green now: 4 cases, plus the unserved-version, upper-case and no-deprecation-header Slices cases (9/9).
+- **Scaffold corrections.**
+  - `ApiVersionGateTests`, `ApiVersionWireTests`: the stand-in names `VersionDeclaration` and `VersionState` became `ApiVersion` and `ApiVersionState`. The dates became `DateTimeOffset` at midnight UTC instead of `DateOnly`: `RefusalBoundaryGateTests.No_Domain_or_Contracts_member_is_typed_DateTime_or_DateOnly` refused a `DateOnly` member in Contracts. The wire scaffold's `Midnight` helper became unnecessary and was removed.
+  - `ContractSnapshotTests.DocumentReaders`: `TaskCreateBody` was removed (it binds `CreateTaskRequest`, so the record is its declaration). The offer reader is `OwnershipOfferBody`: it moved out of `OwnershipOfferEndpoints` because S1200 (at most 30 class dependencies) failed the build.
+  - `IsolationCaseListTests.Versioning`: the two snapshot-route facts now compare the route with its surface and query parameters (`RouteSnapshot.Route`), and report through `RouteBreaks`. Added `Every_write_route_the_Host_maps_under_a_served_version_has_its_accepted_input_in_the_snapshot` and a 5-row oracle for the route check.
+  - `SyncChannelGateTests` (existing lock, Q5 (a)): the vocabulary fact now requires every published frame type to remain declared. The shape fact requires every locked member with the same value and allows an added member.
+  - `ContractShapes` (found by plant 1): a `[JsonIgnore]` property kept its `JsonPropertyInfo` with no schema, and was reported as "Retyped to any" instead of "Removed". Fixed; plant 1 now reports `Removed`.
+- **Plants against the real `v1.json`** (each restored from saved content in a `finally`; the build was green after restore):
+  1. `[JsonIgnore]` on `TaskResponse.ProjectId`: `Removed: response TaskResponse: member projectId is gone`. Compatible and current both failed.
+  2. `[JsonPropertyName("label")]` on `ProjectResponse.Name`: `Renamed: response ProjectResponse: member name is renamed label`. Both failed.
+  3. `ProjectResponse.TaskCount` as `double`: `Retyped: ... taskCount was integer|string and is now number|string`. Strict number handling on `TaskCount`: `Retyped: ... was integer|string and is now integer`. Both failed. The first form tried, strict number handling on the nullable `ProblemResponse.Limit`, was not seen: the exporter still states `integer|string`. The Host writes a number either way, so nothing changes on the wire.
+  4. `TaskTitle` longest 200 to 100: `Narrowed: limit TaskTitle.MaxLength was 200 and is now 100`. Both failed.
+  5. A new `TaskResponse.Archived`: compatible passed, and current failed with the re-baseline command.
+- **Token admission (`:1446`).** `The_admission_agreement_check_reports_a_copy_that_ignores_the_Session_only_marker` is the plant: the narrowed copy disagrees on exactly `ApiNarrowings.All.Count` endpoints, the move among them. Green.
+- **`.gitattributes`**: with `core.autocrlf=true` and `text=auto`, a Windows checkout would give `v1.json` CRLF, and the byte-for-byte fact would fail. The snapshot folder is pinned to `eol=lf`.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
+- **Implemented.** FR-37, AR-26, AD-19, and AR-15's last sentence.
+  - `Yello.Contracts.ApiVersions` is the one catalogue. Every route constant and `SyncProtocol.Current` derive from `ApiVersions.V1`. No `/api/v1` literal remains in production code, and the IL gate holds that.
+  - The Host refuses a catalogue that breaks a version rule at startup (`ApiVersionCheck`). It writes `Deprecation`, `Sunset` and `Link` on every answer under a deprecated version (`ApiDeprecation`, once in the pipeline). `v1` is `Current`.
+  - `tests/Yello.Tests.Architecture/ContractSnapshots/v1.json` was generated by the generator (Architecture parts, then the Isolation route part), never by hand: 67 routes, the response shapes, 41 write inputs, 3 vocabularies, 16 limits and 16 frames. `ContractCompatibility` is the rule, and the re-baseline is additive-only.
+  - The assignee and description bodies refuse position members (Q9).
+- **Decisions.** Each is reversible and can be cut later.
+  - Q1 (a): Asp.Versioning.Http is not referenced. The version is the catalogue's literal segment, and the headers come from one middleware. The AR-1 pin stays; removing it is Lee's call (ledger).
+  - Q2 (a): no `v2`. A second version is proved in process in test code only (`ApiVersionWireTests`).
+  - Q3 (a): document readers declare `AcceptedMembers`/`RequiredMembers`, gated equal to their records. Bound bodies (`TaskCreateBody` included) are their record. The behavioural corpus (b) goes to sweep.
+  - Q4 (a): growth passes the compatibility gate. A separate "current" fact names the re-baseline, which refuses a break.
+  - Q5 (a): frames follow the REST rule (growth allowed). `SyncInbound.DispatchAsync` skips an unknown `type`, and STJ ignores unknown members. The exact frame lock is relaxed to "every locked member, same value".
+  - Q6 (a): the minimum notice is 90 days. `Link` points to the GitHub URL of `docs/operations.md` §12. Lee confirms (ledger).
+  - Q7 (a): no OpenAPI; the snapshot is the published shape. `:1431` is closed.
+  - Q8 (a), split: Architecture writes every part but routes; Isolation writes the routes from `HostRouteTable`. One file per version.
+  - Q9 (a): `positionKey`/`afterTaskId` in any letter case on the assignee and description bodies is `400 invalid-task-edit`, taken before the baseline. The client sends neither.
+  - ATDD readings kept: a dropped vocabulary value, a dropped query parameter and a Token route made Session-only are Narrowed. A dropped limit is Removed. A response member that becomes nullable is Retyped. Deprecation dates are midnight UTC (`DateTimeOffset`, because Contracts may not hold `DateOnly`).
+- **Readings.** C1: no change; `{spaceId}` is the first route parameter after the version, gated. C2: Q3 (a). C3: the spine note ends the 7.4 licence. C4: Q1 (a). C5: built to "at most two"; the PRD's "exactly two" is ledgered to Lee.
+- **Ledger.** `:1446` closed (Host-predicate agreement gate and its plant). `:1431` closed (Q7). `:1438` closed (Q9). `:419` stays closed (note). Window-closed notes were added to `:1140`, `:966`, `:1439` and `:1343`. New entries: the Asp.Versioning pin (Lee), 90 days and the Link target (Lee), the behavioural input corpus and record-derived nullability (sweep), PRD "exactly two" (Lee), and accepting either subprotocol once a second version exists (epic 8).
+
+- **Tests.** Build: 0 warnings, 0 errors. Architecture 714/714. Isolation whole 947/947. Slices filtered: 9/9. Client, filtered: RealHostBrowserTests, RefusalSurfaceTests, RealHostRefusalNoiseTests and SpaceScopedFirstLoadTests (11/11), plus three DescriptionEditorTests sync methods (3/3). One full run without the browser suite: 3435 total, 3422 passed, 0 failed, 13 skipped (the existing nightly, timing and migration-bundle skips). Log: `artifacts/test-runs/8-2-version-the-api-and-deprecate-predictably-develop.log`.
 
 ### File List
+
+- `.gitattributes` (modified)
+- `Yello.Contracts/Accounts/AccountRoutes.cs` (modified)
+- `Yello.Contracts/Accounts/SessionRoutes.cs` (modified)
+- `Yello.Contracts/ApiTokens/ApiTokenRoutes.cs` (modified)
+- `Yello.Contracts/Boards/BoardRoutes.cs` (modified)
+- `Yello.Contracts/Invitations/InvitationRoutes.cs` (modified)
+- `Yello.Contracts/Labels/LabelRoutes.cs` (modified)
+- `Yello.Contracts/Lists/ListRoutes.cs` (modified)
+- `Yello.Contracts/Memberships/AssigneeRoutes.cs` (modified)
+- `Yello.Contracts/Memberships/MembershipRoutes.cs` (modified)
+- `Yello.Contracts/Projects/ProjectRoutes.cs` (modified)
+- `Yello.Contracts/Projects/ProjectStatusRoutes.cs` (modified)
+- `Yello.Contracts/Spaces/OwnershipOfferRoutes.cs` (modified)
+- `Yello.Contracts/Spaces/SpaceRoutes.cs` (modified)
+- `Yello.Contracts/Sync/SyncProtocol.cs` (modified)
+- `Yello.Contracts/Tasks/TaskRoutes.cs` (modified)
+- `Yello.Host/Endpoints/OwnershipOfferEndpoints.cs` (modified)
+- `Yello.Host/Endpoints/TaskAssigneeEndpoints.cs` (modified)
+- `Yello.Host/Endpoints/TaskDescriptionBody.cs` (modified)
+- `Yello.Host/Endpoints/TaskEditBody.cs` (modified)
+- `Yello.Host/Endpoints/TaskMoveBody.cs` (modified)
+- `Yello.Host/Endpoints/TaskProjectMoveBody.cs` (modified)
+- `Yello.Host/Program.cs` (modified)
+- `_bmad-output/implementation-artifacts/8-2-version-the-api-and-deprecate-predictably.md` (modified)
+- `_bmad-output/implementation-artifacts/deferred-work.md` (modified)
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` (modified)
+- `_bmad-output/planning-artifacts/architecture/architecture-YelloBMAD-2026-08-17/ARCHITECTURE-SPINE.md` (modified)
+- `docs/operations.md` (modified)
+- `tests/TESTING-CONVENTIONS.md` (modified)
+- `tests/Yello.Tests.Architecture/ApiVersionGateTests.cs` (modified)
+- `tests/Yello.Tests.Architecture/ApiVersionStandIns.cs` (deleted)
+- `tests/Yello.Tests.Architecture/ApiVersionWireTests.cs` (modified)
+- `tests/Yello.Tests.Architecture/ContractCompatibilityTests.cs` (modified)
+- `tests/Yello.Tests.Architecture/ContractSnapshot.cs` (modified)
+- `tests/Yello.Tests.Architecture/ContractSnapshotTests.cs` (modified)
+- `tests/Yello.Tests.Architecture/OperationsRecordTests.Versions.cs` (modified)
+- `tests/Yello.Tests.Architecture/SyncChannelGateTests.cs` (modified)
+- `tests/Yello.Tests.Isolation/IsolationCaseListTests.Versioning.cs` (modified)
+- `tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.PositionBaseline.cs` (modified)
+- `Yello.Contracts/ApiVersions.cs` (new)
+- `Yello.Host/ApiDeprecation.cs` (new)
+- `Yello.Host/ApiVersionCheck.cs` (new)
+- `Yello.Host/Endpoints/OwnershipOfferBody.cs` (new)
+- `tests/Yello.Tests.Architecture/ContractCompatibility.cs` (new)
+- `tests/Yello.Tests.Architecture/ContractInputs.cs` (new)
+- `tests/Yello.Tests.Architecture/ContractShapes.cs` (new)
+- `tests/Yello.Tests.Architecture/ContractSnapshots.cs` (new)
+- `tests/Yello.Tests.Architecture/ContractSnapshots/v1.json` (new)
+- `tests/Yello.Tests.Isolation/RouteSnapshot.cs` (new)
 
 ## Change Log
 
 - 2026-12-13: Story created (bmad-create-story, unattended). Status ready-for-dev.
+- 2026-12-13: Developed (bmad-dev-story, unattended). Added the version catalogue, the route derivation, the startup check, the deprecation headers, the `v1` contract snapshot with its compatibility rule, and Q9's position refusals. Updated the spine note, conventions and the operations record. Decisions Q1-Q9 (a), all reversible. Status review.

@@ -134,8 +134,9 @@ public sealed class SyncChannelGateTests
     }
 
     /// <summary>
-    /// The frame vocabulary is locked: <c>SyncFrameTypes</c> declares exactly the inbound and outbound frame types, so a new
-    /// frame is a visible change to the contract, versioned alongside the API.
+    /// The frame vocabulary keeps every frame type <c>yello.sync.v1</c> published: <c>SyncFrameTypes</c> still declares each
+    /// one. A new frame type is growth under the contract snapshot's rule and is recorded in the version's snapshot; the
+    /// client skips a type it does not know.
     /// </summary>
     [Fact]
     [Trait("Requirement", "AD-19")]
@@ -147,12 +148,14 @@ public sealed class SyncChannelGateTests
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal(FrameTypes, declared);
+        Assert.Equal([], FrameTypes.Except(declared, StringComparer.Ordinal));
     }
 
     /// <summary>
-    /// Every frame's wire shape is locked as it serialises with the web defaults both ends use: a renamed, dropped or added
-    /// member is a visible change to the contract, versioned alongside the API, as a new frame type is.
+    /// Every frame still writes every member it was locked with, with the same value, under the web defaults both ends use:
+    /// a renamed, dropped or retyped member fails. An added member is growth under the contract snapshot's rule, which
+    /// locks each version's frame shapes; the client reads frames with the same defaults and ignores a member it does not
+    /// know.
     /// </summary>
     [Fact]
     [Trait("Requirement", "AD-19")]
@@ -185,9 +188,15 @@ public sealed class SyncChannelGateTests
             (new Yello.Contracts.Sync.TasksChangedFrame([task]), """{"taskIds":["11111111-1111-1111-1111-111111111111"],"type":"tasks-changed"}"""),
         ];
 
-        Assert.Equal(
-            frames.Select(frame => frame.Shape),
-            frames.Select(frame => System.Text.Json.JsonSerializer.Serialize(frame.Frame, frame.Frame.GetType(), options)));
+        Assert.All(frames, frame =>
+        {
+            var locked = System.Text.Json.Nodes.JsonNode.Parse(frame.Shape)!.AsObject();
+            var written = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(frame.Frame, frame.Frame.GetType(), options))!.AsObject();
+
+            Assert.All(locked, member => Assert.True(
+                System.Text.Json.Nodes.JsonNode.DeepEquals(member.Value, written[member.Key]),
+                $"{frame.Shape}: {member.Key} is now {written[member.Key]?.ToJsonString() ?? "absent"}."));
+        });
         Assert.Equal(FrameTypes.Length, frames.Select(frame => frame.Frame.GetType()).Distinct().Count());
     }
 

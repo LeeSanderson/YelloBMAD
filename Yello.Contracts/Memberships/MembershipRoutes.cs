@@ -22,7 +22,7 @@ public static class MembershipRoutes
     /// <c>GET</c> here, with an optional <see cref="AfterParameter"/>: <c>200</c> with a <see cref="MembershipPageResponse"/>
     /// - 50 Memberships a page in join order, the true total, and the next page's cursor (Q8 (a)).
     /// </summary>
-    public static string List => "/api/v1/spaces/{spaceId:guid}/memberships";
+    public static string List => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/memberships";
 
     /// <summary>
     /// The query parameter carrying the opaque cursor a previous page answered.
@@ -43,7 +43,7 @@ public static class MembershipRoutes
     /// <c>403 insufficient-role</c> beyond the caller's authority; <c>409 owner-role-fixed</c> for the Owner's own row; the
     /// boundary's <c>404</c> for an id that names nothing in this Space (AC4, Q10 (a), Q11 (a)).
     /// </summary>
-    public static string Membership => "/api/v1/spaces/{spaceId:guid}/memberships/{membershipId:guid}";
+    public static string Membership => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/memberships/{membershipId:guid}";
 
     /// <summary>
     /// <c>DELETE</c> here: the caller leaves the Space, removing its own Membership. <c>204</c> with no body;
@@ -51,21 +51,21 @@ public static class MembershipRoutes
     /// replay after a committed leave finds no Membership, so it is the boundary's <c>404</c>, which a client resending the
     /// same key reads as "left".
     /// </summary>
-    public static string Own => "/api/v1/spaces/{spaceId:guid}/membership";
+    public static string Own => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/membership";
 
     /// <summary>
     /// The caller's own Membership in a Space - the leave - as a client calls it.
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <returns>The path.</returns>
-    public static string OwnOf(Guid spaceId) => $"/api/v1/spaces/{spaceId:D}/membership";
+    public static string OwnOf(Guid spaceId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/membership";
 
     /// <summary>
     /// The Space's Memberships path - the first page - as a client calls it.
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <returns>The path.</returns>
-    public static string MembershipsOf(Guid spaceId) => $"/api/v1/spaces/{spaceId:D}/memberships";
+    public static string MembershipsOf(Guid spaceId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/memberships";
 
     /// <summary>
     /// The Space's Memberships path, as a client calls it, with the cursor when one is given.
@@ -84,5 +84,5 @@ public static class MembershipRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="membershipId">The Membership.</param>
     /// <returns>The path.</returns>
-    public static string MembershipOf(Guid spaceId, Guid membershipId) => $"/api/v1/spaces/{spaceId:D}/memberships/{membershipId:D}";
+    public static string MembershipOf(Guid spaceId, Guid membershipId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/memberships/{membershipId:D}";
 }

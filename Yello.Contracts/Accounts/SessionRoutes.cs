@@ -32,7 +32,7 @@ public static class SessionRoutes
     /// cookie in <c>Set-Cookie</c>, or <c>401</c> with one problem <c>type</c> for <i>every</i>
     /// failure cause (AD-23).
     /// </summary>
-    public static string Authenticate => "/api/v1/sessions";
+    public static string Authenticate => ApiVersions.V1.Prefix + "/sessions";
 
     /// <summary>
     /// <c>GET</c> here to ask whether the caller holds a Session that is still good. Answers
@@ -61,7 +61,7 @@ public static class SessionRoutes
     /// one.
     /// </para>
     /// </remarks>
-    public static string Current => "/api/v1/sessions/current";
+    public static string Current => ApiVersions.V1.Prefix + "/sessions/current";
 
     /// <summary>
     /// <c>GET</c> here for the anti-forgery request token every state-changing request must carry.
@@ -71,5 +71,5 @@ public static class SessionRoutes
     /// See <see cref="Antiforgery"/> for why a cross-origin JSON API needs this at all, and why the
     /// automatic middleware .NET 10 registers does not cover it.
     /// </remarks>
-    public static string AntiforgeryToken => "/api/v1/antiforgery/token";
+    public static string AntiforgeryToken => ApiVersions.V1.Prefix + "/antiforgery/token";
 }

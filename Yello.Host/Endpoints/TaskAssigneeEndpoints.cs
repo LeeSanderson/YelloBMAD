@@ -28,6 +28,16 @@ public static class TaskAssigneeEndpoints
     private const string MembershipMember = "membershipId";
 
     /// <summary>
+    /// The members the body is read for.
+    /// </summary>
+    internal static IReadOnlyList<string> AcceptedMembers { get; } = [MembershipMember];
+
+    /// <summary>
+    /// The members the body must name.
+    /// </summary>
+    internal static IReadOnlyList<string> RequiredMembers { get; } = [MembershipMember];
+
+    /// <summary>
     /// Registers <c>PUT /api/v1/spaces/{spaceId}/tasks/{taskId}/assignee</c>.
     /// </summary>
     /// <remarks>
@@ -57,7 +67,12 @@ public static class TaskAssigneeEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var (named, membershipId) = await ReadAsync(httpContext.Request, cancellationToken).ConfigureAwait(false);
+        var (named, membershipId, positioned) = await ReadAsync(httpContext.Request, cancellationToken).ConfigureAwait(false);
+
+        if (positioned)
+        {
+            return PositionRefused();
+        }
 
         if (!named)
         {
@@ -89,23 +104,40 @@ public static class TaskAssigneeEndpoints
             type: ProblemTypes.InvalidAssignee,
             title: "That is not a Membership of this Space.");
 
+    private static IResult PositionRefused() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status400BadRequest,
+            type: ProblemTypes.InvalidTaskEdit,
+            title: "An assignment names the Membership alone; only the Board's move places a Task.");
+
     /// <summary>
-    /// Whether the body is an object naming <c>membershipId</c>, and the id it names - <c>null</c> to unassign.
+    /// Whether the body is an object naming <c>membershipId</c>, the id it names - <c>null</c> to unassign - and whether it
+    /// names a position member, which is refused whatever else it holds.
     /// </summary>
-    private static async Task<(bool Named, Guid? MembershipId)> ReadAsync(HttpRequest request, CancellationToken cancellationToken)
+    private static async Task<(bool Named, Guid? MembershipId, bool Positioned)> ReadAsync(HttpRequest request, CancellationToken cancellationToken)
     {
         using var document = await ParseAsync(request, cancellationToken).ConfigureAwait(false);
 
-        if (document?.RootElement is not { ValueKind: JsonValueKind.Object } root || !root.TryGetProperty(MembershipMember, out var member))
+        if (document?.RootElement is not { ValueKind: JsonValueKind.Object } root)
         {
-            return (false, null);
+            return (false, null, false);
+        }
+
+        if (TaskPositionMembers.AnyIn(root, TaskPositionMembers.All))
+        {
+            return (false, null, true);
+        }
+
+        if (!root.TryGetProperty(MembershipMember, out var member))
+        {
+            return (false, null, false);
         }
 
         return member.ValueKind switch
         {
-            JsonValueKind.Null => (true, null),
-            JsonValueKind.String when member.TryGetGuid(out var membershipId) => (true, membershipId),
-            _ => (false, null),
+            JsonValueKind.Null => (true, null, false),
+            JsonValueKind.String when member.TryGetGuid(out var membershipId) => (true, membershipId, false),
+            _ => (false, null, false),
         };
     }
 

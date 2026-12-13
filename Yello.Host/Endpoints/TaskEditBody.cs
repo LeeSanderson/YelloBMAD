@@ -40,6 +40,11 @@ internal static partial class TaskEditBody
     private static readonly string[] AttributeMembers = [TitleMember, StatusMember, DueDateMember];
 
     /// <summary>
+    /// The members the body is read for; none is required alone, but the body must name at least one.
+    /// </summary>
+    internal static IReadOnlyList<string> AcceptedMembers { get; } = [.. AttributeMembers, LabelsMember];
+
+    /// <summary>
     /// The most entries a <c>labelIds</c> array may hold: an input-shape guard, so a hand-written body cannot make the
     /// server parse and lock without limit - not an NFR-8 bound, which would be the PM's to set (story 2.4, open
     /// question 6). No Task carries anywhere near this many Labels.

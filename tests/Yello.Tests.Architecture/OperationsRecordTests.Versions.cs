@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Xunit;
+using Yello.Contracts;
 
 namespace Yello.Tests.Architecture;
 
@@ -16,14 +17,14 @@ public sealed partial class OperationsRecordTests
     /// The record's versions section lists exactly the catalogue's versions, each with its state, and carries the
     /// deprecation policy a script's author reads before a sunset.
     /// </summary>
-    [Fact(Skip = "red: AC7 - docs/operations.md has no 'API versions and deprecation' section and there is no catalogue")]
+    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Requirement", "FR-37")]
     [Trait("Requirement", "C-4")]
     public void The_record_lists_exactly_the_catalogues_versions_and_the_deprecation_policy()
     {
         var section = VersionsSection(OperationsRecord());
-        var catalogue = ApiVersionStandIns.Catalogue;
+        var catalogue = ApiVersions.All;
 
         Assert.Equal(
             catalogue.Select(version => version.Number).Order(),
@@ -39,7 +40,7 @@ public sealed partial class OperationsRecordTests
 
         string[] policy =
         [
-            $"{ApiVersionStandIns.MinimumNoticeDays} days",
+            $"{ApiVersions.MinimumNoticeDays} days",
             "Deprecation",
             "Sunset",
             "rel=\"deprecation\"",

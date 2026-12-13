@@ -25,7 +25,7 @@ public static class LabelRoutes
     /// <summary>
     /// <c>GET</c> here for every Label in the Space, by name then id, as <see cref="LabelResponse"/> rows.
     /// </summary>
-    public static string List => "/api/v1/spaces/{spaceId:guid}/labels";
+    public static string List => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/labels";
 
     /// <summary>
     /// <c>POST</c> a <see cref="CreateLabelRequest"/> here: <c>201</c> with the <see cref="LabelResponse"/> and its
@@ -36,14 +36,14 @@ public static class LabelRoutes
     /// <summary>
     /// One Label: <c>DELETE</c> it here for <c>204</c>, or <c>409 label-in-use</c> while a Task carries it.
     /// </summary>
-    public static string Label => "/api/v1/spaces/{spaceId:guid}/labels/{labelId:guid}";
+    public static string Label => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/labels/{labelId:guid}";
 
     /// <summary>
     /// The list and create path for one Space, as a client calls it.
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <returns>The path.</returns>
-    public static string LabelsOf(Guid spaceId) => $"/api/v1/spaces/{spaceId:D}/labels";
+    public static string LabelsOf(Guid spaceId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/labels";
 
     /// <summary>
     /// One Label's path, as a client calls it and as a creation's <c>Location</c> states it.
@@ -51,5 +51,5 @@ public static class LabelRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="labelId">The Label.</param>
     /// <returns>The path.</returns>
-    public static string LabelOf(Guid spaceId, Guid labelId) => $"/api/v1/spaces/{spaceId:D}/labels/{labelId:D}";
+    public static string LabelOf(Guid spaceId, Guid labelId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/labels/{labelId:D}";
 }

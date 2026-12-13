@@ -47,7 +47,7 @@ public sealed partial class TaskEndpointTests
     /// <param name="body">Which body.</param>
     /// <param name="surface">The surface it is sent on.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC8 (Q9 a) - the assignee and description-change readers still ignore positionKey and afterTaskId")]
+    [Theory]
     [MemberData(nameof(RemainingPositionBodies))]
     [Trait("Requirement", "FR-37")]
     [Trait("Requirement", "FR-35")]

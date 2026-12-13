@@ -42,7 +42,7 @@ public static class SpaceRoutes
     /// AD-24 amendment of 2026-10-29 names.
     /// </para>
     /// </remarks>
-    public static string Directory => "/api/v1/spaces";
+    public static string Directory => ApiVersions.V1.Prefix + "/spaces";
 
     /// <summary>
     /// <c>GET</c> here for the active Space's own answer - its name and the caller's Role in it, read
@@ -53,42 +53,42 @@ public static class SpaceRoutes
     /// deletes it (story 3.3) and answers <c>204</c>; it declares <c>DeleteSpace</c>, which the Owner alone holds. A
     /// replayed deletion finds no Membership and is the boundary's <c>404</c> (AD-18's recorded variance).
     /// </summary>
-    public static string Active => "/api/v1/spaces/{spaceId:guid}";
+    public static string Active => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}";
 
     /// <summary>
     /// <c>GET</c> here for what deleting the active Space would take, as a <see cref="SpaceDeletionSummaryResponse"/>:
     /// its Project and Task counts and how many other Accounts would lose access, counted live (story 3.3, open question
     /// 2 (a)). Declares <c>DeleteSpace</c>, so it answers the Owner alone.
     /// </summary>
-    public static string DeletionSummary => "/api/v1/spaces/{spaceId:guid}/deletion";
+    public static string DeletionSummary => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/deletion";
 
     /// <summary>
     /// The deletion summary's path for one Space, as a client calls it.
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <returns>The path.</returns>
-    public static string DeletionSummaryOf(Guid spaceId) => $"/api/v1/spaces/{spaceId:D}/deletion";
+    public static string DeletionSummaryOf(Guid spaceId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/deletion";
 
     /// <summary>
     /// The active Space's path for one Space, as a client calls it.
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <returns>The path.</returns>
-    public static string ActiveOf(Guid spaceId) => $"/api/v1/spaces/{spaceId:D}";
+    public static string ActiveOf(Guid spaceId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}";
 
     /// <summary>
     /// <c>GET</c> here for the active Space's Statuses, in Board order. Answers <c>200</c> with the
     /// list, <c>401</c> without a Session, and <c>404</c> for a Space the caller holds no Membership
     /// in or that does not exist.
     /// </summary>
-    public static string Statuses => "/api/v1/spaces/{spaceId:guid}/statuses";
+    public static string Statuses => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/statuses";
 
     /// <summary>
     /// The Statuses path for one Space, as a client calls it.
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <returns>The path.</returns>
-    public static string StatusesOf(Guid spaceId) => $"/api/v1/spaces/{spaceId:D}/statuses";
+    public static string StatusesOf(Guid spaceId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/statuses";
 
     /// <summary>
     /// <c>PATCH</c> here, with a <see cref="RenameSpaceStatusRequest"/>, renames one of the Space's default Statuses: <c>200</c>
@@ -98,7 +98,7 @@ public static class SpaceRoutes
     /// on <see cref="Statuses"/>, with an <see cref="AddSpaceStatusRequest"/>, adds a default and answers <c>201</c> with the
     /// defaults. Every write declares <c>ConfigureSpaceDefaultStatuses</c>.
     /// </summary>
-    public static string Status => "/api/v1/spaces/{spaceId:guid}/statuses/{statusId:guid}";
+    public static string Status => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/statuses/{statusId:guid}";
 
     /// <summary>
     /// One default Status's path, as a client calls it.
@@ -106,13 +106,13 @@ public static class SpaceRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="statusId">The default Status.</param>
     /// <returns>The path.</returns>
-    public static string StatusOf(Guid spaceId, Guid statusId) => $"/api/v1/spaces/{spaceId:D}/statuses/{statusId:D}";
+    public static string StatusOf(Guid spaceId, Guid statusId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/statuses/{statusId:D}";
 
     /// <summary>
     /// <c>POST</c> here, with a <see cref="PlaceSpaceStatusRequest"/>, moves one default first or after another default:
     /// <c>200</c> with the defaults, <c>400 invalid-status-position</c>, or the boundary's <c>404</c>.
     /// </summary>
-    public static string StatusPlace => "/api/v1/spaces/{spaceId:guid}/statuses/{statusId:guid}/place";
+    public static string StatusPlace => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/statuses/{statusId:guid}/place";
 
     /// <summary>
     /// One default Status's place path, as a client calls it.
@@ -120,7 +120,7 @@ public static class SpaceRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="statusId">The default Status.</param>
     /// <returns>The path.</returns>
-    public static string StatusPlaceOf(Guid spaceId, Guid statusId) => $"/api/v1/spaces/{spaceId:D}/statuses/{statusId:D}/place";
+    public static string StatusPlaceOf(Guid spaceId, Guid statusId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/statuses/{statusId:D}/place";
 
     /// <summary>
     /// <c>POST</c> here, with a <see cref="RemoveSpaceStatusRequest"/>, takes one default out of the Space and every Project
@@ -132,7 +132,7 @@ public static class SpaceRoutes
     /// destination was sent; or <c>409 status-project-destination-required</c> naming each Project that cannot take the
     /// Space-wide destination and was given none of its own. Declares <c>ConfigureSpaceDefaultStatuses</c>.
     /// </summary>
-    public static string StatusRemove => "/api/v1/spaces/{spaceId:guid}/statuses/{statusId:guid}/remove";
+    public static string StatusRemove => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/statuses/{statusId:guid}/remove";
 
     /// <summary>
     /// One default Status's removal path, as a client calls it.
@@ -140,5 +140,5 @@ public static class SpaceRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="statusId">The default Status.</param>
     /// <returns>The path.</returns>
-    public static string StatusRemoveOf(Guid spaceId, Guid statusId) => $"/api/v1/spaces/{spaceId:D}/statuses/{statusId:D}/remove";
+    public static string StatusRemoveOf(Guid spaceId, Guid statusId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/statuses/{statusId:D}/remove";
 }

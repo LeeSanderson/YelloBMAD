@@ -44,6 +44,9 @@
 Dockerfile   text eol=lf
 *.dockerfile text eol=lf
 
+# The contract snapshots are compared byte for byte, on Windows and on the Linux CI agent alike.
+tests/Yello.Tests.Architecture/ContractSnapshots/*.json text eol=lf
+
 # Explicit rather than inferred. Git guesses both of these correctly today, but a guess is
 # not a gate, and a corrupted binary is a worse failure than a noisy diff.
 *.png binary

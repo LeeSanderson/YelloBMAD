@@ -33,8 +33,8 @@ internal sealed record SnapshotRoute(string Method, string Pattern, string Surfa
 /// One JSON member, as the web defaults name it.
 /// </summary>
 /// <param name="Name">The camelCase name.</param>
-/// <param name="JsonType">The JSON type: <c>string</c>, <c>integer</c>, <c>boolean</c>, <c>array</c> or <c>object</c>.</param>
-/// <param name="Format">The format (<c>uuid</c>, <c>date-time</c>), or <c>null</c>.</param>
+/// <param name="JsonType">The JSON type: <c>string</c>, <c>integer</c>, <c>boolean</c>, <c>array</c> or <c>object</c>; types a member may take either of are joined by <c>|</c>.</param>
+/// <param name="Format">The format (<c>uuid</c>, <c>date-time</c>); for an array, <c>of</c> and its items; for an object, the contract type it is; or <c>null</c>.</param>
 /// <param name="Nullable">Whether it can be <c>null</c>.</param>
 /// <param name="Required">Whether it must be present (input only).</param>
 internal sealed record SnapshotMember(string Name, string JsonType, string? Format, bool Nullable, bool Required);
@@ -85,83 +85,3 @@ internal enum BreakKind
 /// <param name="Kind">Which of the four kinds.</param>
 /// <param name="Message">What broke, naming the route, type, member or value.</param>
 internal sealed record ContractBreak(BreakKind Kind, string Message);
-
-/// <summary>
-/// The compatibility rule: removal, rename, retype and narrowing break a version; growth does not.
-/// </summary>
-/// <remarks>
-/// A stand-in. Replace its body with the rule; keep the signature, or change the oracle with it.
-/// </remarks>
-internal static class ContractCompatibility
-{
-    /// <summary>
-    /// Every breaking difference from <paramref name="committed"/> to <paramref name="current"/>.
-    /// </summary>
-    /// <param name="committed">The snapshot in the repository.</param>
-    /// <param name="current">The snapshot generated from the code.</param>
-    /// <returns>The breaks; empty when the change is compatible.</returns>
-    public static IReadOnlyList<ContractBreak> Breaks(ContractSnapshot committed, ContractSnapshot current) =>
-        throw new NotSupportedException("Stand-in: the compatibility rule is not written yet.");
-}
-
-/// <summary>
-/// The committed snapshot files, their generator and the additive re-baseline.
-/// </summary>
-/// <remarks>
-/// A stand-in. Replace each body; keep the members the tests call, or change the tests with them.
-/// </remarks>
-internal static class ContractSnapshots
-{
-    /// <summary>
-    /// The command that rewrites the committed files with the code's growth. Named in the "current" fact's message.
-    /// </summary>
-    public const string RebaselineCommand =
-        "YELLO_CONTRACT_SNAPSHOT=update dotnet test --project tests/Yello.Tests.Architecture/Yello.Tests.Architecture.csproj -- --filter-class \"*ContractSnapshotTests\"";
-
-    /// <summary>
-    /// The folder holding one file per served version.
-    /// </summary>
-    public static DirectoryInfo Folder { get; } =
-        new(Path.Combine(RepositoryLayout.Root.FullName, "tests", "Yello.Tests.Architecture", "ContractSnapshots"));
-
-    /// <summary>
-    /// The committed file of one version.
-    /// </summary>
-    /// <param name="version">The version.</param>
-    /// <returns>The file, which may not exist.</returns>
-    public static FileInfo FileOf(int version) => new(Path.Combine(Folder.FullName, $"v{version}.json"));
-
-    /// <summary>
-    /// The contract of one version as the code states it now.
-    /// </summary>
-    /// <param name="version">The version.</param>
-    /// <returns>The snapshot.</returns>
-    public static ContractSnapshot Generate(int version) =>
-        throw new NotSupportedException($"Stand-in: no generator for v{version} yet.");
-
-    /// <summary>
-    /// The committed snapshot of one version.
-    /// </summary>
-    /// <param name="version">The version.</param>
-    /// <returns>The snapshot.</returns>
-    public static ContractSnapshot Read(int version) =>
-        throw new NotSupportedException($"Stand-in: no reader for v{version} yet.");
-
-    /// <summary>
-    /// The text a snapshot is committed as: sorted, fixed indentation, <c>\n</c> line endings.
-    /// </summary>
-    /// <param name="snapshot">The snapshot.</param>
-    /// <returns>The file's text.</returns>
-    public static string Serialise(ContractSnapshot snapshot) =>
-        throw new NotSupportedException($"Stand-in: no writer for v{snapshot.Version} yet.");
-
-    /// <summary>
-    /// The snapshot to commit after <paramref name="current"/>'s growth, or an <see cref="InvalidOperationException"/> that
-    /// names every break when the difference is not growth alone.
-    /// </summary>
-    /// <param name="committed">The snapshot in the repository.</param>
-    /// <param name="current">The snapshot generated from the code.</param>
-    /// <returns>The snapshot to write.</returns>
-    public static ContractSnapshot Rebaseline(ContractSnapshot committed, ContractSnapshot current) =>
-        throw new NotSupportedException($"Stand-in: no re-baseline for v{committed.Version} to v{current.Version} yet.");
-}

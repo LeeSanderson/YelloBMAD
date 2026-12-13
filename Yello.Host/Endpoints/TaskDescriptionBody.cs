@@ -36,6 +36,16 @@ internal static class TaskDescriptionBody
     private const string VersionMember = "version";
 
     /// <summary>
+    /// The members the body is read for.
+    /// </summary>
+    internal static IReadOnlyList<string> AcceptedMembers { get; } = [ChangesMember, VersionMember];
+
+    /// <summary>
+    /// The members the body must name.
+    /// </summary>
+    internal static IReadOnlyList<string> RequiredMembers { get; } = [ChangesMember, VersionMember];
+
+    /// <summary>
     /// Reads the batch, or the refusal that answers it.
     /// </summary>
     /// <param name="request">The request.</param>
@@ -97,8 +107,19 @@ internal static class TaskDescriptionBody
             type: ProblemTypes.DescriptionBatchTooLarge,
             title: "A description edit carries at most 256 changes and 256 KiB.");
 
+    private static IResult PositionRefused() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status400BadRequest,
+            type: ProblemTypes.InvalidTaskEdit,
+            title: "A description edit names its changes and version; only the Board's move places a Task.");
+
     private static (DescriptionBatch? Batch, IResult? Refusal) Read(JsonElement root)
     {
+        if (TaskPositionMembers.AnyIn(root, TaskPositionMembers.All))
+        {
+            return (null, PositionRefused());
+        }
+
         if (root.ValueKind != JsonValueKind.Object
             || !root.TryGetProperty(ChangesMember, out var changesElement)
             || changesElement.ValueKind != JsonValueKind.Array

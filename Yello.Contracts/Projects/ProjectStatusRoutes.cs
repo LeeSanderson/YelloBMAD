@@ -27,28 +27,28 @@ public static class ProjectStatusRoutes
     /// <c>GET</c> here for the Project's effective set; <c>POST</c> an <see cref="AddProjectStatusRequest"/> here to add a
     /// Status - <c>201</c> with the set.
     /// </summary>
-    public static string Collection => "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses";
+    public static string Collection => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses";
 
     /// <summary>
     /// One Status of the Project: <c>PATCH</c> a <see cref="RenameProjectStatusRequest"/> here to rename it in this Project.
     /// </summary>
-    public static string Item => "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}";
+    public static string Item => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}";
 
     /// <summary>
     /// <c>POST</c> a <see cref="PlaceProjectStatusRequest"/> here to move the Status first or after another.
     /// </summary>
-    public static string Place => "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/place";
+    public static string Place => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/place";
 
     /// <summary>
     /// <c>POST</c> a <see cref="RemoveProjectStatusRequest"/> here to take the Status out of the Project's set, moving its
     /// Tasks to the destination in the same transaction. The only way a Status leaves a Project.
     /// </summary>
-    public static string Remove => "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/remove";
+    public static string Remove => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/remove";
 
     /// <summary>
     /// <c>POST</c> here, with no body, to add back a Space default this Project removed, under its own id.
     /// </summary>
-    public static string Restore => "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/restore";
+    public static string Restore => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/restore";
 
     /// <summary>
     /// <c>POST</c> a <c>MoveStatusTasksToProjectRequest</c> here to move every Task of this Status into another Project of the
@@ -60,7 +60,7 @@ public static class ProjectStatusRoutes
     /// <c>409 bound-reached</c> when the destination cannot take every Task, and <c>403 insufficient-role</c> without
     /// <c>ManageTasks</c>.
     /// </summary>
-    public static string TasksToProject => "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/tasks/project";
+    public static string TasksToProject => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/tasks/project";
 
     /// <summary>
     /// The collection's path, as a client calls it and as an add's <c>Location</c> states it.
@@ -68,7 +68,7 @@ public static class ProjectStatusRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="projectId">The Project.</param>
     /// <returns>The path.</returns>
-    public static string CollectionOf(Guid spaceId, Guid projectId) => $"/api/v1/spaces/{spaceId:D}/projects/{projectId:D}/statuses";
+    public static string CollectionOf(Guid spaceId, Guid projectId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/projects/{projectId:D}/statuses";
 
     /// <summary>
     /// One Status's path under a Project.

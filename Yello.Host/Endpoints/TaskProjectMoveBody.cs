@@ -31,6 +31,16 @@ internal static class TaskProjectMoveBody
     private static readonly string[] BulkForbiddenMembers = [.. ForbiddenMembers, "taskIds"];
 
     /// <summary>
+    /// The members either move's body is read for.
+    /// </summary>
+    internal static IReadOnlyList<string> AcceptedMembers { get; } = [ProjectMember, StatusMember];
+
+    /// <summary>
+    /// The members either move's body must name.
+    /// </summary>
+    internal static IReadOnlyList<string> RequiredMembers { get; } = [ProjectMember];
+
+    /// <summary>
     /// Reads the move, or the refusal that answers it.
     /// </summary>
     /// <param name="request">The request.</param>

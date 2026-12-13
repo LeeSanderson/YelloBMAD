@@ -25,7 +25,7 @@ public static class ListRoutes
     /// <summary>
     /// <c>GET</c> here for one page of one Project's <see cref="ListPageResponse"/>.
     /// </summary>
-    public static string List => "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/list";
+    public static string List => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/projects/{projectId:guid}/list";
 
     /// <summary>
     /// The query parameter naming the sort.
@@ -85,7 +85,7 @@ public static class ListRoutes
 
         var path = new StringBuilder();
 
-        path.Append(CultureInfo.InvariantCulture, $"/api/v1/spaces/{spaceId:D}/projects/{projectId:D}/list?{SortParameter}={Uri.EscapeDataString(query.Sort)}");
+        path.Append(CultureInfo.InvariantCulture, $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/projects/{projectId:D}/list?{SortParameter}={Uri.EscapeDataString(query.Sort)}");
 
         foreach (var statusId in query.StatusIds)
         {

@@ -26,7 +26,7 @@ public static class ProjectRoutes
     /// <c>GET</c> here for every Project in the Space, by name then id, as <see cref="ProjectResponse"/>
     /// rows.
     /// </summary>
-    public static string List => "/api/v1/spaces/{spaceId:guid}/projects";
+    public static string List => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/projects";
 
     /// <summary>
     /// <c>POST</c> a <see cref="CreateProjectRequest"/> here: <c>201</c> with the
@@ -38,7 +38,7 @@ public static class ProjectRoutes
     /// One Project's template: <c>PATCH</c> renames it (<see cref="Rename"/>), <c>DELETE</c> deletes it with every
     /// Task in it - <c>204</c>, no body either way (story 2.5).
     /// </summary>
-    public static string Project => "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}";
+    public static string Project => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/projects/{projectId:guid}";
 
     /// <summary>
     /// <c>PATCH</c> a <see cref="RenameProjectRequest"/> here: <c>200</c> with the renamed
@@ -51,7 +51,7 @@ public static class ProjectRoutes
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <returns>The path.</returns>
-    public static string ListIn(Guid spaceId) => $"/api/v1/spaces/{spaceId:D}/projects";
+    public static string ListIn(Guid spaceId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/projects";
 
     /// <summary>
     /// One Project's path, as a client calls it and as a creation's <c>Location</c> states it.
@@ -59,5 +59,5 @@ public static class ProjectRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="projectId">The Project.</param>
     /// <returns>The path.</returns>
-    public static string ProjectOf(Guid spaceId, Guid projectId) => $"/api/v1/spaces/{spaceId:D}/projects/{projectId:D}";
+    public static string ProjectOf(Guid spaceId, Guid projectId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/projects/{projectId:D}";
 }

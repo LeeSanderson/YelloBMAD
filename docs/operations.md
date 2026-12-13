@@ -275,3 +275,22 @@ Nothing below has been seen working. Each item needs an Azure subscription, and 
 
 - **The key ring wakes the database once per process start.** The Data Protection key ring lives in the database, and the framework's own `DataProtectionHostedService` loads it once when the process starts. That covers every cold start and every new revision, whatever request caused it. If the database cannot be read then, the failure is logged and the first request that carries a Yello cookie, or that issues an anti-forgery token, tries again. After that the process keeps the ring in memory. Probes, the unmatched `/api` fallback and anonymous `401`s never read it themselves, and none of them starts the refusal purge.
 - **The single-revision swap briefly runs two processes.** During the overlap, an in-process push and the `/sync` lease cannot assume a single process. `deferred-work.md` holds this against story 7.3.
+
+## 12. API versions and deprecation
+
+A script written against a version keeps working until that version's sunset. The served versions are declared once, in `Yello.Contracts/ApiVersions.cs`, and every route and the sync subprotocol derive from that declaration.
+
+| Version | State | Path prefix | Sync subprotocol | Announced | Sunset |
+|---|---|---|---|---|---|
+| v1 | Current | `/api/v1` | `yello.sync.v1` | - | - |
+
+- **At most two versions are served at once.** The Host refuses to start on a catalogue that serves more, and the Architecture and Isolation suites fail the build.
+- **Notice.** A deprecation is announced at least 90 days before its sunset. The minimum is `ApiVersions.MinimumNoticeDays`.
+- **Announcement on the wire.** Every answer under a deprecated version carries three headers. No answer under a current version carries them.
+  - `Deprecation: @<Unix seconds>`: the instant the deprecation was announced (RFC 9745).
+  - `Sunset: <HTTP-date>`: the first instant the version may be withdrawn (RFC 8594).
+  - `Link: <https://github.com/LeeSanderson/YelloBMAD/blob/main/docs/operations.md#12-api-versions-and-deprecation>; rel="deprecation"`: this section.
+  - Both dates are midnight UTC of the day recorded in the catalogue.
+- **A deprecated version serves unchanged until its sunset.** Deprecation adds the three headers and changes nothing else: no status, body or behaviour.
+- **Withdrawal.** On or after its sunset, a version moves to `Withdrawn` in the catalogue, and the entry stays there. A withdrawn version's routes answer the unmatched `404 not-available`, the same bytes as any other path that names nothing. A version that is not served, or never was, answers the same way. The build fails on a withdrawal before the sunset, on a withdrawal that was never deprecated, and on a published version that leaves the catalogue with no withdrawn entry.
+- **The shape of a version is locked.** `tests/Yello.Tests.Architecture/ContractSnapshots/v1.json` holds the routes, response shapes, accepted input and sync frames of the version. A removed, renamed or retyped member, or narrowed input, fails the build. Such a change needs a new version (`tests/TESTING-CONVENTIONS.md`, "The contract snapshot").

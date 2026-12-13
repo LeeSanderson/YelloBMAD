@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Yello.Application.Spaces;
 using Yello.Application.Spaces.OfferOwnership;
 using Yello.Application.Spaces.ReadDeclinedOwnershipOffer;
@@ -29,8 +28,6 @@ namespace Yello.Host.Endpoints;
 /// </remarks>
 public static class OwnershipOfferEndpoints
 {
-    private const string MembershipMember = "membershipId";
-
     /// <summary>
     /// Registers <c>POST /api/v1/spaces/{spaceId}/ownership-offers</c>: the offer.
     /// </summary>
@@ -84,7 +81,7 @@ public static class OwnershipOfferEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        if (await ReadRecipientAsync(httpContext.Request, cancellationToken).ConfigureAwait(false) is not { } recipient)
+        if (await OwnershipOfferBody.ReadRecipientAsync(httpContext.Request, cancellationToken).ConfigureAwait(false) is not { } recipient)
         {
             return InvalidOfferRecipient();
         }
@@ -219,35 +216,4 @@ public static class OwnershipOfferEndpoints
             statusCode: StatusCodes.Status400BadRequest,
             type: ProblemTypes.InvalidOfferRecipient,
             title: "Ownership can be offered only to another Membership of this Space.");
-
-    /// <summary>
-    /// The Membership the body names, or <c>null</c> when it is not an object naming one by a Guid.
-    /// </summary>
-    private static async Task<Guid?> ReadRecipientAsync(HttpRequest request, CancellationToken cancellationToken)
-    {
-        if (!request.HasJsonContentType())
-        {
-            return null;
-        }
-
-        try
-        {
-            using var document = await JsonDocument.ParseAsync(request.Body, default, cancellationToken).ConfigureAwait(false);
-
-            if (document.RootElement is not { ValueKind: JsonValueKind.Object } root || !root.TryGetProperty(MembershipMember, out var member))
-            {
-                return null;
-            }
-
-            return member.ValueKind == JsonValueKind.String && member.TryGetGuid(out var membershipId) ? membershipId : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-        catch (BadHttpRequestException)
-        {
-            return null;
-        }
-    }
 }

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
 using Xunit;
+using Yello.Contracts;
 using Yello.Contracts.Sync;
 using Yello.Contracts.Tasks;
 using Yello.Domain.Tasks;
@@ -34,13 +35,12 @@ public sealed class ContractSnapshotTests
     /// </summary>
     private static readonly (string Reader, Type Record)[] DocumentReaders =
     [
-        ("Yello.Host.Endpoints.TaskCreateBody", typeof(CreateTaskRequest)),
         ("Yello.Host.Endpoints.TaskEditBody", typeof(EditTaskRequest)),
         ("Yello.Host.Endpoints.TaskMoveBody", typeof(MoveTaskRequest)),
         ("Yello.Host.Endpoints.TaskProjectMoveBody", typeof(MoveTaskToProjectRequest)),
         ("Yello.Host.Endpoints.TaskDescriptionBody", typeof(TaskDescriptionChangesRequest)),
         ("Yello.Host.Endpoints.TaskAssigneeEndpoints", typeof(AssignTaskRequest)),
-        ("Yello.Host.Endpoints.OwnershipOfferEndpoints", typeof(Yello.Contracts.Spaces.OfferOwnershipRequest)),
+        ("Yello.Host.Endpoints.OwnershipOfferBody", typeof(Yello.Contracts.Spaces.OfferOwnershipRequest)),
     ];
 
     /// <summary>
@@ -71,7 +71,7 @@ public sealed class ContractSnapshotTests
     /// The code's contract of every served version is compatible with its committed snapshot: nothing removed, renamed,
     /// retyped or narrowed.
     /// </summary>
-    [Fact(Skip = "red: AC4/AC5 - no catalogue, no generator, no committed snapshot and no compatibility rule yet")]
+    [Fact]
     public void Every_served_versions_committed_snapshot_is_compatible_with_the_code()
     {
         foreach (var version in ServedVersions())
@@ -91,11 +91,18 @@ public sealed class ContractSnapshotTests
     /// Every served version's committed snapshot already holds the code's growth, so an added member is protected from the
     /// change that adds it. The message names the re-baseline command.
     /// </summary>
-    [Fact(Skip = "red: AC5 (Q4 a) - no generator or committed snapshot yet")]
+    [Fact]
     public void Every_served_versions_committed_snapshot_is_current()
     {
         foreach (var version in ServedVersions())
         {
+            if (ContractSnapshots.RebaselineRequested)
+            {
+                ContractSnapshots.WriteRebaseline(version);
+            }
+
+            Assert.True(ContractSnapshots.FileOf(version).Exists, $"v{version} is served and has no committed snapshot. Generate it with: {ContractSnapshots.RebaselineCommand}");
+
             var committed = File.ReadAllText(ContractSnapshots.FileOf(version).FullName);
             var generated = ContractSnapshots.Serialise(ContractSnapshots.Generate(version));
 
@@ -109,7 +116,7 @@ public sealed class ContractSnapshotTests
     /// The <c>v1</c> snapshot is about something: <c>TaskResponse</c> with its <c>positionKey</c>, <c>ProblemResponse</c>,
     /// the title limit read from its source, a closed vocabulary, write inputs, and every one of the frame types.
     /// </summary>
-    [Fact(Skip = "red: AC4 - no committed v1 snapshot yet")]
+    [Fact]
     public void The_v1_snapshot_is_not_vacuous()
     {
         var snapshot = ContractSnapshots.Read(1);
@@ -124,10 +131,23 @@ public sealed class ContractSnapshotTests
     }
 
     /// <summary>
+    /// The real catalogue holds the version rules against every version that has a committed snapshot: a published
+    /// version cannot leave the catalogue without a withdrawn entry, and no version is withdrawn before its sunset.
+    /// </summary>
+    [Fact]
+    public void The_catalogue_holds_the_version_rules_against_every_published_snapshot()
+    {
+        var published = ContractSnapshots.Published();
+
+        Assert.Contains(1, published);
+        Assert.Equal([], ApiVersions.ProblemsIn(ApiVersions.All, published));
+    }
+
+    /// <summary>
     /// Each committed file is sorted by ordinal comparison, ends lines with <c>\n</c> only, and holds nothing that varies by
     /// machine or run, so a Linux CI agent and a Windows machine agree on it byte for byte.
     /// </summary>
-    [Fact(Skip = "red: AC4 - no committed snapshot yet")]
+    [Fact]
     public void Every_committed_snapshot_is_sorted_with_LF_line_endings_and_no_machine_paths()
     {
         foreach (var version in ServedVersions())
@@ -145,7 +165,7 @@ public sealed class ContractSnapshotTests
     /// the snapshot's input part reads the declaration, so a reader that stops accepting a member drops it from the
     /// snapshot and the compatibility rule fails it.
     /// </summary>
-    [Fact(Skip = "red: AC4 (Q3 a) - the readers do not yet declare their accepted members")]
+    [Fact]
     public void Every_document_readers_declared_members_equal_its_request_records_members()
     {
         var disagreements = new List<string>();
@@ -191,11 +211,8 @@ public sealed class ContractSnapshotTests
             .Order(StringComparer.Ordinal),
     ];
 
-    // Stand-in: the served versions come from the catalogue in Yello.Contracts once it exists.
-    private static IReadOnlyList<int> ServedVersions() =>
-        throw new NotSupportedException("Stand-in: read the served versions from the Yello.Contracts version catalogue.");
+    private static List<int> ServedVersions() => [.. ApiVersions.Served.Select(version => version.Number)];
 
-    // Stand-in: each reader exposes its accepted members as data; the property's name and type are the dev phase's choice.
     private static IEnumerable<string> AcceptedMembersOf(string reader)
     {
         var type = ProductionAssemblies.Host.GetType(reader, throwOnError: true)!;

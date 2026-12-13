@@ -14,14 +14,14 @@ public static class InvitationRoutes
     /// <c>POST</c> an <see cref="IssueInvitationRequest"/> here: <c>204</c> with no body and no <c>Location</c>, whether or
     /// not the address has an Account (AD-23).
     /// </summary>
-    public static string Issue => "/api/v1/spaces/{spaceId:guid}/invitations";
+    public static string Issue => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/invitations";
 
     /// <summary>
     /// The Space's Invitations path, as a client calls it.
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <returns>The path.</returns>
-    public static string InvitationsOf(Guid spaceId) => $"/api/v1/spaces/{spaceId:D}/invitations";
+    public static string InvitationsOf(Guid spaceId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/invitations";
 
     /// <summary>
     /// <c>GET</c> here: <c>200</c> with the Space's actionable pending Invitations as <see cref="InvitationResponse"/> rows,
@@ -39,7 +39,7 @@ public static class InvitationRoutes
     /// is accepted, revoked or expired; the boundary's <c>404</c> when the id names nothing in this Space (story 4.2, AC2,
     /// AC4, open question 1 (a)). The row is kept, set <c>Revoked</c> (AD-27).
     /// </summary>
-    public static string Invitation => "/api/v1/spaces/{spaceId:guid}/invitations/{invitationId:guid}";
+    public static string Invitation => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/invitations/{invitationId:guid}";
 
     /// <summary>
     /// One Invitation's path, as a client calls it.
@@ -47,7 +47,7 @@ public static class InvitationRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="invitationId">The Invitation.</param>
     /// <returns>The path.</returns>
-    public static string InvitationOf(Guid spaceId, Guid invitationId) => $"/api/v1/spaces/{spaceId:D}/invitations/{invitationId:D}";
+    public static string InvitationOf(Guid spaceId, Guid invitationId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/invitations/{invitationId:D}";
 
     /// <summary>
     /// <c>GET</c> here with the token in <see cref="TokenHeader"/>: the Invitation view (story 4.3, AC1, AC2; Lee's Q4 (a)).
@@ -58,7 +58,7 @@ public static class InvitationRoutes
     /// <b>No <c>{spaceId}</c></b> (story 4.3, C7): the link holder does not know the Space until the view answers, and the
     /// page URL must not carry it. The token never travels in an API path, so no request line any layer logs carries it.
     /// </remarks>
-    public static string Offer => "/api/v1/invitations/offer";
+    public static string Offer => ApiVersions.V1.Prefix + "/invitations/offer";
 
     /// <summary>
     /// <c>POST</c> an <see cref="AcceptInvitationRequest"/> here, with a Session, the anti-forgery token and an optional
@@ -67,7 +67,7 @@ public static class InvitationRoutes
     /// <c>404 invitation-not-valid</c>; <c>403 invitation-for-another-account</c>; <c>409 already-a-member</c>; or
     /// <c>409 bound-reached</c> at 100 Memberships.
     /// </summary>
-    public static string Acceptance => "/api/v1/invitations/acceptance";
+    public static string Acceptance => ApiVersions.V1.Prefix + "/invitations/acceptance";
 
     /// <summary>
     /// The request header the view's token travels in (Lee's Q4 (a)), never a URL.

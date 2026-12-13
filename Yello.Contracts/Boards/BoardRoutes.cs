@@ -13,7 +13,7 @@ public static class BoardRoutes
     /// <summary>
     /// <c>GET</c> here for one Project's <see cref="BoardResponse"/>.
     /// </summary>
-    public static string Board => "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/board";
+    public static string Board => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/projects/{projectId:guid}/board";
 
     /// <summary>
     /// One Project's Board path, as a client calls it.
@@ -21,13 +21,13 @@ public static class BoardRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="projectId">The Project.</param>
     /// <returns>The path.</returns>
-    public static string BoardOf(Guid spaceId, Guid projectId) => $"/api/v1/spaces/{spaceId:D}/projects/{projectId:D}/board";
+    public static string BoardOf(Guid spaceId, Guid projectId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/projects/{projectId:D}/board";
 
     /// <summary>
     /// <c>GET</c> here, with an optional <c>after</c> cursor, for one column's <see cref="BoardColumnPageResponse"/> (story
     /// 2.9, open question 1 (a)).
     /// </summary>
-    public static string Column => "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/board/columns/{statusId:guid}";
+    public static string Column => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/projects/{projectId:guid}/board/columns/{statusId:guid}";
 
     /// <summary>
     /// One column's first page path, as a client calls it.
@@ -37,7 +37,7 @@ public static class BoardRoutes
     /// <param name="statusId">The column's Status.</param>
     /// <returns>The path.</returns>
     public static string ColumnOf(Guid spaceId, Guid projectId, Guid statusId) =>
-        $"/api/v1/spaces/{spaceId:D}/projects/{projectId:D}/board/columns/{statusId:D}";
+        $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/projects/{projectId:D}/board/columns/{statusId:D}";
 
     /// <summary>
     /// One column's page path after a cursor, as a client calls it.

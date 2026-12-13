@@ -29,6 +29,16 @@ internal static class TaskMoveBody
     private const string PositionKeyMember = "positionKey";
 
     /// <summary>
+    /// The members the body is read for.
+    /// </summary>
+    internal static IReadOnlyList<string> AcceptedMembers { get; } = [StatusMember, AfterMember];
+
+    /// <summary>
+    /// The members the body must name; <c>afterTaskId</c> is named as <c>null</c> for the top of the column.
+    /// </summary>
+    internal static IReadOnlyList<string> RequiredMembers { get; } = [StatusMember, AfterMember];
+
+    /// <summary>
     /// Reads the move, or the refusal that answers it.
     /// </summary>
     /// <param name="request">The request.</param>

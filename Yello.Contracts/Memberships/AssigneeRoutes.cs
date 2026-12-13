@@ -13,12 +13,12 @@ public static class AssigneeRoutes
     /// <c>GET</c> here: <c>200</c> with an <see cref="AssigneeListResponse"/> - every Membership of the Space, unpaged (a
     /// Space holds at most 100), in join order.
     /// </summary>
-    public static string List => "/api/v1/spaces/{spaceId:guid}/assignees";
+    public static string List => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/assignees";
 
     /// <summary>
     /// A Space's candidates path, as a client calls it.
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <returns>The path.</returns>
-    public static string ListOf(Guid spaceId) => $"/api/v1/spaces/{spaceId:D}/assignees";
+    public static string ListOf(Guid spaceId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/assignees";
 }

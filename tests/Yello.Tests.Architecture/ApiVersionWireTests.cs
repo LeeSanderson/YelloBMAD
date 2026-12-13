@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Xunit;
+using Yello.Contracts;
+using Yello.Host;
 
 namespace Yello.Tests.Architecture;
 
@@ -31,7 +33,7 @@ public sealed class ApiVersionWireTests
 {
     private const string ProbeSuffix = "/spaces/{spaceId:guid}/probe";
 
-    private static readonly DateOnly AnnouncedOn = new(2027, 1, 4);
+    private static readonly DateTimeOffset AnnouncedOn = new(2027, 1, 4, 0, 0, 0, TimeSpan.Zero);
 
     private static readonly Guid SpaceId = Guid.Parse("33333333-3333-3333-3333-333333333333");
 
@@ -40,12 +42,12 @@ public sealed class ApiVersionWireTests
     /// same route mapped beside it with another shape.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC3 - no prefix derivation in the catalogue yet; the probe maps through the stand-in prefix")]
+    [Fact]
     [Trait("Requirement", "C-3")]
     public async Task A_v1_route_answers_the_same_bytes_with_a_second_version_mapped_beside_it()
     {
-        var v1 = new VersionDeclaration(1, VersionState.Current);
-        var v2 = new VersionDeclaration(2, VersionState.Current);
+        var v1 = new ApiVersion(1, ApiVersionState.Current);
+        var v2 = new ApiVersion(2, ApiVersionState.Current);
 
         var alone = await AnswerAsync([v1], catalogue: null, ProbePath(v1));
         var beside = await AnswerAsync([v1, v2], catalogue: null, ProbePath(v1));
@@ -67,13 +69,13 @@ public sealed class ApiVersionWireTests
     /// <c>rel="deprecation"</c> - on the lower-case and the upper-case path alike.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC7 - no deprecation middleware yet; UseDeprecationHeaders is a stand-in")]
+    [Fact]
     [Trait("Requirement", "C-4")]
     public async Task A_deprecated_version_answers_the_same_status_and_body_plus_the_three_headers()
     {
-        var current = new VersionDeclaration(1, VersionState.Current);
-        var sunsetOn = AnnouncedOn.AddDays(ApiVersionStandIns.MinimumNoticeDays);
-        var deprecated = new VersionDeclaration(1, VersionState.Deprecated, AnnouncedOn, sunsetOn);
+        var current = new ApiVersion(1, ApiVersionState.Current);
+        var sunsetOn = AnnouncedOn.AddDays(ApiVersions.MinimumNoticeDays);
+        var deprecated = new ApiVersion(1, ApiVersionState.Deprecated, AnnouncedOn, sunsetOn);
 
         var before = await AnswerAsync([current], [current], ProbePath(current));
 
@@ -85,8 +87,8 @@ public sealed class ApiVersionWireTests
             Assert.Equal(before.ContentType, after.ContentType);
             Assert.Equal(before.Body, after.Body);
 
-            Assert.Equal("@" + Midnight(AnnouncedOn).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), after.Header("Deprecation"));
-            Assert.Equal(Midnight(sunsetOn).ToString("r", CultureInfo.InvariantCulture), after.Header("Sunset"));
+            Assert.Equal("@" + AnnouncedOn.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), after.Header("Deprecation"));
+            Assert.Equal(sunsetOn.ToString("r", CultureInfo.InvariantCulture), after.Header("Sunset"));
             Assert.Contains("rel=\"deprecation\"", after.Header("Link") ?? string.Empty, StringComparison.Ordinal);
         }
     }
@@ -95,11 +97,11 @@ public sealed class ApiVersionWireTests
     /// A current version answers with none of the three announcement headers.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC7 - no deprecation middleware yet; UseDeprecationHeaders is a stand-in")]
+    [Fact]
     [Trait("Requirement", "C-4")]
     public async Task A_current_version_answers_with_none_of_the_announcement_headers()
     {
-        var current = new VersionDeclaration(1, VersionState.Current);
+        var current = new ApiVersion(1, ApiVersionState.Current);
 
         var answer = await AnswerAsync([current], [current], ProbePath(current));
 
@@ -109,16 +111,14 @@ public sealed class ApiVersionWireTests
         Assert.DoesNotContain("rel=\"deprecation\"", answer.Header("Link") ?? string.Empty, StringComparison.Ordinal);
     }
 
-    private static string ProbePath(VersionDeclaration version) =>
+    private static string ProbePath(ApiVersion version) =>
         version.Prefix + ProbeSuffix.Replace("{spaceId:guid}", SpaceId.ToString("D"), StringComparison.Ordinal);
-
-    private static DateTimeOffset Midnight(DateOnly day) => new(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
     /// <summary>
     /// Maps the probe under each version, adds the deprecation headers when a catalogue is given, starts the application on a
     /// loopback port, asks <paramref name="path"/> once and stops it.
     /// </summary>
-    private static async Task<Answer> AnswerAsync(IReadOnlyList<VersionDeclaration> mapped, IReadOnlyList<VersionDeclaration>? catalogue, string path)
+    private static async Task<Answer> AnswerAsync(IReadOnlyList<ApiVersion> mapped, IReadOnlyList<ApiVersion>? catalogue, string path)
     {
         var cancellation = TestContext.Current.CancellationToken;
         var builder = WebApplication.CreateSlimBuilder();
@@ -129,7 +129,7 @@ public sealed class ApiVersionWireTests
 
         if (catalogue is not null)
         {
-            ApiVersionStandIns.UseDeprecationHeaders(app, catalogue);
+            app.UseDeprecationHeaders(catalogue);
         }
 
         foreach (var version in mapped)

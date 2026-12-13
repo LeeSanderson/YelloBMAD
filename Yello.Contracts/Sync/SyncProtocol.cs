@@ -12,7 +12,7 @@ public static class SyncProtocol
     /// <summary>
     /// The one subprotocol the server speaks.
     /// </summary>
-    public static string Current => "yello.sync.v1";
+    public static string Current => ApiVersions.V1.Subprotocol;
 }
 
 /// <summary>
@@ -23,12 +23,12 @@ public static class SyncRoutes
     /// <summary>
     /// The route template.
     /// </summary>
-    public static string Sync => "/api/v1/spaces/{spaceId:guid}/sync";
+    public static string Sync => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/sync";
 
     /// <summary>
     /// One Space's channel.
     /// </summary>
     /// <param name="spaceId">The Space.</param>
     /// <returns>The path.</returns>
-    public static string SyncOf(Guid spaceId) => $"/api/v1/spaces/{spaceId:D}/sync";
+    public static string SyncOf(Guid spaceId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/sync";
 }

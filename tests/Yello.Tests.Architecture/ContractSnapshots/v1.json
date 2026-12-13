@@ -1,0 +1,2436 @@
+{
+  "version": 1,
+  "routes": [
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/account",
+      "surface": "account",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/account/api-tokens",
+      "surface": "account",
+      "query": []
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/account/api-tokens/{tokenId:guid}",
+      "surface": "account",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/accounts",
+      "surface": "account",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/antiforgery/token",
+      "surface": "account",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/invitations/acceptance",
+      "surface": "account",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/invitations/offer",
+      "surface": "account",
+      "query": []
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/sessions",
+      "surface": "account",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/sessions",
+      "surface": "account",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/sessions/current",
+      "surface": "account",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces",
+      "surface": "account",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces",
+      "surface": "account",
+      "query": []
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "PATCH",
+      "pattern": "/api/v1/spaces/{spaceId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/api-tokens",
+      "surface": "session-only",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/assignees",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/deletion",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/invitations",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/invitations",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/invitations/{invitationId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/labels",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/labels",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/labels/{labelId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/membership",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/memberships",
+      "surface": "token",
+      "query": [
+        "after"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/memberships/{membershipId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/memberships/{membershipId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "PATCH",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/memberships/{membershipId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/ownership-offers",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/ownership-offers/declined",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/ownership-offers/mine",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/ownership-offers/pending",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/ownership-offers/{offerId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/ownership-offers/{offerId:guid}/acceptance",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/ownership-offers/{offerId:guid}/decline",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "PATCH",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/board",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/board/columns/{statusId:guid}",
+      "surface": "token",
+      "query": [
+        "after"
+      ]
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/list",
+      "surface": "token",
+      "query": [
+        "after",
+        "assignee",
+        "dueFrom",
+        "dueNone",
+        "dueTo",
+        "label",
+        "sort",
+        "status",
+        "unassigned"
+      ]
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "PATCH",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/place",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/remove",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/restore",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/tasks/project",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/tasks",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/statuses",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/statuses",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "PATCH",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/statuses/{statusId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/statuses/{statusId:guid}/place",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/statuses/{statusId:guid}/remove",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "CONNECT",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/sync",
+      "surface": "session-only",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/sync",
+      "surface": "session-only",
+      "query": []
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "PATCH",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "PUT",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/assignee",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/description",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/description/changes",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "GET",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/description/state",
+      "surface": "token",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/move",
+      "surface": "session-only",
+      "query": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/project",
+      "surface": "token",
+      "query": []
+    }
+  ],
+  "responses": [
+    {
+      "name": "AcceptedInvitationResponse",
+      "members": [
+        {
+          "name": "spaceId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ActiveSpaceResponse",
+      "members": [
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "role",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "AntiforgeryTokenResponse",
+      "members": [
+        {
+          "name": "requestToken",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ApiTokenResponse",
+      "members": [
+        {
+          "name": "createdAt",
+          "jsonType": "string",
+          "format": "date-time",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "space",
+          "jsonType": "object",
+          "format": "SpaceIdentityResponse",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "AssigneeListResponse",
+      "members": [
+        {
+          "name": "assignees",
+          "jsonType": "array",
+          "format": "of AssigneeResponse",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "AssigneeResponse",
+      "members": [
+        {
+          "name": "displayName",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "membershipId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "BoardColumnPageResponse",
+      "members": [
+        {
+          "name": "nextAfter",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "statusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "tasks",
+          "jsonType": "array",
+          "format": "of TaskResponse",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "total",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "BoardColumnResponse",
+      "members": [
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "nextAfter",
+          "jsonType": "string",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "statusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "tasks",
+          "jsonType": "array",
+          "format": "of TaskResponse",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "total",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "BoardProjectResponse",
+      "members": [
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "BoardResponse",
+      "members": [
+        {
+          "name": "columns",
+          "jsonType": "array",
+          "format": "of BoardColumnResponse",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "project",
+          "jsonType": "object",
+          "format": "BoardProjectResponse",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "DeclinedOwnershipOfferResponse",
+      "members": [
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "recipientName",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "InvitationOfferResponse",
+      "members": [
+        {
+          "name": "addressedToYou",
+          "jsonType": "boolean",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "issuerName",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "role",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "spaceName",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "InvitationResponse",
+      "members": [
+        {
+          "name": "emailAddress",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "issuedAt",
+          "jsonType": "string",
+          "format": "date-time",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "issuerName",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "role",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "IssuedApiTokenResponse",
+      "members": [
+        {
+          "name": "createdAt",
+          "jsonType": "string",
+          "format": "date-time",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "space",
+          "jsonType": "object",
+          "format": "SpaceIdentityResponse",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "token",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "LabelResponse",
+      "members": [
+        {
+          "name": "colour",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ListPageResponse",
+      "members": [
+        {
+          "name": "nextAfter",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "project",
+          "jsonType": "object",
+          "format": "BoardProjectResponse",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "statuses",
+          "jsonType": "array",
+          "format": "of ListStatusResponse",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "tasks",
+          "jsonType": "array",
+          "format": "of TaskResponse",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "total",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ListStatusResponse",
+      "members": [
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "MembershipPageResponse",
+      "members": [
+        {
+          "name": "memberships",
+          "jsonType": "array",
+          "format": "of MembershipResponse",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "nextAfter",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "total",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "MembershipResponse",
+      "members": [
+        {
+          "name": "displayName",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "emailAddress",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "inSpaceNow",
+          "jsonType": "boolean",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "isYou",
+          "jsonType": "boolean",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "role",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "MembershipRoleChangeResponse",
+      "members": [
+        {
+          "name": "displayName",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "isYou",
+          "jsonType": "boolean",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "role",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "MoveStatusTasksToProjectResponse",
+      "members": [
+        {
+          "name": "movedCount",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "projectId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "statusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "OwnershipOfferForRecipientResponse",
+      "members": [
+        {
+          "name": "expiresAt",
+          "jsonType": "string",
+          "format": "date-time",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "offererName",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "readAt",
+          "jsonType": "string",
+          "format": "date-time",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "OwnershipOfferResponse",
+      "members": [
+        {
+          "name": "expiresAt",
+          "jsonType": "string",
+          "format": "date-time",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "readAt",
+          "jsonType": "string",
+          "format": "date-time",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "recipientMembershipId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "recipientName",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ProblemResponse",
+      "members": [
+        {
+          "name": "bound",
+          "jsonType": "string",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "capability",
+          "jsonType": "string",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "conflicts",
+          "jsonType": "array",
+          "format": "of StatusRenameConflictResponse",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "errors",
+          "jsonType": "array",
+          "format": "of string",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "limit",
+          "jsonType": "integer|string",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "projects",
+          "jsonType": "array",
+          "format": "of ProjectIdentityResponse",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "removal",
+          "jsonType": "array",
+          "format": "of SpaceStatusOccupancyResponse",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "spaces",
+          "jsonType": "array",
+          "format": "of SpaceIdentityResponse",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ProjectIdentityResponse",
+      "members": [
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ProjectResponse",
+      "members": [
+        {
+          "name": "createdAt",
+          "jsonType": "string",
+          "format": "date-time",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "taskCount",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ProjectStatusResponse",
+      "members": [
+        {
+          "name": "defaultName",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "source",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "taskCount",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "SpaceDeletionSummaryResponse",
+      "members": [
+        {
+          "name": "otherMembers",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "projects",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "tasks",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "SpaceIdentityResponse",
+      "members": [
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "SpaceStatusOccupancyResponse",
+      "members": [
+        {
+          "name": "destinations",
+          "jsonType": "array",
+          "format": "of StatusChoiceResponse",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "projectId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "projectName",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "taskCount",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "StatusChoiceResponse",
+      "members": [
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "StatusRenameConflictResponse",
+      "members": [
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "projectId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "projectName",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "taskCount",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "StatusResponse",
+      "members": [
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "position",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "TaskDescriptionChangesResponse",
+      "members": [
+        {
+          "name": "missing",
+          "jsonType": "array",
+          "format": "of string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "refused",
+          "jsonType": "array",
+          "format": "of integer|string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "version",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "TaskDescriptionResponse",
+      "members": [
+        {
+          "name": "text",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "TaskDescriptionStateResponse",
+      "members": [
+        {
+          "name": "state",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "version",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "TaskResponse",
+      "members": [
+        {
+          "name": "assigneeMembershipId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "createdAt",
+          "jsonType": "string",
+          "format": "date-time",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "dueDate",
+          "jsonType": "string",
+          "format": "date-time",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "id",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "labelIds",
+          "jsonType": "array",
+          "format": "of string/uuid",
+          "nullable": false,
+          "required": false
+        },
+        {
+          "name": "positionKey",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "projectId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": false
+        },
+        {
+          "name": "statusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "title",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/account",
+      "members": []
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/account/api-tokens/{tokenId:guid}",
+      "members": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/accounts",
+      "members": [
+        {
+          "name": "displayName",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "emailAddress",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "password",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/invitations/acceptance",
+      "members": [
+        {
+          "name": "invitationToken",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/sessions",
+      "members": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/sessions",
+      "members": [
+        {
+          "name": "emailAddress",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "password",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces",
+      "members": [
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}",
+      "members": []
+    },
+    {
+      "method": "PATCH",
+      "pattern": "/api/v1/spaces/{spaceId:guid}",
+      "members": [
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/api-tokens",
+      "members": [
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/invitations",
+      "members": [
+        {
+          "name": "emailAddress",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "role",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/invitations/{invitationId:guid}",
+      "members": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/labels",
+      "members": [
+        {
+          "name": "colour",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/labels/{labelId:guid}",
+      "members": []
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/membership",
+      "members": []
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/memberships/{membershipId:guid}",
+      "members": []
+    },
+    {
+      "method": "PATCH",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/memberships/{membershipId:guid}",
+      "members": [
+        {
+          "name": "role",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/ownership-offers",
+      "members": [
+        {
+          "name": "membershipId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/ownership-offers/{offerId:guid}",
+      "members": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/ownership-offers/{offerId:guid}/acceptance",
+      "members": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/ownership-offers/{offerId:guid}/decline",
+      "members": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects",
+      "members": [
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}",
+      "members": []
+    },
+    {
+      "method": "PATCH",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}",
+      "members": [
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses",
+      "members": [
+        {
+          "name": "afterStatusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}",
+      "members": [
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/place",
+      "members": [
+        {
+          "name": "afterStatusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/remove",
+      "members": [
+        {
+          "name": "destinationStatusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/restore",
+      "members": []
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/statuses/{statusId:guid}/tasks/project",
+      "members": [
+        {
+          "name": "projectId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "statusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": false
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/tasks",
+      "members": [
+        {
+          "name": "title",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/statuses",
+      "members": [
+        {
+          "name": "afterStatusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/statuses/{statusId:guid}",
+      "members": [
+        {
+          "name": "name",
+          "jsonType": "string",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "replaceProjectNames",
+          "jsonType": "boolean",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/statuses/{statusId:guid}/place",
+      "members": [
+        {
+          "name": "afterStatusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/statuses/{statusId:guid}/remove",
+      "members": [
+        {
+          "name": "destinationStatusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "exceptions",
+          "jsonType": "array",
+          "format": "of SpaceStatusDestinationRequest",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}",
+      "members": []
+    },
+    {
+      "method": "PATCH",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}",
+      "members": [
+        {
+          "name": "dueDate",
+          "jsonType": "string",
+          "format": "date-time",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "labelIds",
+          "jsonType": "array",
+          "format": "of string/uuid",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "statusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "title",
+          "jsonType": "string",
+          "nullable": true,
+          "required": false
+        }
+      ]
+    },
+    {
+      "method": "PUT",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/assignee",
+      "members": [
+        {
+          "name": "membershipId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/description/changes",
+      "members": [
+        {
+          "name": "changes",
+          "jsonType": "array",
+          "format": "of string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "version",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/move",
+      "members": [
+        {
+          "name": "afterTaskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "statusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "pattern": "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/project",
+      "members": [
+        {
+          "name": "projectId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "statusId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": false
+        }
+      ]
+    }
+  ],
+  "vocabularies": [
+    {
+      "name": "AssignableRoles",
+      "values": [
+        "admin",
+        "member",
+        "viewer"
+      ]
+    },
+    {
+      "name": "LabelColours",
+      "values": [
+        "blue",
+        "grass",
+        "jade",
+        "ochre",
+        "olive",
+        "orchid",
+        "rust",
+        "teal"
+      ]
+    },
+    {
+      "name": "ListSorts",
+      "values": [
+        "assignee",
+        "due-date",
+        "label",
+        "status"
+      ]
+    }
+  ],
+  "limits": [
+    {
+      "name": "ApiTokenName.MaxLength",
+      "maximum": 100
+    },
+    {
+      "name": "EmailAddressRule.MaxLength",
+      "maximum": 254
+    },
+    {
+      "name": "LabelName.MaxLength",
+      "maximum": 50
+    },
+    {
+      "name": "ListCursorText.Longest",
+      "maximum": 512
+    },
+    {
+      "name": "ListQueryReading.LongestDueBound",
+      "maximum": 64
+    },
+    {
+      "name": "ListQueryReading.MostFilterIds",
+      "maximum": 200
+    },
+    {
+      "name": "MembershipCursorText.Longest",
+      "maximum": 256
+    },
+    {
+      "name": "ProjectName.MaxLength",
+      "maximum": 100
+    },
+    {
+      "name": "SpaceName.MaxLength",
+      "maximum": 200
+    },
+    {
+      "name": "StatusName.MaxLength",
+      "maximum": 100
+    },
+    {
+      "name": "SyncConnection.MostMessageBytes",
+      "maximum": 1048576
+    },
+    {
+      "name": "TaskDescriptionBody.MostBodyBytes",
+      "maximum": 262144
+    },
+    {
+      "name": "TaskDescriptionBody.MostChanges",
+      "maximum": 256
+    },
+    {
+      "name": "TaskEditBody.LongestDueDate",
+      "maximum": 40
+    },
+    {
+      "name": "TaskEditBody.MostLabelIds",
+      "maximum": 500
+    },
+    {
+      "name": "TaskTitle.MaxLength",
+      "maximum": 200
+    }
+  ],
+  "frames": [
+    {
+      "name": "absent",
+      "members": [
+        {
+          "name": "taskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "answer",
+      "members": [
+        {
+          "name": "missing",
+          "jsonType": "array",
+          "format": "of string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "refused",
+          "jsonType": "array",
+          "format": "of integer|string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "taskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        },
+        {
+          "name": "version",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "arrived",
+      "members": [
+        {
+          "name": "changes",
+          "jsonType": "array",
+          "format": "of string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "taskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "changes",
+      "members": [
+        {
+          "name": "changes",
+          "jsonType": "array",
+          "format": "of string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "taskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        },
+        {
+          "name": "version",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "edit-refused",
+      "members": [
+        {
+          "name": "bound",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "limit",
+          "jsonType": "integer|string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "problem",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "taskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "join",
+      "members": [
+        {
+          "name": "replicaId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": false
+        },
+        {
+          "name": "taskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        },
+        {
+          "name": "version",
+          "jsonType": "string",
+          "nullable": true,
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "joined",
+      "members": [
+        {
+          "name": "replicaId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "state",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "taskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        },
+        {
+          "name": "version",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "leave",
+      "members": [
+        {
+          "name": "taskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "ping",
+      "members": [
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "pong",
+      "members": [
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "presence",
+      "members": [
+        {
+          "name": "others",
+          "jsonType": "array",
+          "format": "of string/uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "taskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "present",
+      "members": [
+        {
+          "name": "taskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "refused",
+      "members": [
+        {
+          "name": "problem",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "taskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": true,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "task-deleted",
+      "members": [
+        {
+          "name": "taskId",
+          "jsonType": "string",
+          "format": "uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "tasks-changed",
+      "members": [
+        {
+          "name": "taskIds",
+          "jsonType": "array",
+          "format": "of string/uuid",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "welcome",
+      "members": [
+        {
+          "name": "protocol",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "role",
+          "jsonType": "string",
+          "nullable": false,
+          "required": true
+        },
+        {
+          "name": "type",
+          "jsonType": "string",
+          "nullable": false,
+          "required": false
+        }
+      ]
+    }
+  ]
+}

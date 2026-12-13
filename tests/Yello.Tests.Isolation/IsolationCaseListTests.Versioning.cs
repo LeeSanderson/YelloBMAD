@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Xunit;
+using Yello.Contracts;
 using Yello.Contracts.Projects;
 using Yello.Contracts.Tasks;
 using Yello.Tests.Shared;
@@ -68,7 +69,7 @@ public sealed partial class IsolationCaseListTests
     /// continues with exactly <c>spaces/{spaceId:guid}</c>, so the Space is the first route parameter after the version.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC2 - no version catalogue to read the served versions from yet")]
+    [Fact]
     [Trait("Requirement", "FR-37")]
     [Trait("Requirement", "AD-19")]
     [Trait("Requirement", "AR-9")]
@@ -81,7 +82,7 @@ public sealed partial class IsolationCaseListTests
         Assert.Contains(endpoints, endpoint => endpoint.Pattern == ProjectRoutes.List);
         Assert.Contains(endpoints, endpoint => IsUnmatchedFallback(endpoint.Pattern));
 
-        var problems = RouteShapeProblems(endpoints.Select(endpoint => endpoint.Pattern), ServedVersionsStandIn());
+        var problems = RouteShapeProblems(endpoints.Select(endpoint => endpoint.Pattern), ServedVersions());
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
@@ -108,7 +109,7 @@ public sealed partial class IsolationCaseListTests
     /// version with no route fails, and so does a routed version that is not served.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC3 - no version catalogue to read the served versions from yet")]
+    [Fact]
     [Trait("Requirement", "FR-37")]
     [Trait("Requirement", "AD-19")]
     [Trait("Requirement", "C-3")]
@@ -118,7 +119,7 @@ public sealed partial class IsolationCaseListTests
 
         Assert.Contains(1, routed);
 
-        var problems = VersionSetProblems(routed, ServedVersionsStandIn());
+        var problems = VersionSetProblems(routed, ServedVersions());
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
@@ -145,7 +146,7 @@ public sealed partial class IsolationCaseListTests
     /// version.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4/AC5 - no committed snapshot and no version catalogue yet")]
+    [Fact]
     [Trait("Requirement", "FR-37")]
     [Trait("Requirement", "AD-19")]
     [Trait("Requirement", "C-1")]
@@ -155,27 +156,16 @@ public sealed partial class IsolationCaseListTests
         var mapped = await MappedRoutesAsync();
         var breaks = new List<string>();
 
-        foreach (var version in ServedVersionsStandIn())
+        foreach (var version in ServedVersions())
         {
             var committed = CommittedRoutes(version);
 
             // Vacuity guard: the snapshot holds at least as many routes as the Host maps under the version.
             Assert.True(committed.Count >= mapped.Count(route => route.Key.Pattern.StartsWith($"{ApiRoot}/v{version}/", StringComparison.Ordinal)), $"v{version}'s snapshot holds fewer routes than the Host maps.");
 
-            foreach (var (route, surface) in committed)
+            foreach (var (key, route) in committed)
             {
-                if (!mapped.TryGetValue(route, out var now))
-                {
-                    breaks.Add($"Removed: {route.Method} {route.Pattern} is in v{version}'s snapshot and no longer mapped");
-                }
-                else if (surface == TokenSurface && now != TokenSurface)
-                {
-                    breaks.Add($"Narrowed: {route.Method} {route.Pattern} took a Token in v{version} and is now {now}");
-                }
-                else
-                {
-                    // Still mapped, on the same surface or a wider one.
-                }
+                breaks.AddRange(RouteBreaks(version, route, mapped.GetValueOrDefault(key)));
             }
         }
 
@@ -187,23 +177,115 @@ public sealed partial class IsolationCaseListTests
     /// and it is recorded in the change that adds it.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4/AC5 (Q4 a) - no committed snapshot and no version catalogue yet")]
+    [Fact]
     [Trait("Requirement", "FR-37")]
     [Trait("Requirement", "C-1")]
     public async Task Every_route_the_Host_maps_under_a_served_version_is_in_its_snapshot()
     {
         var mapped = await MappedRoutesAsync();
 
-        foreach (var version in ServedVersionsStandIn())
+        foreach (var version in ServedVersions())
         {
+            var under = mapped.Values.Where(route => route.Pattern.StartsWith($"{ApiRoot}/v{version}/", StringComparison.Ordinal)).ToList();
+
+            if (RouteSnapshot.RebaselineRequested)
+            {
+                RouteSnapshot.Write(version, under, CommittedRoutes(version).Values);
+            }
+
             var committed = CommittedRoutes(version);
-            var unrecorded = mapped
-                .Where(route => route.Key.Pattern.StartsWith($"{ApiRoot}/v{version}/", StringComparison.Ordinal) && !committed.ContainsKey(route.Key))
-                .Select(route => $"{route.Key.Method} {route.Key.Pattern}")
+            var unrecorded = under
+                .Where(route => committed.GetValueOrDefault((route.Method, route.Pattern)) != route)
+                .Select(route => $"{route.Method} {route.Pattern} ({route.Surface}; query: {string.Join(", ", route.Query)})")
                 .ToList();
 
-            Assert.True(unrecorded.Count == 0, $"v{version}'s snapshot does not hold these routes; re-baseline it: {string.Join(", ", unrecorded)}");
+            Assert.True(unrecorded.Count == 0, $"v{version}'s snapshot does not hold these routes as mapped. If the difference is growth, run: {RouteSnapshot.Command}{Environment.NewLine}{string.Join(Environment.NewLine, unrecorded)}");
         }
+    }
+
+    /// <summary>
+    /// Every write route the real Host maps under a served version has an accepted-input entry in that version's snapshot,
+    /// and every entry is a mapped write route: the input part is declared by route, so a write route it does not hold
+    /// would go unlocked.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Fact]
+    [Trait("Requirement", "FR-37")]
+    [Trait("Requirement", "C-1")]
+    public async Task Every_write_route_the_Host_maps_under_a_served_version_has_its_accepted_input_in_the_snapshot()
+    {
+        var writes = (await MappedRoutesAsync()).Keys.Where(route => route.Method is "POST" or "PUT" or "PATCH" or "DELETE").ToList();
+
+        // Vacuity guard: the table maps writes of every method.
+        Assert.Contains(writes, route => route.Method == "PATCH");
+
+        foreach (var version in ServedVersions())
+        {
+            var inputs = CommittedInputs(version);
+            var under = writes.Where(route => route.Pattern.StartsWith($"{ApiRoot}/v{version}/", StringComparison.Ordinal)).ToList();
+
+            Assert.Equal(
+                under.Select(route => $"{route.Method} {route.Pattern}").Order(StringComparer.Ordinal),
+                inputs.Select(route => $"{route.Method} {route.Pattern}").Order(StringComparer.Ordinal));
+        }
+    }
+
+    /// <summary>
+    /// The route-snapshot check's oracle: a route gone, a Token route made Session-only and a query parameter no longer read
+    /// are each one break; the same route, a wider surface and a new query parameter are none.
+    /// </summary>
+    /// <param name="change">The synthetic change.</param>
+    /// <param name="expected">How many breaks it must report.</param>
+    [Theory]
+    [InlineData("gone", 1)]
+    [InlineData("session-only", 1)]
+    [InlineData("query-dropped", 1)]
+    [InlineData("unchanged", 0)]
+    [InlineData("query-added", 0)]
+    [Trait("Requirement", "C-2")]
+    public void The_route_snapshot_check_reports_a_removed_route_a_narrowed_surface_and_a_dropped_query_parameter(string change, int expected)
+    {
+        var committed = new RouteSnapshot.Route("GET", ProjectRoutes.List, TokenSurface, ["after", "sort"]);
+
+        var now = change switch
+        {
+            "gone" => null,
+            "session-only" => committed with { Surface = "session-only" },
+            "query-dropped" => committed with { Query = ["sort"] },
+            "query-added" => committed with { Query = ["after", "sort", "status"] },
+            _ => committed,
+        };
+
+        Assert.Equal(expected, RouteBreaks(1, committed, now).Count);
+    }
+
+    /// <summary>
+    /// One line per way a committed route broke: no longer mapped, narrowed from a Token to the Session, or no longer
+    /// reading a query parameter.
+    /// </summary>
+    /// <param name="version">The version.</param>
+    /// <param name="committed">The route as committed.</param>
+    /// <param name="now">The route as mapped now, or <c>null</c>.</param>
+    /// <returns>The breaks, described.</returns>
+    internal static List<string> RouteBreaks(int version, RouteSnapshot.Route committed, RouteSnapshot.Route? now)
+    {
+        var name = $"{committed.Method} {committed.Pattern}";
+
+        if (now is null)
+        {
+            return [$"Removed: {name} is in v{version}'s snapshot and no longer mapped"];
+        }
+
+        var breaks = new List<string>();
+
+        if (committed.Surface == TokenSurface && now.Surface != TokenSurface)
+        {
+            breaks.Add($"Narrowed: {name} took a Token in v{version} and is now {now.Surface}");
+        }
+
+        breaks.AddRange(committed.Query.Except(now.Query, StringComparer.Ordinal).Select(parameter => $"Narrowed: {name} no longer reads the query parameter {parameter}"));
+
+        return breaks;
     }
 
     /// <summary>
@@ -374,12 +456,12 @@ public sealed partial class IsolationCaseListTests
         };
     }
 
-    private static async Task<Dictionary<(string Method, string Pattern), string>> MappedRoutesAsync() =>
-        (await HostRouteTable.ReadEndpointsAsync())
-            .Where(endpoint => endpoint.Pattern.StartsWith(ApiRoot + "/v", StringComparison.Ordinal))
+    private static async Task<Dictionary<(string Method, string Pattern), RouteSnapshot.Route>> MappedRoutesAsync() =>
+        (await HostRouteTable.ReadRouteEndpointsAsync())
+            .Where(read => read.Entry.Pattern.StartsWith(ApiRoot + "/v", StringComparison.Ordinal))
             .ToDictionary(
-                endpoint => (endpoint.Method, endpoint.Pattern),
-                SurfaceOf);
+                read => (read.Entry.Method, read.Entry.Pattern),
+                read => new RouteSnapshot.Route(read.Entry.Method, read.Entry.Pattern, SurfaceOf(read.Entry), RouteSnapshot.QueryOf(read.Endpoint)));
 
     private static string SurfaceOf(HostEndpoint endpoint)
     {
@@ -391,24 +473,21 @@ public sealed partial class IsolationCaseListTests
         return endpoint.SpaceScoped ? "session-only" : "account";
     }
 
-    // Stand-in for the committed file's route part: { "routes": [ { "method", "pattern", "surface", "query" } ] }.
-    private static Dictionary<(string Method, string Pattern), string> CommittedRoutes(int version)
+    private static Dictionary<(string Method, string Pattern), RouteSnapshot.Route> CommittedRoutes(int version) =>
+        RouteSnapshot.Read(version).ToDictionary(route => (route.Method, route.Pattern));
+
+    private static List<(string Method, string Pattern)> CommittedInputs(int version)
     {
-        var file = Path.Combine(HostProcess.RepositoryRoot().FullName, "tests", "Yello.Tests.Architecture", "ContractSnapshots", $"v{version}.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(RouteSnapshot.FileOf(version).FullName));
 
-        Assert.True(File.Exists(file), $"v{version} is served and has no committed snapshot at {file}.");
-
-        using var document = JsonDocument.Parse(File.ReadAllText(file));
-
-        return document.RootElement.GetProperty("routes").EnumerateArray().ToDictionary(
-            route => (route.GetProperty("method").GetString() ?? string.Empty, route.GetProperty("pattern").GetString() ?? string.Empty),
-            route => route.GetProperty("surface").GetString() ?? string.Empty);
+        return
+        [
+            .. document.RootElement.GetProperty("inputs").EnumerateArray()
+                .Select(input => (input.GetProperty("method").GetString() ?? string.Empty, input.GetProperty("pattern").GetString() ?? string.Empty)),
+        ];
     }
 
-    // Stand-in: the served versions come from the catalogue in Yello.Contracts once it exists.
-    private static List<int> ServedVersionsStandIn() =>
-        throw new NotSupportedException("Stand-in: read the served versions from the Yello.Contracts version catalogue.");
-
+    private static List<int> ServedVersions() => [.. ApiVersions.Served.Select(version => version.Number)];
     [GeneratedRegex(@"^v(\d+)$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex VersionSegment { get; }
 }

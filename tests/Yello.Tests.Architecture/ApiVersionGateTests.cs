@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using Xunit;
+using Yello.Contracts;
 using Yello.Contracts.Sync;
 
 namespace Yello.Tests.Architecture;
@@ -31,7 +32,9 @@ public sealed partial class ApiVersionGateTests
 {
     private const string V1Prefix = "/api/v1/";
 
-    private static readonly DateOnly January = new(2027, 1, 4);
+    private static readonly DateTimeOffset January = new(2027, 1, 4, 0, 0, 0, TimeSpan.Zero);
+
+    private static readonly string CatalogueTypeName = typeof(ApiVersions).FullName!;
 
     /// <summary>
     /// Synthetic catalogues that break one rule each, with the version the problem must name.
@@ -61,7 +64,7 @@ public sealed partial class ApiVersionGateTests
     /// No production assembly carries an <c>/api/v&lt;n&gt;</c> or <c>yello.sync.v&lt;n&gt;</c> literal except the catalogue
     /// in <c>Yello.Contracts</c>: every route and the subprotocol derive from it.
     /// </summary>
-    [Fact(Skip = "red: AC1 - the route constants still write /api/v1 by hand and there is no catalogue")]
+    [Fact]
     [Trait("Requirement", "AR-15")]
     public void No_production_assembly_but_the_catalogue_carries_a_version_literal()
     {
@@ -127,12 +130,12 @@ public sealed partial class ApiVersionGateTests
     /// The catalogue declares <c>v1</c> alone, current, with the prefix <c>/api/v1</c> and the subprotocol
     /// <c>yello.sync.v1</c>, and the contract's subprotocol is that one. No version is deprecated.
     /// </summary>
-    [Fact(Skip = "red: AC1 - no version catalogue in Yello.Contracts yet")]
+    [Fact]
     public void The_catalogue_declares_v1_alone_current_with_its_prefix_and_subprotocol()
     {
-        var only = Assert.Single(ApiVersionStandIns.Catalogue);
+        var only = Assert.Single(ApiVersions.All);
 
-        Assert.Equal(new VersionDeclaration(1, VersionState.Current), only);
+        Assert.Equal(new ApiVersion(1, ApiVersionState.Current), only);
         Assert.Equal("/api/v1", only.Prefix);
         Assert.Equal(only.Subprotocol, SyncProtocol.Current);
     }
@@ -140,11 +143,11 @@ public sealed partial class ApiVersionGateTests
     /// <summary>
     /// The subprotocols the server speaks are exactly the served versions' subprotocols: there is no separate frame version.
     /// </summary>
-    [Fact(Skip = "red: AC6 - no version catalogue to derive the served subprotocols from yet")]
+    [Fact]
     [Trait("Requirement", "AR-15")]
     public void The_served_subprotocols_are_exactly_the_served_versions_subprotocols()
     {
-        var served = ApiVersionStandIns.Catalogue.Where(version => version.Served).ToList();
+        var served = ApiVersions.All.Where(version => version.Served).ToList();
 
         Assert.NotEmpty(served);
         Assert.Equal(
@@ -160,7 +163,7 @@ public sealed partial class ApiVersionGateTests
     /// </summary>
     /// <param name="shape">The synthetic catalogue.</param>
     /// <param name="version">The version the problem must name.</param>
-    [Theory(Skip = "red: AC3/AC7 - no version check runs at startup yet")]
+    [Theory]
     [MemberData(nameof(BrokenCatalogues))]
     [Trait("Requirement", "C-3")]
     [Trait("Requirement", "C-4")]
@@ -168,7 +171,7 @@ public sealed partial class ApiVersionGateTests
     {
         var (catalogue, published) = SyntheticCatalogue(shape);
 
-        var problem = Assert.Single(ApiVersionStandIns.ProblemsIn(catalogue, published));
+        var problem = Assert.Single(ApiVersions.ProblemsIn(catalogue, published));
 
         Assert.Contains($"v{version}", problem, StringComparison.Ordinal);
     }
@@ -178,7 +181,7 @@ public sealed partial class ApiVersionGateTests
     /// current version; a withdrawal on the sunset day; and two served versions after a withdrawal.
     /// </summary>
     /// <param name="shape">The synthetic catalogue.</param>
-    [Theory(Skip = "red: AC3/AC7 - no version check runs at startup yet")]
+    [Theory]
     [MemberData(nameof(WellFormedCatalogues))]
     [Trait("Requirement", "C-3")]
     [Trait("Requirement", "C-4")]
@@ -186,38 +189,38 @@ public sealed partial class ApiVersionGateTests
     {
         var (catalogue, published) = SyntheticCatalogue(shape);
 
-        Assert.Equal([], ApiVersionStandIns.ProblemsIn(catalogue, published));
+        Assert.Equal([], ApiVersions.ProblemsIn(catalogue, published));
     }
 
-    private static (IReadOnlyList<VersionDeclaration> Catalogue, IReadOnlyCollection<int> Published) SyntheticCatalogue(string shape)
+    private static (IReadOnlyList<ApiVersion> Catalogue, IReadOnlyCollection<int> Published) SyntheticCatalogue(string shape)
     {
-        var notice = ApiVersionStandIns.MinimumNoticeDays;
+        var notice = ApiVersions.MinimumNoticeDays;
         var sunset = January.AddDays(notice);
 
         return shape switch
         {
-            "three-served" => ([Deprecated(1, January, sunset), Deprecated(2, January, sunset), new(3, VersionState.Current)], [1, 2, 3]),
-            "withdrawn-before-sunset" => ([Withdrawn(1, January, sunset, sunset.AddDays(-1)), new(2, VersionState.Current)], [1, 2]),
-            "withdrawn-without-deprecation" => ([new(1, VersionState.Withdrawn, WithdrawnOn: sunset), new(2, VersionState.Current)], [1, 2]),
-            "deprecated-without-dates" => ([new(1, VersionState.Deprecated), new(2, VersionState.Current)], [1, 2]),
-            "notice-shorter-than-minimum" => ([Deprecated(1, January, sunset.AddDays(-1)), new(2, VersionState.Current)], [1, 2]),
-            "published-version-missing" => ([new(2, VersionState.Current)], [1, 2]),
-            "v1-current" => ([new(1, VersionState.Current)], [1]),
-            "v1-deprecated-on-minimum-notice-v2-current" => ([Deprecated(1, January, sunset), new(2, VersionState.Current)], [1, 2]),
-            "v1-withdrawn-on-sunset-v2-current" => ([Withdrawn(1, January, sunset, sunset), new(2, VersionState.Current)], [1, 2]),
-            "v1-withdrawn-v2-deprecated-v3-current" => ([Withdrawn(1, January, sunset, sunset.AddDays(30)), Deprecated(2, sunset, sunset.AddDays(notice)), new(3, VersionState.Current)], [1, 2, 3]),
+            "three-served" => ([Deprecated(1, January, sunset), Deprecated(2, January, sunset), new(3, ApiVersionState.Current)], [1, 2, 3]),
+            "withdrawn-before-sunset" => ([Withdrawn(1, January, sunset, sunset.AddDays(-1)), new(2, ApiVersionState.Current)], [1, 2]),
+            "withdrawn-without-deprecation" => ([new(1, ApiVersionState.Withdrawn, WithdrawnOn: sunset), new(2, ApiVersionState.Current)], [1, 2]),
+            "deprecated-without-dates" => ([new(1, ApiVersionState.Deprecated), new(2, ApiVersionState.Current)], [1, 2]),
+            "notice-shorter-than-minimum" => ([Deprecated(1, January, sunset.AddDays(-1)), new(2, ApiVersionState.Current)], [1, 2]),
+            "published-version-missing" => ([new(2, ApiVersionState.Current)], [1, 2]),
+            "v1-current" => ([new(1, ApiVersionState.Current)], [1]),
+            "v1-deprecated-on-minimum-notice-v2-current" => ([Deprecated(1, January, sunset), new(2, ApiVersionState.Current)], [1, 2]),
+            "v1-withdrawn-on-sunset-v2-current" => ([Withdrawn(1, January, sunset, sunset), new(2, ApiVersionState.Current)], [1, 2]),
+            "v1-withdrawn-v2-deprecated-v3-current" => ([Withdrawn(1, January, sunset, sunset.AddDays(30)), Deprecated(2, sunset, sunset.AddDays(notice)), new(3, ApiVersionState.Current)], [1, 2, 3]),
             _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, "Not a synthetic catalogue this oracle knows."),
         };
     }
 
-    private static VersionDeclaration Deprecated(int number, DateOnly announced, DateOnly sunset) =>
-        new(number, VersionState.Deprecated, announced, sunset);
+    private static ApiVersion Deprecated(int number, DateTimeOffset announced, DateTimeOffset sunset) =>
+        new(number, ApiVersionState.Deprecated, announced, sunset);
 
-    private static VersionDeclaration Withdrawn(int number, DateOnly announced, DateOnly sunset, DateOnly withdrawnOn) =>
-        new(number, VersionState.Withdrawn, announced, sunset, withdrawnOn);
+    private static ApiVersion Withdrawn(int number, DateTimeOffset announced, DateTimeOffset sunset, DateTimeOffset withdrawnOn) =>
+        new(number, ApiVersionState.Withdrawn, announced, sunset, withdrawnOn);
 
     private static bool InCatalogue(string type) =>
-        type == ApiVersionStandIns.CatalogueTypeName || type.StartsWith(ApiVersionStandIns.CatalogueTypeName + "/", StringComparison.Ordinal);
+        type == CatalogueTypeName || type.StartsWith(CatalogueTypeName + "/", StringComparison.Ordinal);
 
     /// <summary>
     /// Every string literal in <paramref name="assembly"/> that names an API path version or a sync subprotocol version,

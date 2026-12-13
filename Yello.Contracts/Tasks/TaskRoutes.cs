@@ -21,7 +21,7 @@ public static class TaskRoutes
     /// <c>POST</c> a <see cref="CreateTaskRequest"/> here: <c>201</c> with the <see cref="TaskResponse"/> and
     /// its <c>Location</c>.
     /// </summary>
-    public static string Create => "/api/v1/spaces/{spaceId:guid}/projects/{projectId:guid}/tasks";
+    public static string Create => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/projects/{projectId:guid}/tasks";
 
     /// <summary>
     /// The route parameter naming one Task.
@@ -33,7 +33,7 @@ public static class TaskRoutes
     /// here for <c>200</c> with the Task as stored (story 2.3), or <c>DELETE</c> it for <c>204</c>, no body (story 2.5).
     /// The path never holds the Project (FR-41).
     /// </summary>
-    public static string Task => "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}";
+    public static string Task => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/tasks/{taskId:guid}";
 
     /// <summary>
     /// The create path for one Project, as a client calls it.
@@ -41,7 +41,7 @@ public static class TaskRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="projectId">The Project.</param>
     /// <returns>The path.</returns>
-    public static string CreateIn(Guid spaceId, Guid projectId) => $"/api/v1/spaces/{spaceId:D}/projects/{projectId:D}/tasks";
+    public static string CreateIn(Guid spaceId, Guid projectId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/projects/{projectId:D}/tasks";
 
     /// <summary>
     /// One Task's own path, as a creation's <c>Location</c> states it.
@@ -49,13 +49,13 @@ public static class TaskRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="taskId">The Task.</param>
     /// <returns>The path.</returns>
-    public static string TaskOf(Guid spaceId, Guid taskId) => $"/api/v1/spaces/{spaceId:D}/tasks/{taskId:D}";
+    public static string TaskOf(Guid spaceId, Guid taskId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/tasks/{taskId:D}";
 
     /// <summary>
     /// <c>POST</c> a <see cref="MoveTaskRequest"/> here: <c>200</c> with the <see cref="TaskResponse"/> as stored, its new
     /// Status and server-chosen position key (story 2.6). Session only (FR-35): a Token is answered as no credential.
     /// </summary>
-    public static string Move => "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/move";
+    public static string Move => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/tasks/{taskId:guid}/move";
 
     /// <summary>
     /// One Task's move path, as a client calls it.
@@ -63,7 +63,7 @@ public static class TaskRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="taskId">The Task.</param>
     /// <returns>The path.</returns>
-    public static string MoveOf(Guid spaceId, Guid taskId) => $"/api/v1/spaces/{spaceId:D}/tasks/{taskId:D}/move";
+    public static string MoveOf(Guid spaceId, Guid taskId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/tasks/{taskId:D}/move";
 
     /// <summary>
     /// <c>POST</c> a <see cref="MoveTaskToProjectRequest"/> here to move the Task into another Project of its Space:
@@ -74,7 +74,7 @@ public static class TaskRoutes
     /// <c>409 bound-reached</c> for a full destination; <c>403</c> for a Role that may not move Tasks; the boundary's
     /// <c>404</c> for a Task that is not there. Both surfaces: the caller writes no position.
     /// </summary>
-    public static string ProjectMove => "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/project";
+    public static string ProjectMove => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/tasks/{taskId:guid}/project";
 
     /// <summary>
     /// One Task's move-to-Project path, as a client calls it.
@@ -82,7 +82,7 @@ public static class TaskRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="taskId">The Task.</param>
     /// <returns>The path.</returns>
-    public static string ProjectMoveOf(Guid spaceId, Guid taskId) => $"/api/v1/spaces/{spaceId:D}/tasks/{taskId:D}/project";
+    public static string ProjectMoveOf(Guid spaceId, Guid taskId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/tasks/{taskId:D}/project";
 
     /// <summary>
     /// <c>PUT</c> an <see cref="AssignTaskRequest"/> here: <c>200</c> with the <see cref="TaskResponse"/> as stored;
@@ -90,7 +90,7 @@ public static class TaskRoutes
     /// that may not assign. Its own route rather than a member of the edit, so it is governed by the matrix's "Assign a
     /// Task" row alone.
     /// </summary>
-    public static string Assignee => "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/assignee";
+    public static string Assignee => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/tasks/{taskId:guid}/assignee";
 
     /// <summary>
     /// One Task's assignment path, as a client calls it.
@@ -98,13 +98,13 @@ public static class TaskRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="taskId">The Task.</param>
     /// <returns>The path.</returns>
-    public static string AssigneeOf(Guid spaceId, Guid taskId) => $"/api/v1/spaces/{spaceId:D}/tasks/{taskId:D}/assignee";
+    public static string AssigneeOf(Guid spaceId, Guid taskId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/tasks/{taskId:D}/assignee";
 
     /// <summary>
     /// <c>GET</c> one Task's description here: <c>200</c> with a <see cref="TaskDescriptionResponse"/>, the projection as
     /// text. Every Role reads it; both surfaces.
     /// </summary>
-    public static string Description => "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/description";
+    public static string Description => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/tasks/{taskId:guid}/description";
 
     /// <summary>
     /// One Task's description path, as a client calls it.
@@ -112,14 +112,14 @@ public static class TaskRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="taskId">The Task.</param>
     /// <returns>The path.</returns>
-    public static string DescriptionOf(Guid spaceId, Guid taskId) => $"/api/v1/spaces/{spaceId:D}/tasks/{taskId:D}/description";
+    public static string DescriptionOf(Guid spaceId, Guid taskId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/tasks/{taskId:D}/description";
 
     /// <summary>
     /// <c>GET</c> the state an editor of one Task's description bootstraps from here: <c>200</c> with a
     /// <see cref="TaskDescriptionStateResponse"/>; <c>403</c> for a Role that may not edit the description; the boundary's
     /// <c>404</c> for a Task that is not there. Both surfaces.
     /// </summary>
-    public static string DescriptionState => "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/description/state";
+    public static string DescriptionState => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/tasks/{taskId:guid}/description/state";
 
     /// <summary>
     /// One Task's description state path, as a client calls it.
@@ -127,7 +127,7 @@ public static class TaskRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="taskId">The Task.</param>
     /// <returns>The path.</returns>
-    public static string DescriptionStateOf(Guid spaceId, Guid taskId) => $"/api/v1/spaces/{spaceId:D}/tasks/{taskId:D}/description/state";
+    public static string DescriptionStateOf(Guid spaceId, Guid taskId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/tasks/{taskId:D}/description/state";
 
     /// <summary>
     /// <c>POST</c> a <see cref="TaskDescriptionChangesRequest"/> here: <c>200</c> with a
@@ -136,7 +136,7 @@ public static class TaskRoutes
     /// over the cap; <c>403</c> for a Role that may not edit the description; the boundary's <c>404</c> for a Task that is
     /// not there. Never text in either direction. Both surfaces.
     /// </summary>
-    public static string DescriptionChanges => "/api/v1/spaces/{spaceId:guid}/tasks/{taskId:guid}/description/changes";
+    public static string DescriptionChanges => ApiVersions.V1.Prefix + "/spaces/{spaceId:guid}/tasks/{taskId:guid}/description/changes";
 
     /// <summary>
     /// One Task's description change path, as a client calls it.
@@ -144,5 +144,5 @@ public static class TaskRoutes
     /// <param name="spaceId">The Space.</param>
     /// <param name="taskId">The Task.</param>
     /// <returns>The path.</returns>
-    public static string DescriptionChangesOf(Guid spaceId, Guid taskId) => $"/api/v1/spaces/{spaceId:D}/tasks/{taskId:D}/description/changes";
+    public static string DescriptionChangesOf(Guid spaceId, Guid taskId) => $"{ApiVersions.V1.Prefix}/spaces/{spaceId:D}/tasks/{taskId:D}/description/changes";
 }

@@ -67,6 +67,7 @@ using Yello.Application.Tasks.MoveTaskToProject;
 using Yello.Application.Tasks.ViewTask;
 using Yello.Application.Tasks.ViewTaskDescription;
 using Yello.Application.Tasks.ViewTaskDescriptionState;
+using Yello.Contracts;
 using Yello.Contracts.Accounts;
 using Yello.Contracts.Localisation;
 using Yello.Host;
@@ -358,6 +359,9 @@ app.UseRequestLocalization();
 
 // No /api answer is kept in the browser's HTTP cache (story 3.2, AC18): set once, here, for every answer under /api.
 app.Use(ApiNoStore.InvokeAsync);
+
+// An answer under a deprecated version announces its sunset; nothing else about it changes. See ApiDeprecation.
+app.UseDeprecationHeaders(ApiVersions.All);
 
 // ORDER MATTERS AND IS NOT ARBITRARY. CORS runs before authentication so that a cross-origin
 // preflight - which carries no cookie by definition - is answered rather than being asked to
@@ -726,6 +730,9 @@ HealthProbes.Map(app);
 // The route table is complete. Refuse to start with a Space-scoped route the pipeline would not
 // protect - see SpaceScopedRouteCheck.
 SpaceScopedRouteCheck.EnsureEveryRouteIsResolved(app);
+
+// Refuse to start on a version catalogue that serves three versions or withdraws one early - see ApiVersionCheck.
+ApiVersionCheck.EnsureTheCatalogueHolds(ApiVersions.All);
 
 // RunAsync, not Run: this file is already an async entry point (the connectivity check above
 // awaits), and the blocking overload would park the entry-point thread for the process
