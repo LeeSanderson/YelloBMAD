@@ -308,8 +308,20 @@ builder.Services.AddAntiforgery(options =>
 var permitsSetting = CredentialHashingRateLimit.ReadPermitsSetting(
     builder.Configuration[CredentialHashingRateLimit.PermitsPerWindowConfigurationKey]);
 
+// THE PER-TOKEN RATE LIMIT, chained into the same global limiter, because AddRateLimiter's GlobalLimiter and OnRejected
+// are single slots: a second call or a replaced limiter would silently drop the credential concurrency limit. See
+// TokenRateLimit and RateLimitRefusal.
+var tokenPermitsSetting = TokenRateLimit.ReadPermitsSetting(
+    builder.Configuration[TokenRateLimit.PermitsPerWindowConfigurationKey]);
+
 builder.Services.AddRateLimiter(options =>
-    CredentialHashingRateLimit.Configure(options, permitsSetting.PermitsPerWindow));
+{
+    CredentialHashingRateLimit.Configure(options, permitsSetting.PermitsPerWindow);
+    TokenRateLimit.Chain(options, tokenPermitsSetting.PermitsPerWindow);
+});
+
+builder.Services.AddSingleton(services =>
+    new RefusalLogThrottle(services.GetRequiredService<TimeProvider>(), RateLimitRefusal.LogWindow));
 
 // THE NOT-FOUND FLOOR (story 2.2, open question 7 (a)). A Space-scoped 404 is held to a fixed minimum, so a
 // boundary refusal - which writes an AccessRefusal - and an in-Space not-found - which writes nothing - take
@@ -419,6 +431,13 @@ if (permitsSetting.Problem is { } permitsProblem)
 }
 
 RateLimitLog.PermitsResolved(startupLogger, permitsSetting.PermitsPerWindow, CredentialHashingRateLimit.Window);
+
+if (tokenPermitsSetting.Problem is { } tokenPermitsProblem)
+{
+    RateLimitLog.PermitsUnusable(startupLogger, TokenRateLimit.PermitsPerWindowConfigurationKey, tokenPermitsProblem);
+}
+
+RateLimitLog.TokenPermitsResolved(startupLogger, tokenPermitsSetting.PermitsPerWindow, TokenRateLimit.Window);
 
 if (floorSetting.Problem is { } floorProblem)
 {

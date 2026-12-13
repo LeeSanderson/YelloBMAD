@@ -30,7 +30,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// that name.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - the Account-scoped key lookup is not repeated after the bound count, so the second same-key first use at 49 answers 409 bound-reached")]
+    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Requirement", "AD-18")]
     [Trait("Requirement", "NFR-5")]

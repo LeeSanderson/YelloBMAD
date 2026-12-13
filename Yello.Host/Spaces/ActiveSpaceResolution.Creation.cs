@@ -80,7 +80,7 @@ internal static partial class ActiveSpaceResolution
                 var idempotent = await BeginAsync(httpContext, logger, accountId, cancellationToken).ConfigureAwait(false);
 
                 var replayedOrRefused = idempotent.Answer
-                    ?? await CreationBound.ConsultAsync(httpContext, logger, spaceId: null, cancellationToken).ConfigureAwait(false);
+                    ?? await ConsultBoundAsync(httpContext, logger, accountId, idempotent, cancellationToken).ConfigureAwait(false);
 
                 var result = replayedOrRefused
                     ?? await RunAsync(context, next, logger, accountId, idempotent).ConfigureAwait(false);
@@ -163,25 +163,66 @@ internal static partial class ActiveSpaceResolution
 
             var fingerprint = await IdempotentResponses.FingerprintAsync(httpContext.Request, cancellationToken).ConfigureAwait(false);
 
+            if (fingerprint is null)
+            {
+                // The Space-scoped step's rule: the endpoint's reader meets the cut and answers its own 400.
+                return IdempotentRequest.None;
+            }
+
+            var answer = await AnswerFromAccountRecordAsync(httpContext, logger, accountId, key, fingerprint, cancellationToken).ConfigureAwait(false);
+
+            return answer is null ? new IdempotentRequest(key, fingerprint, Answer: null) : IdempotentRequest.Answered(answer);
+        }
+
+        /// <summary>
+        /// The Spaces-per-Account bound; when it refuses a keyed creation, the key is looked up once more first - the
+        /// Space-scoped step's rule, for the same overlap on the Account's lock.
+        /// </summary>
+        private static async Task<IResult?> ConsultBoundAsync(
+            HttpContext httpContext,
+            ILogger logger,
+            Guid accountId,
+            IdempotentRequest idempotent,
+            CancellationToken cancellationToken)
+        {
+            var refused = await CreationBound.ConsultAsync(httpContext, logger, spaceId: null, cancellationToken).ConfigureAwait(false);
+
+            if (refused is null || idempotent.Key is null)
+            {
+                return refused;
+            }
+
+            return await AnswerFromAccountRecordAsync(httpContext, logger, accountId, idempotent.Key, idempotent.Fingerprint!, cancellationToken).ConfigureAwait(false)
+                ?? refused;
+        }
+
+        private static async Task<IResult?> AnswerFromAccountRecordAsync(
+            HttpContext httpContext,
+            ILogger logger,
+            Guid accountId,
+            string key,
+            string fingerprint,
+            CancellationToken cancellationToken)
+        {
             var recorded = await httpContext.RequestServices.GetRequiredService<IAccountIdempotencyStore>()
                 .FindAsync(accountId, key, cancellationToken)
                 .ConfigureAwait(false);
 
             if (recorded is null)
             {
-                return new IdempotentRequest(key, fingerprint, Answer: null);
+                return null;
             }
 
             if (!string.Equals(recorded.Fingerprint, fingerprint, StringComparison.Ordinal))
             {
                 SpaceLog.CreationIdempotencyKeyRefused(logger, "reused");
 
-                return IdempotentRequest.Answered(BoundaryProblems.IdempotencyKeyReused());
+                return BoundaryProblems.IdempotencyKeyReused();
             }
 
             SpaceLog.CreationReplayed(logger);
 
-            return IdempotentRequest.Answered(IdempotentResponses.Replay(httpContext, recorded));
+            return IdempotentResponses.Replay(httpContext, recorded);
         }
     }
 }

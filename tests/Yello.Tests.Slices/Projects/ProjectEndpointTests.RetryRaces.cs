@@ -36,7 +36,7 @@ public sealed partial class ProjectEndpointTests
     /// one of that name.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC4 - the key lookup is not repeated after the bound count, so the second same-key first use at 49 answers 409 bound-reached")]
+    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Requirement", "AD-18")]
     [Trait("Requirement", "NFR-5")]
@@ -132,6 +132,13 @@ public sealed partial class ProjectEndpointTests
 
                 await held.RollbackAsync(cancellationToken);
             }
+
+            await WaitUntilNoRequestIsBlockedAsync(observer, cancellationToken);
+
+            // Which of the two outcomes this run met, for the record; the assertions below hold for both.
+            var committedBeforeRetry = (await ProjectRowsAsync(database, owner.SpaceId)).Count;
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                committedBeforeRetry == 0 ? "The abandoned create rolled back; the retry is a first use." : "The abandoned create committed; the retry is a replay.");
 
             // Bounded, and each attempt is a request: the abandoned attempt's own transaction may still be finishing.
             do

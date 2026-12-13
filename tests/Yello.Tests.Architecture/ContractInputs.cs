@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Reflection;
+using Yello.Contracts;
 using Yello.Contracts.Accounts;
 using Yello.Contracts.ApiTokens;
 using Yello.Contracts.Invitations;
@@ -91,6 +92,19 @@ internal static class ContractInputs
         new(nameof(ListSorts), [.. typeof(ListSorts).GetProperties(BindingFlags.Public | BindingFlags.Static).Select(property => property.GetValue(null) as string ?? string.Empty)]),
         new(nameof(LabelColours), [.. LabelColours.Keys]),
         new(nameof(AssignableRoles), [.. (Static(typeof(AssignableRoles), "ByCode") as IDictionary)?.Keys.Cast<string>() ?? []]),
+
+        // Not input, but a closed set a client branches on: a problem type dropped breaks every client that reads it.
+        new(nameof(ProblemTypes), [.. typeof(ProblemTypes).GetProperties(BindingFlags.Public | BindingFlags.Static).Where(property => property.PropertyType == typeof(string)).Select(property => property.GetValue(null) as string ?? string.Empty)]),
+    ];
+
+    /// <summary>
+    /// Every request header the API reads and every response header it promises, from the catalogue in the contracts.
+    /// </summary>
+    /// <returns>The headers.</returns>
+    public static IReadOnlyList<SnapshotHeader> Headers() =>
+    [
+        .. ApiHeaders.Read.Select(name => new SnapshotHeader(name, ContractCompatibility.RequestHeader)),
+        .. ApiHeaders.Promised.Select(name => new SnapshotHeader(name, ContractCompatibility.ResponseHeader)),
     ];
 
     /// <summary>
@@ -119,6 +133,7 @@ internal static class ContractInputs
         Limit(HostType("Sync.SyncConnection"), "MostMessageBytes"),
         Limit(ProductionAssemblies.Application.GetType("Yello.Application.Lists.ListCursorText", throwOnError: true)!, "Longest"),
         Limit(ProductionAssemblies.Application.GetType("Yello.Application.Memberships.ListMemberships.MembershipCursorText", throwOnError: true)!, "Longest"),
+        Limit(typeof(Idempotency), nameof(Idempotency.MaxKeyLength)),
     ];
 
     private static IEnumerable<(string Method, string Pattern, Type? Record, string? Reader)> Writes() =>

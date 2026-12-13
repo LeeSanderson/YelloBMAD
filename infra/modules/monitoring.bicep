@@ -42,8 +42,12 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
   }
 }
 
-// AR-39's second signal: password-hashing rate-limit refusals (open question 14 (a)). The Host writes
-// one `RateLimitRefused` line per refused request (Yello.Host/RateLimitLog.cs); this counts them.
+// AR-39's second signal: rate-limit refusals, from the password-hashing limit and the per-Token API
+// limit alike (open question 14 (a)). The Host writes at most one `RateLimitRefused` line per refused
+// partition (a client address or a Token) per one-minute window (Yello.Host/RateLimitLog.cs), so a
+// script looping past its limit cannot fill the daily cap and blind this alert. The unit is therefore
+// one refused partition-window, and more than 5 in 15 minutes is a caller held at a limit for minutes,
+// or several callers at once; one person mistyping a password into the limit is one line.
 // Evaluated every 15 minutes, the cheapest frequency; its monthly cost is in the cost table in
 // docs/operations.md.
 resource rateLimitAlert 'Microsoft.Insights/scheduledQueryRules@2023-03-15-preview' = {
@@ -51,7 +55,7 @@ resource rateLimitAlert 'Microsoft.Insights/scheduledQueryRules@2023-03-15-previ
   location: location
   tags: tags
   properties: {
-    displayName: 'Yello: sign-in or registration rate-limit refusals'
+    displayName: 'Yello: rate-limit refusals (sign-in, registration or API Token)'
     severity: 3
     enabled: true
     scopes: [
@@ -65,7 +69,7 @@ resource rateLimitAlert 'Microsoft.Insights/scheduledQueryRules@2023-03-15-previ
           query: 'ContainerAppConsoleLogs_CL | where ContainerAppName_s == "yello-host" | where Log_s has "RateLimitRefused"'
           timeAggregation: 'Count'
           operator: 'GreaterThan'
-          threshold: 20
+          threshold: 5
           failingPeriods: {
             numberOfEvaluationPeriods: 1
             minFailingPeriodsToAlert: 1

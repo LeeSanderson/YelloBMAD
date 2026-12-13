@@ -523,8 +523,8 @@ public sealed partial class RefusalBoundaryGateTests
     }
 
     /// <summary>
-    /// Story 1.8 AC6 / AD-4 - only the request establishment, the Token scheme and the anti-forgery
-    /// filter depend on the Token principal, so no endpoint, handler or slice can learn which surface
+    /// Story 1.8 AC6 / AD-4 - only the request establishment, the Token scheme, the anti-forgery
+    /// filter and the per-Token rate limit depend on the Token principal, so no endpoint, handler or slice can learn which surface
     /// called it.
     /// </summary>
     /// <remarks>
@@ -543,6 +543,10 @@ public sealed partial class RefusalBoundaryGateTests
             [
                 "Yello.Host.ApiTokens.ApiTokenAuthenticationHandler",
                 principal,
+
+                // The per-Token rate limit's partition: it reads the Token's id in middleware, before any endpoint, and
+                // tells no endpoint, handler or slice which surface called.
+                "Yello.Host.ApiTokens.TokenRateLimit",
                 "Yello.Host.Sessions.AntiforgeryRequirement",
                 "Yello.Host.Spaces.SpaceRequestEstablishment",
             ],

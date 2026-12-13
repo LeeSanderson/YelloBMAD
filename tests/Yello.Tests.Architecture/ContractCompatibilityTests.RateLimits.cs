@@ -66,7 +66,7 @@ public sealed partial class ContractCompatibilityTests
     /// <param name="shape">The synthetic change.</param>
     /// <param name="kind">The kind it must be reported as.</param>
     /// <param name="name">The name the message must carry.</param>
-    [Theory(Skip = "red: AC8 - ContractCompatibility.Breaks has no rule for the header part")]
+    [Theory]
     [MemberData(nameof(HeaderBreakingShapes))]
     [Trait("Requirement", "FR-38")]
     public void A_breaking_change_to_the_header_part_is_reported_as_its_own_kind(string shape, string kind, string name) =>
@@ -87,7 +87,7 @@ public sealed partial class ContractCompatibilityTests
     /// </summary>
     /// <remarks>Green today only because the rule ignores the part; it stays a gate once the header rule is written.</remarks>
     /// <param name="shape">The synthetic change.</param>
-    [Theory(Skip = "red: AC8 - activate with the header rule, so growth is proved against the rule and not its absence")]
+    [Theory]
     [MemberData(nameof(HeaderGrowthShapes))]
     [Trait("Requirement", "FR-38")]
     public void A_growth_of_the_header_part_passes_the_rule(string shape) => AssertGrowth(RefusalChanged(shape));

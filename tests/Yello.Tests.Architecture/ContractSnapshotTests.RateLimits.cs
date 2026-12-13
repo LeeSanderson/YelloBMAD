@@ -35,7 +35,7 @@ public sealed partial class ContractSnapshotTests
     /// <summary>
     /// The generated snapshot holds a <c>ProblemTypes</c> vocabulary equal to every URI <see cref="ProblemTypes"/> declares.
     /// </summary>
-    [Fact(Skip = "red: AC8 - the generator writes no ProblemTypes vocabulary")]
+    [Fact]
     [Trait("Requirement", "FR-38")]
     public void The_generated_snapshot_holds_every_problem_type_as_a_vocabulary()
     {
@@ -58,7 +58,7 @@ public sealed partial class ContractSnapshotTests
     /// The generated snapshot holds the longest <c>Idempotency-Key</c> as a limit, read from its constant, so lowering it
     /// fails as narrowed input.
     /// </summary>
-    [Fact(Skip = "red: AC8 - the generator writes no Idempotency.MaxKeyLength limit")]
+    [Fact]
     [Trait("Requirement", "FR-38")]
     [Trait("Requirement", "AR-25")]
     public void The_generated_snapshot_holds_the_longest_idempotency_key_as_a_limit()
@@ -72,7 +72,7 @@ public sealed partial class ContractSnapshotTests
     /// The generated snapshot's header part is exactly the request headers the API reads and the response headers it
     /// promises, each named by a constant in <c>Yello.Contracts</c>.
     /// </summary>
-    [Fact(Skip = "red: AC8 - the generator writes no header part, and some header names have no constant in Yello.Contracts")]
+    [Fact]
     [Trait("Requirement", "FR-38")]
     [Trait("Requirement", "FR-37")]
     public void The_generated_snapshot_holds_the_headers_the_API_reads_and_promises_each_from_a_contract_constant()
@@ -91,7 +91,7 @@ public sealed partial class ContractSnapshotTests
     /// The committed <c>v1</c> snapshot carries the refusal: the <c>rate-limited</c> type, the key length and
     /// <c>Retry-After</c> as a promised response header. Fails until the additive re-baseline has written them.
     /// </summary>
-    [Fact(Skip = "red: AC8 - v1.json has no problem types, key length or headers until the generator and the re-baseline write them")]
+    [Fact]
     [Trait("Requirement", "FR-38")]
     [Trait("Requirement", "AD-19")]
     public void The_committed_v1_snapshot_locks_the_rate_limited_type_the_key_length_and_Retry_After()

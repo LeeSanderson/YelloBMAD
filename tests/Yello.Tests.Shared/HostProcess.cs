@@ -266,6 +266,11 @@ public static class HostProcess
         // applied after this and wins.
         startInfo.Environment["RateLimiting__PermitsPerWindow"] = "1000000";
 
+        // THE PER-TOKEN RATE LIMIT, RAISED OUT OF THE WAY THE SAME WAY. The product's default would turn the Token traffic of
+        // the parity sweep, the isolation rows and the envelope load into 429s that look like flakiness. A test that is
+        // about the limit sets its own value through `settings`, which is applied after this and wins.
+        startInfo.Environment["RateLimiting__TokenPermitsPerWindow"] = "1000000";
+
         // AN EMAIL SENDER, BY DEFAULT, FROM STORY 4.1 (AC11, the ATDD phase's Q13 (a)). The Host refuses to start with no
         // sender rather than discard mail silently, and a process Host cannot be given a fake - so every Host these suites
         // start drops its mail into a shared folder nobody reads. A case that reads mail passes its own MailDrop's

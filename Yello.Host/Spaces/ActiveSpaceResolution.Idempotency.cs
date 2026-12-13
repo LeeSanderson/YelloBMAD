@@ -50,25 +50,66 @@ internal static partial class ActiveSpaceResolution
         var fingerprint = await IdempotentResponses.FingerprintAsync(httpContext.Request, request.CancellationToken)
             .ConfigureAwait(false);
 
+        if (fingerprint is null)
+        {
+            // A body Kestrel could not finish: the endpoint's own reader meets the same cut and answers its 400, as it
+            // does without a key. Nothing is recorded, so the client's retry with a whole body is a first use.
+            return IdempotentRequest.None;
+        }
+
+        var answer = await AnswerFromRecordAsync(httpContext, request, key, fingerprint).ConfigureAwait(false);
+
+        return answer is null ? new IdempotentRequest(key, fingerprint, Answer: null) : IdempotentRequest.Answered(answer);
+    }
+
+    /// <summary>
+    /// The creation bound; when it refuses a keyed request, the key is looked up once more before the refusal stands.
+    /// </summary>
+    /// <remarks>
+    /// Two first uses of one key at one below the bound queue on the bound's lock, and the second counts the first's
+    /// creation. Its own request did succeed, so it is answered the replay rather than told the Space is full. Only on the
+    /// refusal path: repeated after every count, the loser below the bound would replay too, instead of losing on the
+    /// record's unique index and rolling its own creation back.
+    /// </remarks>
+    private static async Task<IResult?> ConsultCreationBoundAsync(HttpContext httpContext, BoundaryRequest request, IdempotentRequest idempotent)
+    {
+        var refused = await CreationBound.ConsultAsync(httpContext, request.Logger, request.SpaceId, request.CancellationToken)
+            .ConfigureAwait(false);
+
+        if (refused is null || idempotent.Key is null)
+        {
+            return refused;
+        }
+
+        return await AnswerFromRecordAsync(httpContext, request, idempotent.Key, idempotent.Fingerprint!).ConfigureAwait(false)
+            ?? refused;
+    }
+
+    /// <summary>
+    /// Answers a key from its record: the replay, or <c>422</c> for a different request.
+    /// </summary>
+    /// <returns>The answer, or <c>null</c> when the key has no record.</returns>
+    private static async Task<IResult?> AnswerFromRecordAsync(HttpContext httpContext, BoundaryRequest request, string key, string fingerprint)
+    {
         var recorded = await request.Services.GetRequiredService<IIdempotencyStore>()
             .FindAsync(request.AccountId, key, request.CancellationToken)
             .ConfigureAwait(false);
 
         if (recorded is null)
         {
-            return new IdempotentRequest(key, fingerprint, Answer: null);
+            return null;
         }
 
         if (!string.Equals(recorded.Fingerprint, fingerprint, StringComparison.Ordinal))
         {
             SpaceLog.IdempotencyKeyRefused(request.Logger, request.SpaceId, "reused");
 
-            return IdempotentRequest.Answered(BoundaryProblems.IdempotencyKeyReused());
+            return BoundaryProblems.IdempotencyKeyReused();
         }
 
         SpaceLog.IdempotentReplay(request.Logger, request.SpaceId);
 
-        return IdempotentRequest.Answered(IdempotentResponses.Replay(httpContext, recorded));
+        return IdempotentResponses.Replay(httpContext, recorded);
     }
 
     /// <summary>

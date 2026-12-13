@@ -8,7 +8,8 @@ using Yello.Contracts.ApiTokens;
 using Yello.Contracts.Projects;
 using Yello.Contracts.Spaces;
 using Yello.Tests.Shared;
-using Yello.Tests.Slices.Deployment;
+using Yello.Host.ApiTokens;
+using Yello.Host.Sessions;
 
 namespace Yello.Tests.Slices.Projects;
 
@@ -38,6 +39,12 @@ public sealed partial class ProjectEndpointTests
 {
     private const string RateLimitedTitle = "Too many requests.";
 
+    private const string RefusedMarker = "RateLimitRefused";
+
+    private static readonly string TokenEnvironmentSetting = TokenRateLimit.PermitsPerWindowConfigurationKey.Replace(":", "__", StringComparison.Ordinal);
+
+    private static readonly string CredentialEnvironmentSetting = CredentialHashingRateLimit.PermitsPerWindowConfigurationKey.Replace(":", "__", StringComparison.Ordinal);
+
     private const int LongestRetryAfterSeconds = 60;
 
     /// <summary>
@@ -47,7 +54,7 @@ public sealed partial class ProjectEndpointTests
     /// exhausted Token asked for. Anchor: the first three requests are served.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1 - no per-Token limiter exists; a Token past three requests is still served")]
+    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Requirement", "FR-38")]
     [Trait("Requirement", "AD-18")]
@@ -102,7 +109,7 @@ public sealed partial class ProjectEndpointTests
     /// <c>RateLimitRefused</c> line naming its own limit. Anchor: the Token's first request is served.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1, AC6 - no per-Token limiter exists, and the refusal line names no limit")]
+    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Requirement", "FR-38")]
     [Trait("Requirement", "AR-39")]
@@ -117,7 +124,7 @@ public sealed partial class ProjectEndpointTests
         var settings = TokenLimited(1);
 
         // Registration and sign-in spend two of the three credential permits; the third wrong sign-in is the first refused.
-        settings[TokenRateLimitStandIns.CredentialEnvironmentSetting] = "3";
+        settings[CredentialEnvironmentSetting] = "3";
 
         var log = await HostProcess.RunAsync(fixture.ConnectionString!, settings, async client =>
         {
@@ -143,8 +150,8 @@ public sealed partial class ProjectEndpointTests
         var lines = RefusalLines(log);
 
         Assert.Equal(2, lines.Count);
-        Assert.Single(lines, line => line.Contains(TokenRateLimitStandIns.TokenLimitName, StringComparison.Ordinal));
-        Assert.Single(lines, line => line.Contains(TokenRateLimitStandIns.CredentialLimitName, StringComparison.Ordinal));
+        Assert.Single(lines, line => line.Contains(TokenRateLimit.LimitName, StringComparison.Ordinal));
+        Assert.Single(lines, line => line.Contains(CredentialHashingRateLimit.PolicyName, StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -154,7 +161,7 @@ public sealed partial class ProjectEndpointTests
     /// a Token id or a Space id. Anchor: A's first three requests are served.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC2, AC6, AC7 - no per-Token limiter exists, so Token A is never refused and no line is written")]
+    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Requirement", "FR-38")]
     [Trait("Requirement", "P-9")]
@@ -213,17 +220,19 @@ public sealed partial class ProjectEndpointTests
 
         var line = Assert.Single(RefusalLines(log));
 
-        Assert.Contains(TokenRateLimitStandIns.TokenLimitName, line, StringComparison.Ordinal);
+        Assert.Contains(TokenRateLimit.LimitName, line, StringComparison.Ordinal);
 
+        // No bearer value and no Token id anywhere in the log. A Space id is logged by Space resolution on every served
+        // request, so it is held out of the refusal line only.
         string[] secrets =
         [
             .. tokens.Select(token => token.Token),
             .. tokens.Select(token => token.Id.ToString("D", CultureInfo.InvariantCulture)),
-            owner.SpaceId.ToString("D", CultureInfo.InvariantCulture),
-            other.SpaceId.ToString("D", CultureInfo.InvariantCulture),
         ];
 
         Assert.Equal([], secrets.Where(secret => log.Contains(secret, StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain(owner.SpaceId.ToString("D", CultureInfo.InvariantCulture), line, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(other.SpaceId.ToString("D", CultureInfo.InvariantCulture), line, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -264,7 +273,7 @@ public sealed partial class ProjectEndpointTests
     /// is a replay of the first, served attempt: the original <c>201</c> body and <c>Location</c>, and one row.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC3 - no per-Token limiter exists, so the second keyed create on Token A is a replay, not a 429")]
+    [Fact]
     [Trait("Priority", "P0")]
     [Trait("Requirement", "FR-38")]
     [Trait("Requirement", "AD-18")]
@@ -306,7 +315,7 @@ public sealed partial class ProjectEndpointTests
     /// <c>201</c>, applied once. Anchor: Token A's one permitted request is served.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC3 - no per-Token limiter exists, so Token A's keyed create is applied rather than refused 429")]
+    [Fact]
     [Trait("Priority", "P0")]
     [Trait("Requirement", "FR-38")]
     [Trait("Requirement", "AD-18")]
@@ -343,7 +352,7 @@ public sealed partial class ProjectEndpointTests
     /// credential limit's is.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC1 - the Host logs no Token limit at startup")]
+    [Fact]
     [Trait("Priority", "P2")]
     [Trait("Requirement", "FR-38")]
     public async Task The_resolved_Token_limit_is_logged_at_startup_and_an_unusable_value_is_reported()
@@ -352,22 +361,22 @@ public sealed partial class ProjectEndpointTests
 
         var settings = new Dictionary<string, string>(Configured, StringComparer.Ordinal)
         {
-            [TokenRateLimitStandIns.EnvironmentSetting] = "many",
+            [TokenEnvironmentSetting] = "many",
         };
 
         var log = await HostProcess.RunAsync(fixture.ConnectionString!, settings, _ => Task.CompletedTask);
         var lines = log.Split('\n');
 
-        Assert.Contains(lines, line => line.Contains(TokenRateLimitStandIns.ConfigurationKey, StringComparison.Ordinal) && line.Contains("'many'", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Contains(TokenRateLimit.PermitsPerWindowConfigurationKey, StringComparison.Ordinal) && line.Contains("'many'", StringComparison.Ordinal));
         Assert.Contains(lines, line =>
-            line.Contains(TokenRateLimitStandIns.RecommendedPermits.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            line.Contains(TokenRateLimit.DefaultPermitsPerWindow.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
             && line.Contains("Token", StringComparison.OrdinalIgnoreCase));
     }
 
     private static Dictionary<string, string> TokenLimited(int permits) =>
         new(Configured, StringComparer.Ordinal)
         {
-            [TokenRateLimitStandIns.EnvironmentSetting] = permits.ToString(CultureInfo.InvariantCulture),
+            [TokenEnvironmentSetting] = permits.ToString(CultureInfo.InvariantCulture),
         };
 
     private static void AssertRateLimited(WireResponse refused)
@@ -392,7 +401,7 @@ public sealed partial class ProjectEndpointTests
     }
 
     private static List<string> RefusalLines(string log) =>
-        [.. log.Split('\n').Where(line => line.Contains(TokenRateLimitStandIns.RefusedMarker, StringComparison.Ordinal))];
+        [.. log.Split('\n').Where(line => line.Contains(RefusedMarker, StringComparison.Ordinal))];
 
     private static async Task<IssuedToken> IssueTokenWithIdAsync(Actor actor, Guid spaceId, string name)
     {

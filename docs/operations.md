@@ -43,7 +43,7 @@ Cost table. These are estimates made on 2026-10-25 from Microsoft's published pr
 | Communication Services Email, Azure-managed domain (story 4.1) | No free grant. About US$0.00025 per email plus US$0.00012 per MB. One invitation is one small email. | ≈ £0 | ≈ £0 |
 | Log Analytics | 5 GB per month of free ingestion; the cap is 0.1 GB per day (≤ 3.1 GB per month) | £0 | £0 |
 | Metric alerts (free amount remaining) | Microsoft says a metric alert on this metric is free | £0 | £0 |
-| Log search alert (rate-limit refusals, every 15 minutes; open question 14) | About US$0.50 per rule per month at a 15-minute frequency. Confirm at P1. | ≈ £0.40 | ≈ £0.40 |
+| Log search alert (rate-limit refusals from sign-in, registration and API Tokens, every 15 minutes; open question 14) | About US$0.50 per rule per month at a 15-minute frequency. Confirm at P1. | ≈ £0.40 | ≈ £0.40 |
 | Action group email | The first 1,000 emails per month are free | £0 | £0 |
 | Budget | Free | £0 | £0 |
 | **Total** | | **≈ £4.50 of £30** | **≈ £17–20 of £30** |
@@ -293,4 +293,22 @@ A script written against a version keeps working until that version's sunset. Th
   - Both dates are midnight UTC of the day recorded in the catalogue.
 - **A deprecated version serves unchanged until its sunset.** Deprecation adds the three headers and changes nothing else: no status, body or behaviour.
 - **Withdrawal.** On or after its sunset, a version moves to `Withdrawn` in the catalogue, and the entry stays there. A withdrawn version's routes answer the unmatched `404 not-available`, the same bytes as any other path that names nothing. A version that is not served, or never was, answers the same way. The build fails on a withdrawal before the sunset, on a withdrawal that was never deprecated, and on a published version that leaves the catalogue with no withdrawn entry.
-- **The shape of a version is locked.** `tests/Yello.Tests.Architecture/ContractSnapshots/v1.json` holds the routes, response shapes, accepted input and sync frames of the version. A removed, renamed or retyped member, or narrowed input, fails the build. Such a change needs a new version (`tests/TESTING-CONVENTIONS.md`, "The contract snapshot").
+- **The shape of a version is locked.** `tests/Yello.Tests.Architecture/ContractSnapshots/v1.json` holds the routes, response shapes, accepted input, sync frames, problem types and headers of the version. A removed, renamed or retyped member, or narrowed input, fails the build. Such a change needs a new version (`tests/TESTING-CONVENTIONS.md`, "The contract snapshot").
+
+## 13. API rate limits and retries
+
+This section is for the author of a script that calls the API with a Token.
+
+- **The limit.** Each API Token may make **120** requests per minute: reads and writes, on every route a Token can reach. The count is a fixed one-minute window that starts at the Token's first request. The limit belongs to the Token, not to the Space or the Account, so a second Token has its own 120. The browser (Session) surface has no such limit.
+- **Configuration.** The operator sets the number with `RateLimiting:TokenPermitsPerWindow` (`RateLimiting__TokenPermitsPerWindow` as an environment variable). The Host logs the number it uses at startup, and logs a warning naming the setting if the configured value is not a positive whole number.
+- **The refusal.** A request over the limit gets `429 Too Many Requests` with an `application/problem+json` body, `type` `urn:yello:problem:rate-limited` and `title` "Too many requests.". The same body comes from the sign-in and registration limit. The `Retry-After` header gives the whole seconds to wait, from 1 to 60. A refused request does nothing: it reads no Space and applies no write.
+- **Retry a write safely with `Idempotency-Key`.** Send the header on every `POST`, `PUT`, `PATCH` or `DELETE`, with a value of your own, at most 255 characters, unique per intended write. Send the same key and the same request again when a write was refused `429`, timed out, or lost its connection.
+  - A key is remembered for 24 hours for the Token's Account in the Space.
+  - A key already answered is replayed: the original status, body and `Location`, with nothing applied a second time.
+  - The same key on a different request (another method, path, query or body) is refused `422` with `urn:yello:problem:idempotency-key-reused`.
+  - A key whose first use is still running, or that lost a race with another first use, is refused `409` with `urn:yello:problem:idempotency-key-in-flight`, and nothing of that attempt is kept. Retry the same key later.
+  - A body the server could not read to its end (an upload cut short) is the route's own `400`. Nothing is recorded for the key, so the retry with the whole body is a first use.
+  - A refused `429` records nothing either, so its retry is a first use, or a replay if an earlier attempt with that key succeeded.
+  - The one variance is Space deletion: its replay answers `404`, because the Space is gone. Nothing is deleted twice.
+- **The operator's alert.** Every refusal, from either limit, writes at most one `RateLimitRefused` line per refused partition (a client address or a Token) per minute. The line names the limit (`api-token` or `credential-hashing`) and nothing else. The log alert in `infra/modules/monitoring.bicep` fires at more than 5 such lines in 15 minutes. The free-tier alert (section 2) is the other alerted signal.
+- **One replica.** The limit is counted in the Host's memory. It is exact while the Container App runs at most one replica (`maxReplicas: 1`). More replicas would each count separately and multiply the effective limit.

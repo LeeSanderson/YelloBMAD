@@ -18,6 +18,16 @@ namespace Yello.Tests.Architecture;
 /// </remarks>
 internal static class ContractCompatibility
 {
+    /// <summary>
+    /// The direction of a header the API reads.
+    /// </summary>
+    public const string RequestHeader = "request";
+
+    /// <summary>
+    /// The direction of a header the API promises.
+    /// </summary>
+    public const string ResponseHeader = "response";
+
     private const string TokenSurface = "token";
 
     /// <summary>
@@ -45,7 +55,23 @@ internal static class ContractCompatibility
         .. InputBreaks(committed.Inputs, current.Inputs),
         .. VocabularyBreaks(committed.Vocabularies, current.Vocabularies),
         .. LimitBreaks(committed.Limits, current.Limits),
+        .. HeaderBreaks(committed.Headers ?? [], current.Headers ?? []),
     ];
+
+    /// <summary>
+    /// A promised response header that is gone is a removal: a client reading it finds nothing. A request header the API
+    /// stops reading narrows what it accepts: a client sending it is silently ignored. A header that moves direction is
+    /// gone from its old one.
+    /// </summary>
+    private static IEnumerable<ContractBreak> HeaderBreaks(IReadOnlyList<SnapshotHeader> committed, IReadOnlyList<SnapshotHeader> current)
+    {
+        foreach (var header in committed.Where(header => !current.Contains(header)))
+        {
+            yield return header.Direction == RequestHeader
+                ? new(BreakKind.Narrowed, $"request header {header.Name} is no longer read")
+                : new(BreakKind.Removed, $"response header {header.Name} is no longer promised");
+        }
+    }
 
     private static IEnumerable<ContractBreak> RouteBreaks(IReadOnlyList<SnapshotRoute> committed, IReadOnlyList<SnapshotRoute> current)
     {

@@ -67,19 +67,7 @@ internal static class CredentialHashingRateLimit
     /// </summary>
     /// <param name="configured">The configured value, or <c>null</c>/blank when none is set.</param>
     /// <returns>The permits to use, and the problem with the configured value when there is one.</returns>
-    internal static PermitsSetting ReadPermitsSetting(string? configured)
-    {
-        if (string.IsNullOrWhiteSpace(configured))
-        {
-            return new PermitsSetting(DefaultPermitsPerWindow, Problem: null);
-        }
-
-        return int.TryParse(configured, NumberStyles.None, CultureInfo.InvariantCulture, out var permits) && permits > 0
-            ? new PermitsSetting(permits, Problem: null)
-            : new PermitsSetting(
-                DefaultPermitsPerWindow,
-                $"'{configured}' is not a positive whole number. Falling back to the default.");
-    }
+    internal static PermitsSetting ReadPermitsSetting(string? configured) => PermitsSetting.Read(configured, DefaultPermitsPerWindow);
 
     /// <summary>
     /// Configures both limits and the uniform refusal.
@@ -113,7 +101,7 @@ internal static class CredentialHashingRateLimit
                 QueueLimit = 0,
             }));
 
-        options.OnRejected = RefuseAsync;
+        options.OnRejected = RateLimitRefusal.RefuseAsync;
     }
 
     /// <summary>
@@ -173,28 +161,6 @@ internal static class CredentialHashingRateLimit
             PolicyName,
             StringComparison.Ordinal);
 
-    private static async ValueTask RefuseAsync(OnRejectedContext rejected, CancellationToken cancellationToken)
-    {
-        var retryAfter = rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var after)
-            ? after
-            : TimeSpan.FromSeconds(1);
-
-        // AR-39's second signal, for the operator's log alert (infra/modules/monitoring.bicep). The line
-        // names no address, no partition and nothing that was submitted.
-        RateLimitLog.Refused(rejected.HttpContext.RequestServices
-            .GetRequiredService<ILoggerFactory>()
-            .CreateLogger(typeof(CredentialHashingRateLimit).FullName!));
-
-        rejected.HttpContext.Response.Headers.RetryAfter =
-            Math.Max(1L, Convert.ToInt64(Math.Ceiling(retryAfter.TotalSeconds))).ToString(CultureInfo.InvariantCulture);
-
-        await Results.Problem(
-                statusCode: StatusCodes.Status429TooManyRequests,
-                type: ProblemTypes.RateLimited,
-                title: "Too many requests.")
-            .ExecuteAsync(rejected.HttpContext)
-            .ConfigureAwait(false);
-    }
 }
 
 /// <summary>
@@ -202,4 +168,24 @@ internal static class CredentialHashingRateLimit
 /// </summary>
 /// <param name="PermitsPerWindow">The permits to use.</param>
 /// <param name="Problem">The problem with the configured value, or <c>null</c>.</param>
-internal sealed record PermitsSetting(int PermitsPerWindow, string? Problem);
+internal sealed record PermitsSetting(int PermitsPerWindow, string? Problem)
+{
+    /// <summary>
+    /// Reads a configured permits value: blank is the default, a positive whole number is used, and anything else falls
+    /// back to the default with the problem stated.
+    /// </summary>
+    /// <param name="configured">The configured value, or <c>null</c>/blank when none is set.</param>
+    /// <param name="defaultPermits">The default.</param>
+    /// <returns>The setting.</returns>
+    internal static PermitsSetting Read(string? configured, int defaultPermits)
+    {
+        if (string.IsNullOrWhiteSpace(configured))
+        {
+            return new PermitsSetting(defaultPermits, Problem: null);
+        }
+
+        return int.TryParse(configured, NumberStyles.None, CultureInfo.InvariantCulture, out var permits) && permits > 0
+            ? new PermitsSetting(permits, Problem: null)
+            : new PermitsSetting(defaultPermits, $"'{configured}' is not a positive whole number. Falling back to the default.");
+    }
+}

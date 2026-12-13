@@ -61,9 +61,9 @@ public static class ApiDeprecation
 
                 response.OnStarting(() =>
                 {
-                    response.Headers["Deprecation"] = headers.Deprecation;
-                    response.Headers["Sunset"] = headers.Sunset;
-                    response.Headers.Append("Link", headers.Link);
+                    response.Headers[ApiHeaders.Deprecation] = headers.Deprecation;
+                    response.Headers[ApiHeaders.Sunset] = headers.Sunset;
+                    response.Headers.Append(ApiHeaders.Link, headers.Link);
 
                     return Task.CompletedTask;
                 });

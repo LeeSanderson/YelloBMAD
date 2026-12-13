@@ -1,6 +1,10 @@
+---
+baseline_commit: 93442f21ce3c896cf7eb81300de32e85e239ecea
+---
+
 # Story 8.3: Rate limit per Token without duplicating writes
 
-Status: ready-for-dev
+Status: review
 
 Epic: 8, Drive Yello from a script (the third and last of three stories)
 Story key: `8-3-rate-limit-per-token-without-duplicating-writes`
@@ -211,43 +215,43 @@ so that one consumer cannot exhaust the deployment and a retry never applies a w
 
 ## Tasks / Subtasks
 
-- [ ] **T1. The per-Token limiter** (AC1, AC2)
-  - [ ] `ApiTokenPrincipal.TokenIdOf`; drop the "for story 8.3" remark.
-  - [ ] New `Yello.Host/ApiTokens/TokenRateLimit.cs` (name free): config key, default (Q1), `ReadPermitsSetting`
+- [x] **T1. The per-Token limiter** (AC1, AC2)
+  - [x] `ApiTokenPrincipal.TokenIdOf`; drop the "for story 8.3" remark.
+  - [x] New `Yello.Host/ApiTokens/TokenRateLimit.cs` (name free): config key, default (Q1), `ReadPermitsSetting`
     (reuse the credential limit's parsing rules, ideally one shared helper), and the partition function.
-  - [ ] Wire it into the one `AddRateLimiter` call (Q2): chain a per-Token fixed-window partition into
+  - [x] Wire it into the one `AddRateLimiter` call (Q2): chain a per-Token fixed-window partition into
     `GlobalLimiter` with `PartitionedRateLimiter.CreateChained`, keyed by `TokenIdOf`, `GetNoLimiter` otherwise. Keep
     the credential concurrency limiter and the named policy exactly as they are.
-  - [ ] One `OnRejected` serves both limiters: share the uniform `429` body and `Retry-After`, and pass which limit
+  - [x] One `OnRejected` serves both limiters: share the uniform `429` body and `Retry-After`, and pass which limit
     refused to the log line (AC6). Consider moving the refusal out of `CredentialHashingRateLimit` into a shared
     `RateLimitRefusal` so neither limiter owns the other's answer.
-  - [ ] Startup log of the resolved Token limit (+ unusable-value warning), next EventIds after 1061.
-  - [ ] `HostProcess` raises `RateLimiting__TokenPermitsPerWindow` to `1000000` beside the credential setting
+  - [x] Startup log of the resolved Token limit (+ unusable-value warning), next EventIds after 1061.
+  - [x] `HostProcess` raises `RateLimiting__TokenPermitsPerWindow` to `1000000` beside the credential setting
     (`tests/Yello.Tests.Shared/HostProcess.cs:262-267`), with the same "a case that is about the limit sets its own"
     comment.
-  - [ ] Pure partition tests; wire cases for AC1 and AC2 as a new partial of an existing Slices class (for example
+  - [x] Pure partition tests; wire cases for AC1 and AC2 as a new partial of an existing Slices class (for example
     `ProjectEndpointTests.RateLimit.cs`), through `fixture.Hosts.RunAsync` with the limit lowered.
-- [ ] **T2. Retry after a refusal** (AC3): the two-Token replay cases, in the same partial as T1's wire cases.
-- [ ] **T3. Idempotency gaps** (AC4, AC5)
-  - [ ] Isolation gate: every Token-admitting state-changing endpoint is Space-scoped (one variance), with a plant.
-  - [ ] Repeat the key lookup after the bound count (Space-scoped creation bound and Space creation). Deterministic
+- [x] **T2. Retry after a refusal** (AC3): the two-Token replay cases, in the same partial as T1's wire cases.
+- [x] **T3. Idempotency gaps** (AC4, AC5)
+  - [x] Isolation gate: every Token-admitting state-changing endpoint is Space-scoped (one variance), with a plant.
+  - [x] Repeat the key lookup after the bound count (Space-scoped creation bound and Space creation). Deterministic
     `LCK_M_%` race cases for `:507`/`:510` and the rolled-back creation (`:701`).
-  - [ ] Keyed cut-short body (Q7) and its `UnreadableBodyTests` cases.
-  - [ ] Timed-out retry wire case.
-- [ ] **T4. The operational signal** (AC6): throttled `RateLimitRefused` with the limit's name; pure throttle tests;
+  - [x] Keyed cut-short body (Q7) and its `UnreadableBodyTests` cases.
+  - [x] Timed-out retry wire case.
+- [x] **T4. The operational signal** (AC6): throttled `RateLimitRefused` with the limit's name; pure throttle tests;
   the log assertion in the wire case; `monitoring.bicep` display name and threshold (Q5); `az bicep build` if present.
-- [ ] **T5. The contract** (AC8): `problemTypes` vocabulary, `Idempotency.MaxKeyLength` limit, `headers` part; rule
+- [x] **T5. The contract** (AC8): `problemTypes` vocabulary, `Idempotency.MaxKeyLength` limit, `headers` part; rule
   and synthetic pairs; additive re-baseline; three plants recorded.
-- [ ] **T6. Ledger** (AC9), dated notes per the table below.
-- [ ] **T7. Records** (AC10): spine note under AD-18, conventions section and parity note, operations sections and
+- [x] **T6. Ledger** (AC9), dated notes per the table below.
+- [x] **T7. Records** (AC10): spine note under AD-18, conventions section and parity note, operations sections and
   `OperationsRecordTests` extension.
-- [ ] **T8. Verify**
-  - [ ] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
-  - [ ] Architecture whole. Isolation filtered to `*IsolationCaseListTests*` (no database), and to
+- [x] **T8. Verify**
+  - [x] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
+  - [x] Architecture whole. Isolation filtered to `*IsolationCaseListTests*` (no database), and to
     `*SurfaceParityTests*` once (the sweep must not meet a `429`). Slices filtered to the touched classes
     (`*ProjectEndpointTests*`, `*ActiveSpaceEndpointTests*`, `*TaskEndpointTests*` only if touched, `*UnreadableBodyTests*`,
     `*RateLimitPartitionTests*`, `*SessionEndpointTests*` for the credential limit's unchanged `429`).
-  - [ ] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`,
+  - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`,
     `--max-parallel-test-modules 1`), in the background, logged to
     `artifacts/test-runs/8-3-rate-limit-per-token-without-duplicating-writes-develop.log`.
 
@@ -625,10 +629,147 @@ and does not wait for answers.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5), unattended dev-story phase.
+
 ### Debug Log References
+
+- **Activation order and red evidence.**
+  - Step 1 (Q6): `ProjectEndpointTests.Two_first_uses_of_one_key_at_one_below_the_bound_both_answer_the_one_creation`
+    and `ActiveSpaceEndpointTests.Two_first_uses_of_one_creation_key_at_49_both_answer_the_one_Space` were activated
+    first and failed for the stated reason (`409 bound-reached`, `projects-per-space` / `spaces-per-account`). After the
+    repeated lookup on the refusal path, both passed, and the below-the-bound gates
+    (`A_concurrent_first_use_of_one_key_is_applied_once_and_the_loser_answered_409`,
+    `A_creation_that_loses_its_key_below_the_bound_rolls_back_its_Space_Membership_and_Statuses`) stayed green.
+  - `TokenRateLimitTests` were red by construction (every stand-in threw `NotSupportedException`); they were pointed at
+    the product members and passed (15 cases).
+  - The remaining scaffolds (the wire cases in `ProjectEndpointTests.RateLimit.cs`, the keyed `UnreadableBodyTests`, the
+    header compatibility rows, `ContractSnapshotTests.RateLimits`, `OperationsRecordTests.RateLimits`) were un-skipped
+    after the production code they exercise was written, so their red was not re-observed in this phase; each skip
+    reason named the missing behaviour, and the committed-snapshot fact was seen red until the re-baseline ran.
+- **Scaffolds corrected, and why.**
+  - `ProjectEndpointTests.One_Tokens_limit_leaves_another_Spaces_Token_a_sibling_Token_and_the_Session_served` asserted
+    that no Space id appears anywhere in the Host log. Space resolution already logs the Space id on every served request
+    (`SpaceLog.SpaceResolved`), so the case failed on pre-existing lines unrelated to the limiter. Corrected: no bearer
+    value and no Token id anywhere in the log; the Space ids are held out of the refusal line only (AC6's wording).
+  - `TokenRateLimitStandIns.cs` deleted. Its members were replaced by the product's (`ApiTokenPrincipal.TokenIdOf`,
+    `TokenRateLimit.PartitionOf` / `ReadPermitsSetting` / `DefaultPermitsPerWindow` / `Window` / `LimitName`,
+    `CredentialHashingRateLimit.PolicyName`, `RefusalLogThrottle` in place of `IRefusalLogThrottle`); the environment
+    names are derived from the product's configuration keys; `ManualTimeProvider` moved to its own file.
+  - `ProjectEndpointTests.A_keyed_create_abandoned_while_held_and_retried_is_applied_exactly_once` gained a line that
+    reads the row count once no request is blocked and writes which outcome happened to the test output.
+  - The existing gate `RefusalBoundaryGateTests.Only_the_establishment_the_Token_scheme_and_anti_forgery_read_the_Token_principal`
+    (not a scaffold) now admits `TokenRateLimit`, the limiter's partition, as a reader of the Token principal.
+- **AC5 timed-out retry, which outcome happened:** the abandoned create **rolled back** (the request's cancellation
+  reached the blocked SQL command), so the retry was a first use: `201`, one row.
+- **Q7 verification:** after `FingerprintAsync` gave up on a cut-short body, every Task body reader and the shared
+  reader met Kestrel's exception again after the buffered bytes and answered its own `400` / read "no body" (13
+  `UnreadableBodyTests` cases green), so option (a) holds and (b) was not needed.
+- **Plants (AC8), each restored from saved content in a `finally`** (script in the session scratchpad; `git status`
+  showed the Contracts files unchanged afterwards):
+  - `ProblemTypes.RateLimited`'s URI replaced (`urn:yello:problem:too-many-requests`):
+    `Every_served_versions_committed_snapshot_is_compatible_with_the_code` failed with
+    `Narrowed: vocabulary ProblemTypes no longer accepts urn:yello:problem:rate-limited`. A literal deletion of a member
+    cannot compile (every member is referenced), and turning it into a `const` is refused by analyzer S2339, so the
+    URI replacement is the plant that reaches the gate.
+  - `Retry-After` dropped from `ApiHeaders.Promised`: `Removed: response header Retry-After is no longer promised`
+    (and the header-catalogue fact failed).
+  - `Idempotency.MaxKeyLength` lowered to 128: `Narrowed: limit Idempotency.MaxKeyLength was 255 and is now 128`.
+- **Re-baseline:** Architecture `*ContractSnapshotTests` then Isolation `*_is_in_its_snapshot` with
+  `YELLO_CONTRACT_SNAPSHOT=update`. `v1.json`: 109 insertions, 0 deletions (the `ProblemTypes` vocabulary,
+  `Idempotency.MaxKeyLength`, the `headers` part). No break reported.
+- **Verification runs.** Architecture whole: 737/737. Isolation `*IsolationCaseListTests`: 65/65; `*SurfaceParityTests`: 9/9 (no `429` met). Slices touched classes (`ProjectEndpointTests`, `ActiveSpaceEndpointTests`, `UnreadableBodyTests`, `RateLimitPartitionTests`, `TokenRateLimitTests`, `SessionEndpointTests`, `ForwardedHeadersTests`): 681 passed, 2 skipped (pre-existing scale skips). Client `*RealHostBrowserTests` + `*BootSmokeTests`: 11/11. One full run (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`): 3498 total, 3485 passed, 0 failed, 13 skipped (all pre-existing Nightly/Weekly/bundle skips), log `artifacts/test-runs/8-3-rate-limit-per-token-without-duplicating-writes-develop.log`.
+- **Bicep:** `az bicep build` and `az bicep lint` on `infra/modules/monitoring.bicep` with Bicep CLI 0.45.15: zero
+  findings. Not deployed.
+- **Analyzer:** S3218 refused a nested `AnswerFromRecordAsync` shadowing the outer one; renamed
+  `AnswerFromAccountRecordAsync`.
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
+- **Implemented.** A per-Token fixed-window limit (`Yello.Host/ApiTokens/TokenRateLimit.cs`) chained into the one
+  global limiter after the credential concurrency limit, which with its named policy is unchanged. One shared refusal
+  (`Yello.Host/RateLimitRefusal.cs`) answers both limits with the same `429` body and `Retry-After`, and writes the
+  `RateLimitRefused` line naming the limit, throttled per partition per window (`Yello.Host/RefusalLogThrottle.cs`,
+  injected `TimeProvider`, pruned on write). Startup logs the resolved Token limit (EventId 1062) and reports an
+  unusable value. `HostProcess` raises `RateLimiting__TokenPermitsPerWindow` for every wire suite. The idempotency step
+  repeats the key lookup when a creation bound refuses a keyed request (Space-scoped and Space creation), and a keyed
+  cut-short body drops the key so the route answers its own `400`. `Yello.Contracts/ApiHeaders.cs` catalogues the
+  headers read and promised; the snapshot generator writes `ProblemTypes`, `Idempotency.MaxKeyLength` and `headers`,
+  and the compatibility rule covers headers. Alert threshold and display name changed in `monitoring.bicep`. Records:
+  spine note, `TESTING-CONVENTIONS.md` section and parity note, `docs/operations.md` section 13, ledger notes.
+- **Decisions (reversible; each line can be cut).**
+  - Q1 (a): fixed window, 120 requests per minute per Token, no queue, `RateLimiting:TokenPermitsPerWindow`, window a
+    constant. A starting point without traffic evidence; configuration changes it without a release.
+  - Q2 (a): chained into `GlobalLimiter` with `PartitionedRateLimiter.CreateChained`; a route added later is counted
+    with nothing to declare.
+  - Q3 (a): the credential limit's body and `Retry-After`, byte-identical; no IETF `RateLimit` fields (still a draft;
+    adding them later is growth).
+  - Q4 (a): `ProblemTypes` vocabulary, `Idempotency.MaxKeyLength` limit and a `headers` part, all from constants
+    (`ApiHeaders` is the new catalogue). A dropped problem type and a lower key length are Narrowed, a dropped response
+    header Removed, a request header no longer read Narrowed.
+  - Q5 (a): one line per partition per one-minute window; alert at more than 5 lines in 15 minutes.
+  - Q6 (a): repeat the lookup after the bound count, on the refusal path only (repeated after every count, the loser
+    below the bound would replay and the rollback could not be driven).
+  - Q7 (a): the fingerprint returns `null` for an unreadable body, the key is dropped, the route answers its `400`.
+    Body-less Token routes (deletes, decline, acceptance) read no body, so a cut-short body there runs unkeyed; a second
+    attempt finds the effect already applied (`404` or `409`), so nothing is applied twice. Checked by reasoning, not by
+    a test.
+  - Q8 (a): per Token only; the amplification by many Tokens is noted on the Token-count entry owned by Lee.
+  - Q9 (a): no `Retry-After` on `409 idempotency-key-in-flight`; documented as "retry the same key later".
+  - Q10 (a): `docs/operations.md` section 13 "API rate limits and retries", held to the code by
+    `OperationsRecordTests.RateLimits`.
+- **No timing test was added**, so no `DisableParallelization` collection was needed.
+- **Ledger.** Closed `:398`, `:479`, `:507`/`:510`, `:701`, `:1454` and the `ProblemTypes` half of `:1466`; accepted
+  `:368`; re-owned `:333`, `:415`, `:488`, `:1432`, `:1451`, `:1459`, `:1463`, `:1467`, `:1468`, `:1476`, `:1481` and
+  the enum half of `:1466` to epic-8-retrospective; `:404` to Lee; `:890` to Lee / PM. No new entry was needed.
 
 ### File List
+
+New:
+- `Yello.Contracts/ApiHeaders.cs`
+- `Yello.Host/ApiTokens/TokenRateLimit.cs`
+- `Yello.Host/RateLimitRefusal.cs`
+- `Yello.Host/RefusalLogThrottle.cs`
+- `tests/Yello.Tests.Slices/Deployment/ManualTimeProvider.cs`
+
+Modified:
+- `Yello.Host/ApiDeprecation.cs`
+- `Yello.Host/ApiTokens/ApiTokenPrincipal.cs`
+- `Yello.Host/Program.cs`
+- `Yello.Host/RateLimitLog.cs`
+- `Yello.Host/Sessions/CredentialHashingRateLimit.cs`
+- `Yello.Host/Spaces/ActiveSpaceResolution.cs`
+- `Yello.Host/Spaces/ActiveSpaceResolution.Creation.cs`
+- `Yello.Host/Spaces/ActiveSpaceResolution.Idempotency.cs`
+- `Yello.Host/Spaces/IdempotentResponses.cs`
+- `infra/modules/monitoring.bicep`
+- `docs/operations.md`
+- `tests/TESTING-CONVENTIONS.md`
+- `tests/Yello.Tests.Shared/HostProcess.cs`
+- `tests/Yello.Tests.Architecture/ContractCompatibility.cs`
+- `tests/Yello.Tests.Architecture/ContractCompatibilityTests.RateLimits.cs`
+- `tests/Yello.Tests.Architecture/ContractInputs.cs`
+- `tests/Yello.Tests.Architecture/ContractSnapshots.cs`
+- `tests/Yello.Tests.Architecture/ContractSnapshotTests.RateLimits.cs`
+- `tests/Yello.Tests.Architecture/ContractSnapshots/v1.json` (generated by the re-baseline)
+- `tests/Yello.Tests.Architecture/OperationsRecordTests.RateLimits.cs`
+- `tests/Yello.Tests.Architecture/RefusalBoundaryGateTests.cs`
+- `tests/Yello.Tests.Slices/Deployment/TokenRateLimitTests.cs`
+- `tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.RateLimit.cs`
+- `tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.RetryRaces.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.CreateSpaceRetry.cs`
+- `tests/Yello.Tests.Slices/Tasks/UnreadableBodyTests.cs`
+- `_bmad-output/planning-artifacts/architecture/architecture-YelloBMAD-2026-08-17/ARCHITECTURE-SPINE.md`
+- `_bmad-output/implementation-artifacts/deferred-work.md`
+- `_bmad-output/implementation-artifacts/sprint-status.yaml`
+- `_bmad-output/implementation-artifacts/8-3-rate-limit-per-token-without-duplicating-writes.md`
+
+Deleted:
+- `tests/Yello.Tests.Slices/Deployment/TokenRateLimitStandIns.cs`
+
+### Change Log
+
+- 2026-12-13: Story 8.3 developed. Per-Token rate limit chained into the global limiter with one shared, throttled
+  refusal; repeated key lookup on a bound refusal; keyed cut-short body answers the route's `400`; `v1` snapshot grows
+  by problem types, the key length and headers; alert threshold, operations section, spine note, conventions and ledger
+  updated.

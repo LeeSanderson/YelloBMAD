@@ -1981,6 +1981,73 @@
         "label",
         "status"
       ]
+    },
+    {
+      "name": "ProblemTypes",
+      "values": [
+        "urn:yello:problem:account-deletion-interrupted",
+        "urn:yello:problem:account-owns-spaces",
+        "urn:yello:problem:already-a-member",
+        "urn:yello:problem:antiforgery-token-missing",
+        "urn:yello:problem:authentication-failed",
+        "urn:yello:problem:bound-reached",
+        "urn:yello:problem:description-batch-too-large",
+        "urn:yello:problem:idempotency-key-in-flight",
+        "urn:yello:problem:idempotency-key-reused",
+        "urn:yello:problem:insufficient-role",
+        "urn:yello:problem:invalid-api-token",
+        "urn:yello:problem:invalid-assignee",
+        "urn:yello:problem:invalid-board-cursor",
+        "urn:yello:problem:invalid-description-changes",
+        "urn:yello:problem:invalid-due-date",
+        "urn:yello:problem:invalid-email-address",
+        "urn:yello:problem:invalid-idempotency-key",
+        "urn:yello:problem:invalid-label-colour",
+        "urn:yello:problem:invalid-label-name",
+        "urn:yello:problem:invalid-list-cursor",
+        "urn:yello:problem:invalid-list-query",
+        "urn:yello:problem:invalid-offer-recipient",
+        "urn:yello:problem:invalid-project-name",
+        "urn:yello:problem:invalid-registration",
+        "urn:yello:problem:invalid-sign-in",
+        "urn:yello:problem:invalid-space-name",
+        "urn:yello:problem:invalid-status-destination",
+        "urn:yello:problem:invalid-status-name",
+        "urn:yello:problem:invalid-status-position",
+        "urn:yello:problem:invalid-sync-frame",
+        "urn:yello:problem:invalid-task-edit",
+        "urn:yello:problem:invalid-task-labels",
+        "urn:yello:problem:invalid-task-project",
+        "urn:yello:problem:invalid-task-status",
+        "urn:yello:problem:invalid-task-title",
+        "urn:yello:problem:invitation-for-another-account",
+        "urn:yello:problem:invitation-not-pending",
+        "urn:yello:problem:invitation-not-valid",
+        "urn:yello:problem:invitation-pending",
+        "urn:yello:problem:label-in-use",
+        "urn:yello:problem:label-name-taken",
+        "urn:yello:problem:not-available",
+        "urn:yello:problem:not-joined",
+        "urn:yello:problem:owner-role-fixed",
+        "urn:yello:problem:ownership-held",
+        "urn:yello:problem:ownership-offer-not-pending",
+        "urn:yello:problem:ownership-offer-pending",
+        "urn:yello:problem:rate-limited",
+        "urn:yello:problem:role-not-assignable",
+        "urn:yello:problem:role-not-offerable",
+        "urn:yello:problem:service-unavailable",
+        "urn:yello:problem:status-destination-required",
+        "urn:yello:problem:status-name-taken",
+        "urn:yello:problem:status-project-destination-required",
+        "urn:yello:problem:status-rename-conflict",
+        "urn:yello:problem:status-set-empty",
+        "urn:yello:problem:sync-origin-refused",
+        "urn:yello:problem:sync-protocol-unsupported",
+        "urn:yello:problem:sync-upgrade-required",
+        "urn:yello:problem:task-position-full",
+        "urn:yello:problem:task-position-unavailable",
+        "urn:yello:problem:unexpected-failure"
+      ]
     }
   ],
   "limits": [
@@ -1999,6 +2066,10 @@
     {
       "name": "EmailAddressRule.MaxLength",
       "maximum": 254
+    },
+    {
+      "name": "Idempotency.MaxKeyLength",
+      "maximum": 255
     },
     {
       "name": "LabelName.MaxLength",
@@ -2468,6 +2539,44 @@
           "required": true
         }
       ]
+    }
+  ],
+  "headers": [
+    {
+      "name": "Authorization",
+      "direction": "request"
+    },
+    {
+      "name": "Idempotency-Key",
+      "direction": "request"
+    },
+    {
+      "name": "Cache-Control",
+      "direction": "response"
+    },
+    {
+      "name": "Deprecation",
+      "direction": "response"
+    },
+    {
+      "name": "Link",
+      "direction": "response"
+    },
+    {
+      "name": "Location",
+      "direction": "response"
+    },
+    {
+      "name": "Retry-After",
+      "direction": "response"
+    },
+    {
+      "name": "Sunset",
+      "direction": "response"
+    },
+    {
+      "name": "Yello-Role",
+      "direction": "response"
     }
   ]
 }

@@ -92,7 +92,8 @@ internal static class ContractSnapshots
         ContractInputs.Vocabularies(),
         ContractInputs.Limits(),
         ContractShapes.Frames(),
-        ContractInputs.Shapes()));
+        ContractInputs.Shapes(),
+        ContractInputs.Headers()));
 
     /// <summary>
     /// The committed snapshot of one version.
@@ -135,7 +136,7 @@ internal static class ContractSnapshots
     public static void WriteRebaseline(int version)
     {
         var current = Generate(version);
-        var committed = FileOf(version).Exists ? Read(version) : current with { Responses = [], Inputs = [], Vocabularies = [], Limits = [], Frames = [], InputShapes = [] };
+        var committed = FileOf(version).Exists ? Read(version) : current with { Responses = [], Inputs = [], Vocabularies = [], Limits = [], Frames = [], InputShapes = [], Headers = [] };
 
         Folder.Create();
         File.WriteAllText(FileOf(version).FullName, Serialise(Rebaseline(committed, current)));
@@ -167,6 +168,14 @@ internal static class ContractSnapshots
         Limits = [.. snapshot.Limits.OrderBy(limit => limit.Name, StringComparer.Ordinal)],
         Frames = Shapes(snapshot.Frames),
         InputShapes = Shapes(snapshot.InputShapes ?? []),
+        Headers = snapshot.Headers is null
+            ? null
+            :
+            [
+                .. snapshot.Headers
+                    .OrderBy(header => header.Direction, StringComparer.Ordinal)
+                    .ThenBy(header => header.Name, StringComparer.Ordinal),
+            ],
     };
 
     private static List<SnapshotShape> Shapes(IEnumerable<SnapshotShape> unsorted) =>

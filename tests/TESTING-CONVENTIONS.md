@@ -1180,12 +1180,16 @@ needs no container and runs in seconds.
   `PlantedSurfaceReader` is its oracle, one method per shape.
 - **Run time.** The sweep and the problem-type theory take about 1 min each for their four Roles; the enumeration case
   about 15 s.
+- **The per-Token `429` is not a parity difference.** The per-Token rate limit counts Token requests only, so a Token
+  over its limit answers `429 rate-limited` where the Session is served. That is the design (the browser surface has
+  no rate limit), not a gap. The sweep never meets it, because `HostProcess` raises
+  `RateLimiting__TokenPermitsPerWindow` out of the way for every wire suite (see "Rate limits and retries").
 
 ## The contract snapshot - added by story 8.2
 
 - **One committed file per served version**, `tests/Yello.Tests.Architecture/ContractSnapshots/v<n>.json`, generated
   from the code and never typed by hand. It is sorted by ordinal comparison, indented by two spaces, ends lines with
-  `\n` and holds nothing that varies by machine. It has four parts:
+  `\n` and holds nothing that varies by machine. It has these parts:
   - **Routes** (the Isolation suite's part, `RouteSnapshot`): every route the real Host maps under the version, read
     from `HostRouteTable` with no database, with its surface (`token`, `session-only`, or `account` outside any Space)
     and the query parameters it reads.
@@ -1201,6 +1205,12 @@ needs no container and runs in seconds.
     body (`inputShapes`) is held as the body's own members are.
   - **Frames**: every sync frame of the version's subprotocol, by its `type`. A frame the client sends
     (`ContractCompatibility.InboundFrames`) is compared as input; a frame the server sends, as a response.
+  - **Problem types, the key length and headers** (added with the per-Token rate limit): every `ProblemTypes` URI as
+    the `ProblemTypes` vocabulary, read by reflection; `Idempotency.MaxKeyLength` among the limits; and a `headers`
+    part, the request headers the API reads and the response headers it promises, from `ApiHeaders.Read` and
+    `ApiHeaders.Promised` in `Yello.Contracts`. A dropped problem type and a lower key length are Narrowed (the
+    vocabulary and limit rules); a dropped promised response header is Removed; a request header no longer read is
+    Narrowed. Like every part but the routes, these are generated from the code as it is, not per version.
 - **The compatibility rule** (`ContractCompatibility.Breaks`) compares the committed file with the code. Each of the
   four breaking kinds is its own kind and message:
   - **Removed:** a route, response type, frame, member or limit gone.
@@ -1236,6 +1246,35 @@ needs no container and runs in seconds.
   version first, then `spaces/{spaceId:guid}` on a Space-scoped route) and the routed versions against the served
   ones. `ApiVersionWireTests` proves on an in-process application that a `v1` answer is the same bytes with a second
   version mapped beside it, and that a deprecated version answers the same bytes plus the three headers.
+
+## Rate limits and retries - added by story 8.3
+
+- **Both limits are raised out of the way for every wire suite.** `HostProcess.CreateStartInfo` sets
+  `RateLimiting__PermitsPerWindow` (the credential limit) and `RateLimiting__TokenPermitsPerWindow` (the per-Token
+  limit) to `1000000`. A case that is about a limit passes its own value in `settings`, which is applied after and wins.
+  Such a case uses `HostProcess.RunAsync` (a Host of its own, which returns the log), never the class's `HostPool`:
+  the pool caps a class at two settings sets and returns no log. The database is still the class's own, so no engine
+  is added.
+- **No case waits for a window.** The limit is lowered to a few permits, so a Token is exhausted in a few requests. A
+  fixed window starts at its partition's first request, so every request of a short case falls in one window.
+  `Retry-After` is asserted within `1..60`, never as an exact number. The refusal-line throttle is tested on its own
+  with `ManualTimeProvider` (`tests/Yello.Tests.Slices/Deployment`), a small `TimeProvider` subclass, not a package.
+- **Retry after a refusal: the two-Token technique.** The `Idempotency-Key` namespace is (Space, Account), so two
+  Tokens of one Account bound to one Space share it while each has its own limit. Token A exhausts its limit and is
+  refused `429`; the same keyed write on Token A2 is then a replay (if A's earlier attempt succeeded) or a first use
+  (if A's only attempt was refused). This proves "a refused write applied nothing" without waiting for A's window
+  (`ProjectEndpointTests.RateLimit.cs`).
+- **A timed-out write: the lock-held technique.** A test connection takes the creation's application lock
+  (`Yello/ProjectsPerSpace/{spaceId:D}`) inside a transaction, the keyed create is sent with a cancellation of its own,
+  and the test waits on `TaskWire.WaitUntilBlockedOnALockAsync` (`LCK_M_%`), never on time. It cancels the request,
+  releases the lock, waits until no request is blocked, and retries the same key a bounded number of times while the
+  answer is `409 idempotency-key-in-flight`. Both outcomes (the abandoned attempt rolled back, or it committed and the
+  retry replays) must end in `201` and exactly one row (`ProjectEndpointTests.RetryRaces.cs`).
+- **Same-key races at the bound.** The second of two first uses of one key at one below the bound counts the first's
+  creation; the pipeline looks the key up again on that refusal path only and replays. Below the bound the loser still
+  loses on the record's unique index and is rolled back (`409 idempotency-key-in-flight`), so the rollback stays
+  drivable. Both are held on the product's own application lock (`ProjectEndpointTests.RetryRaces.cs`,
+  `ActiveSpaceEndpointTests.CreateSpaceRetry.cs`).
 ## CI: the PR stage - built by story 1.10
 
 `.github/workflows/ci.yml` runs on every push and pull request to `main`. Its `test` job runs these

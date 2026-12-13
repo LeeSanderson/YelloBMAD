@@ -63,7 +63,7 @@ public sealed class UnreadableBodyTests
     /// </summary>
     /// <param name="reader">Which reader.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = "red: AC5 - IdempotentResponses.FingerprintAsync lets Kestrel's BadHttpRequestException out, which the Host answers 500")]
+    [Theory]
     [MemberData(nameof(Readers))]
     [Trait("Requirement", "FR-38")]
     [Trait("Requirement", "AD-18")]
@@ -85,7 +85,7 @@ public sealed class UnreadableBodyTests
     /// Task creation still read it as no body, which each route refuses as its own <c>400</c>.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = "red: AC5 - IdempotentResponses.FingerprintAsync lets Kestrel's BadHttpRequestException out, which the Host answers 500")]
+    [Fact]
     [Trait("Requirement", "FR-38")]
     [Trait("Requirement", "AD-18")]
     public async Task A_keyed_body_cut_short_is_still_read_as_none_by_the_shared_reader_and_Task_creation()

@@ -237,7 +237,7 @@ internal static partial class ActiveSpaceResolution
         var idempotent = await BeginIdempotentAsync(context.HttpContext, request).ConfigureAwait(false);
 
         var result = idempotent.Answer
-            ?? await ConsultCreationBoundAsync(context.HttpContext, request).ConfigureAwait(false)
+            ?? await ConsultCreationBoundAsync(context.HttpContext, request, idempotent).ConfigureAwait(false)
             ?? await RunEndpointAsync(context, next, request, idempotent).ConfigureAwait(false);
 
         if (UnitOfWorkResults.IsFailure(result))
@@ -274,12 +274,6 @@ internal static partial class ActiveSpaceResolution
             ? result
             : await RecordIdempotentAsync(context.HttpContext, request, idempotent, result).ConfigureAwait(false);
     }
-
-    /// <summary>
-    /// The creation bound the endpoint declares - see <see cref="CreationBound"/>.
-    /// </summary>
-    private static Task<IResult?> ConsultCreationBoundAsync(HttpContext httpContext, BoundaryRequest request) =>
-        CreationBound.ConsultAsync(httpContext, request.Logger, request.SpaceId, request.CancellationToken);
 
     /// <summary>
     /// Writes the refusal record. The request pipeline is its only writer (AR-3).

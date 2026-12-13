@@ -24,7 +24,7 @@ public sealed partial class OperationsRecordTests
     /// The record's rate-limit section states the code's per-Token permits and window, the refusal a client meets, and how
     /// to retry it without applying a write twice.
     /// </summary>
-    [Fact(Skip = "red: AC1, AC10 - docs/operations.md has no rate-limit section and the Host has no per-Token limit")]
+    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Requirement", "FR-38")]
     [Trait("Requirement", "AR-39")]

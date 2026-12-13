@@ -67,12 +67,30 @@ internal static class IdempotentResponses
     /// </summary>
     /// <param name="httpRequest">The request.</param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
-    /// <returns>64 hexadecimal characters.</returns>
-    internal static async Task<string> FingerprintAsync(HttpRequest httpRequest, CancellationToken cancellationToken)
+    /// <returns>
+    /// 64 hexadecimal characters, or <c>null</c> when Kestrel cannot read the body to its end - over its size limit, or
+    /// cut short by a client that gave up mid-upload.
+    /// </returns>
+    /// <remarks>
+    /// The cut is not answered here. The buffered stream is rewound and left faulted, so the endpoint's own reader meets
+    /// the same exception after the bytes that did arrive, and answers its route's <c>400</c> as it does without a key.
+    /// </remarks>
+    internal static async Task<string?> FingerprintAsync(HttpRequest httpRequest, CancellationToken cancellationToken)
     {
         httpRequest.EnableBuffering();
 
-        var bodyHash = await SHA256.HashDataAsync(httpRequest.Body, cancellationToken).ConfigureAwait(false);
+        byte[] bodyHash;
+
+        try
+        {
+            bodyHash = await SHA256.HashDataAsync(httpRequest.Body, cancellationToken).ConfigureAwait(false);
+        }
+        catch (BadHttpRequestException)
+        {
+            httpRequest.Body.Position = 0;
+
+            return null;
+        }
 
         httpRequest.Body.Position = 0;
 

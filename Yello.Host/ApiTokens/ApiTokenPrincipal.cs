@@ -19,9 +19,6 @@ namespace Yello.Host.ApiTokens;
 /// nothing here - so a Token is a stranger to every Session surface by construction. No Role claim:
 /// capability is the current Membership's, read per request.
 /// </para>
-/// <para>
-/// <b>The Token id is for story 8.3</b>, which partitions the per-Token rate limit by it.
-/// </para>
 /// </remarks>
 public static class ApiTokenPrincipal
 {
@@ -79,6 +76,16 @@ public static class ApiTokenPrincipal
                 ? (accountId, spaceId)
                 : null;
     }
+
+    /// <summary>
+    /// Reads the Token's own id back off an authenticated principal - the per-Token rate limit's partition.
+    /// </summary>
+    /// <param name="principal">The request's principal.</param>
+    /// <returns>The id, or <c>null</c> when the principal is not an authenticated Token carrying one.</returns>
+    public static Guid? TokenIdOf(ClaimsPrincipal? principal) =>
+        Of(principal) is not null && Guid.TryParseExact(principal!.FindFirst(TokenIdClaimType)?.Value, "D", out var tokenId)
+            ? tokenId
+            : null;
 
     /// <summary>
     /// Whether the request was authenticated by an API Token.
