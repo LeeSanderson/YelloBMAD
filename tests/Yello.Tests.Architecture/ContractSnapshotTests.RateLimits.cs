@@ -89,7 +89,7 @@ public sealed partial class ContractSnapshotTests
 
     /// <summary>
     /// The committed <c>v1</c> snapshot carries the refusal: the <c>rate-limited</c> type, the key length and
-    /// <c>Retry-After</c> as a promised response header. Fails until the additive re-baseline has written them.
+    /// <c>Retry-After</c> as a promised response header.
     /// </summary>
     [Fact]
     [Trait("Requirement", "FR-38")]

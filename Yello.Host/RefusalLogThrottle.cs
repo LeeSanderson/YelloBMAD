@@ -9,8 +9,10 @@ namespace Yello.Host;
 /// a limit and for how long, not how hard they pushed.
 /// </para>
 /// <para>
-/// <b>Bounded, with no timer</b>: entries whose window has ended are dropped on the next call, so nothing wakes while the
-/// Host is idle. The partition is only a key here and never reaches the log.
+/// <b>Bounded, with no timer</b>: entries whose window has ended are dropped by a sweep on a later call, so nothing wakes
+/// while the Host is idle. The sweep runs at most once per window, so a flood of refusals from many partitions costs one
+/// scan per window rather than one per refusal; an entry outlives its window by at most one more. The partition is only
+/// a key here and never reaches the log.
 /// </para>
 /// </remarks>
 /// <param name="time">The clock the current instant is read from.</param>
@@ -21,7 +23,7 @@ internal sealed class RefusalLogThrottle(TimeProvider time, TimeSpan window)
 
     private readonly Lock _gate = new();
 
-    private DateTimeOffset _earliestEnd = DateTimeOffset.MaxValue;
+    private DateTimeOffset _nextSweep = DateTimeOffset.MinValue;
 
     /// <summary>
     /// Gets how many partition-windows are remembered.
@@ -49,9 +51,10 @@ internal sealed class RefusalLogThrottle(TimeProvider time, TimeSpan window)
 
         lock (_gate)
         {
-            if (now >= _earliestEnd)
+            if (now >= _nextSweep)
             {
                 Forget(now);
+                _nextSweep = now + window;
             }
 
             if (_quietUntil.TryGetValue((limit, partition), out var until) && now < until)
@@ -59,10 +62,7 @@ internal sealed class RefusalLogThrottle(TimeProvider time, TimeSpan window)
                 return false;
             }
 
-            var end = now + window;
-
-            _quietUntil[(limit, partition)] = end;
-            _earliestEnd = end < _earliestEnd ? end : _earliestEnd;
+            _quietUntil[(limit, partition)] = now + window;
 
             return true;
         }
@@ -70,21 +70,11 @@ internal sealed class RefusalLogThrottle(TimeProvider time, TimeSpan window)
 
     private void Forget(DateTimeOffset now)
     {
-        _earliestEnd = DateTimeOffset.MaxValue;
-
         foreach (var (key, until) in _quietUntil.ToList())
         {
             if (until <= now)
             {
                 _quietUntil.Remove(key);
-            }
-            else if (until < _earliestEnd)
-            {
-                _earliestEnd = until;
-            }
-            else
-            {
-                // Still quiet, and not the earliest to end.
             }
         }
     }

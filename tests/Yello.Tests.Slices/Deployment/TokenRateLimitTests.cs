@@ -89,7 +89,7 @@ public sealed class TokenRateLimitTests
 
     /// <summary>
     /// The setting resolves by the credential limit's rules: blank is the default, a positive whole number is used, and
-    /// anything else falls back to the default with a reported problem. The default and window are the proposed values.
+    /// anything else falls back to the default with a reported problem. The default and window are the chosen values.
     /// </summary>
     /// <param name="configured">The configured value.</param>
     /// <param name="permits">The permits it resolves to.</param>

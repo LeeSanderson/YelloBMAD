@@ -4,7 +4,7 @@ baseline_commit: 93442f21ce3c896cf7eb81300de32e85e239ecea
 
 # Story 8.3: Rate limit per Token without duplicating writes
 
-Status: review
+Status: done
 
 Epic: 8, Drive Yello from a script (the third and last of three stories)
 Story key: `8-3-rate-limit-per-token-without-duplicating-writes`
@@ -254,6 +254,29 @@ so that one consumer cannot exhaust the deployment and a retry never applies a w
   - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`,
     `--max-parallel-test-modules 1`), in the background, logged to
     `artifacts/test-runs/8-3-rate-limit-per-token-without-duplicating-writes-develop.log`.
+
+### Review Findings
+
+- [x] [Review][Patch] The refusal-log throttle rescanned every entry under its lock on almost every refusal during a many-partition flood (O(n) per call) [Yello.Host/RefusalLogThrottle.cs:46]
+- [x] [Review][Patch] `OperationsRecordTests` did not hold the documented `Retry-After` upper bound (60) or the alert threshold (5) to the code and the bicep module [tests/Yello.Tests.Architecture/OperationsRecordTests.RateLimits.cs:39]
+- [x] [Review][Patch] Comments this diff rewrote kept requirement ids, story/AC ids or open-question references [infra/modules/monitoring.bicep:45; Yello.Host/RateLimitLog.cs:4; tests/Yello.Tests.Architecture/RefusalBoundaryGateTests.cs:526]
+- [x] [Review][Patch] ATDD-phase test comments left stale or narrative ("until it is written", "once it exists", "no test drove before", "proposed values") [tests/Yello.Tests.Architecture/ContractCompatibilityTests.RateLimits.cs:12; :88; ContractSnapshotTests.RateLimits.cs:92; tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.RateLimit.cs:242; Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.CreateSpaceRetry.cs:87; Deployment/TokenRateLimitTests.cs:92]
+- [x] [Review][Defer] `Retry-After` is the whole-window estimate, and the wire cases accept the 1-second fallback [Yello.Host/RateLimitRefusal.cs:42] — deferred, low severity
+- [x] [Review][Defer] The fingerprint catches only `BadHttpRequestException`, not an HTTP/2 reset or abort cancellation [Yello.Host/Spaces/IdempotentResponses.cs:84] — deferred, low severity
+- [x] [Review][Defer] Invitation acceptance's fingerprint has no null guard (unreachable today) [Yello.Host/Spaces/ActiveSpaceResolution.Invitation.cs:299] — deferred, low severity
+- [x] [Review][Defer] A request answered by the repeated key lookup also logs "bound reached" [Yello.Host/Spaces/ActiveSpaceResolution.Bound.cs:62] — deferred, low severity
+- [x] [Review][Defer] The throttle reads wall-clock UTC, not a monotonic timestamp [Yello.Host/RefusalLogThrottle.cs:50] — deferred, low severity
+- [x] [Review][Defer] The throttle's log window copies the two limits' windows instead of deriving from them [Yello.Host/RateLimitRefusal.cs:30] — deferred, low severity
+- [x] [Review][Defer] The per-Token limit depends on `Chain` running after `Configure`, with no gate [Yello.Host/ApiTokens/TokenRateLimit.cs:87] — deferred, low severity
+- [x] [Review][Defer] Header names are compared case-sensitively by the compatibility rule [tests/Yello.Tests.Architecture/ContractCompatibility.cs] — deferred, low severity
+- [x] [Review][Defer] The header catalogue is not tied to what the Host reads or emits [Yello.Contracts/ApiHeaders.cs:57] — deferred, low severity
+- [x] [Review][Defer] The Isolation idempotency gate checks the `{spaceId}` pattern, not the idempotency step [tests/Yello.Tests.Isolation/IsolationCaseListTests.Idempotency.cs:53] — deferred, low severity
+- [x] [Review][Defer] The startup-log case matches any line holding "120" and "Token" [tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.RateLimit.cs] — deferred, low severity
+- [x] [Review][Defer] The rate-limit wire cases assume one fixed window covers each case [tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.RateLimit.cs] — deferred, low severity
+- [x] [Review][Defer] The timed-out retry case polls and retries with no delay [tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.RetryRaces.cs:150] — deferred, low severity
+- [x] [Review][Defer] The 49-Space race cases commit their holder transaction [tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.CreateSpaceRetry.cs:70] — deferred, low severity
+- [x] [Review][Defer] A same-key overlap refused by the handler (not the bound) is still told its own write failed [Yello.Host/Spaces/ActiveSpaceResolution.cs:239] — deferred, pre-existing (owner epic-8-retrospective)
+- [x] [Review][Defer] The refusal-log throttle is per partition, so many client addresses still write many lines, with no overall cap [Yello.Host/RefusalLogThrottle.cs] — deferred, recorded design choice (owner epic-8-retrospective)
 
 ## Ledger entries carried in (`deferred-work.md`, line numbers as of `1d9e2b1`)
 
@@ -773,3 +796,7 @@ Deleted:
   refusal; repeated key lookup on a bound refusal; keyed cut-short body answers the route's `400`; `v1` snapshot grows
   by problem types, the key length and headers; alert threshold, operations section, spine note, conventions and ledger
   updated.
+- 2026-12-13: Code review. Four patches: the refusal-log throttle sweeps at most once per window; the operations record
+  test holds `Retry-After`'s upper bound and the alert threshold; comment ids and stale ATDD remarks removed. Sixteen
+  findings deferred (fourteen low, two re-owned to epic-8-retrospective). v1.json regenerated byte-identical; one full
+  run including the browser suite: 4220 total, 4202 passed, 0 failed, 18 skipped. Status done.

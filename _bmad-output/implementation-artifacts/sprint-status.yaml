@@ -154,5 +154,5 @@ development_status:
   epic-8: in-progress
   8-1-read-and-write-projects-and-tasks-over-the-api: done
   8-2-version-the-api-and-deprecate-predictably: done
-  8-3-rate-limit-per-token-without-duplicating-writes: review
+  8-3-rate-limit-per-token-without-duplicating-writes: done
   epic-8-retrospective: optional

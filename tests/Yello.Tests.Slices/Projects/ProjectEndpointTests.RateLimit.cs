@@ -239,7 +239,7 @@ public sealed partial class ProjectEndpointTests
     /// A bearer that matches no Token continues unauthenticated and is answered the no-credential <c>401</c> however many
     /// times it is sent: it has no Token id, so it never meets the per-Token limiter. The Session beside it is served.
     /// </summary>
-    /// <remarks><b>Active - green today, a standing gate.</b> It keeps the limiter off unauthenticated traffic once it exists.</remarks>
+    /// <remarks><b>Active - green today, a standing gate.</b> It keeps the limiter off unauthenticated traffic.</remarks>
     /// <returns>A task.</returns>
     [Fact]
     [Trait("Priority", "P1")]

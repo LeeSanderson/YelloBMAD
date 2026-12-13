@@ -9,7 +9,7 @@ namespace Yello.Tests.Architecture;
 /// </summary>
 /// <remarks>
 /// <b>The problem types are a vocabulary and the key length a limit</b>, so their rows run through the rules those parts
-/// already have and are green today. The header part is new, and the rule ignores it until it is written.
+/// already have. The header part has a rule of its own.
 /// </remarks>
 public sealed partial class ContractCompatibilityTests
 {
@@ -85,7 +85,6 @@ public sealed partial class ContractCompatibilityTests
     /// <summary>
     /// A new header, read or promised, passes the rule with no break.
     /// </summary>
-    /// <remarks>Green today only because the rule ignores the part; it stays a gate once the header rule is written.</remarks>
     /// <param name="shape">The synthetic change.</param>
     [Theory]
     [MemberData(nameof(HeaderGrowthShapes))]

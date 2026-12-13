@@ -48,9 +48,32 @@ public sealed partial class OperationsRecordTests
             $"{IIdempotencyStore.Retention.TotalHours.ToString("0", CultureInfo.InvariantCulture)} hours",
             ProblemTypes.IdempotencyKeyReused,
             ProblemTypes.IdempotencyKeyInFlight,
+            $"from 1 to {window.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)}",
+            $"more than {RateLimitAlertThreshold()} such lines",
         ];
 
         Assert.Equal([], phrases.Where(phrase => !section.Contains(phrase, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>
+    /// The threshold of the alert that counts <c>RateLimitRefused</c> lines, read from the module that deploys it.
+    /// </summary>
+    private static string RateLimitAlertThreshold()
+    {
+        var module = File.ReadAllText(Path.Combine(RepositoryLayout.Root.FullName, "infra", "modules", "monitoring.bicep"));
+        var alert = module.IndexOf("resource rateLimitAlert ", StringComparison.Ordinal);
+
+        Assert.True(alert >= 0, "infra/modules/monitoring.bicep has no rateLimitAlert resource.");
+
+        var threshold = System.Text.RegularExpressions.Regex.Match(
+            module[alert..],
+            @"threshold:\s*(\d+)",
+            System.Text.RegularExpressions.RegexOptions.None,
+            TimeSpan.FromSeconds(1));
+
+        Assert.True(threshold.Success, "The rateLimitAlert resource has no numeric threshold.");
+
+        return threshold.Groups[1].Value;
     }
 
     private static object StaticValue(Type type, string name) =>

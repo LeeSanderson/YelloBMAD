@@ -84,8 +84,8 @@ public sealed partial class ActiveSpaceEndpointTests
     /// Space and its record; the second creates its Space, Membership and Statuses, loses on the record's unique index,
     /// answers <c>409 idempotency-key-in-flight</c> with no <c>Location</c>, and every row it saved is rolled back.
     /// </summary>
-    /// <remarks><b>Active - green today, a standing gate.</b> It is the creation saved and then rolled back that no test
-    /// drove before.</remarks>
+    /// <remarks><b>Active - green today, a standing gate.</b> It drives a creation whose rows are saved and then rolled
+    /// back.</remarks>
     /// <returns>A task.</returns>
     [Fact]
     [Trait("Priority", "P1")]

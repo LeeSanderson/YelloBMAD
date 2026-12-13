@@ -1,7 +1,7 @@
 namespace Yello.Host;
 
 /// <summary>
-/// Source-generated log messages for the rate limits. AR-34.
+/// Source-generated log messages for the rate limits.
 /// </summary>
 /// <remarks>
 /// <b>EventIds 1021-1022, 1030 and 1062.</b> 1016-1020 belong to <see cref="SpaceLog"/>. The resolved limit is

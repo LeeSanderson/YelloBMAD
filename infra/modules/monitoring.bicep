@@ -42,8 +42,8 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
   }
 }
 
-// AR-39's second signal: rate-limit refusals, from the password-hashing limit and the per-Token API
-// limit alike (open question 14 (a)). The Host writes at most one `RateLimitRefused` line per refused
+// The second alerted operational signal: rate-limit refusals, from the password-hashing limit and the
+// per-Token API limit alike. The Host writes at most one `RateLimitRefused` line per refused
 // partition (a client address or a Token) per one-minute window (Yello.Host/RateLimitLog.cs), so a
 // script looping past its limit cannot fill the daily cap and blind this alert. The unit is therefore
 // one refused partition-window, and more than 5 in 15 minutes is a caller held at a limit for minutes,
