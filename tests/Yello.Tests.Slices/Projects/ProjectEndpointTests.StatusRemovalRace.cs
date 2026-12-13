@@ -298,7 +298,7 @@ public sealed partial class ProjectEndpointTests
 
         Assert.NotNull(owner);
         Assert.NotNull(forced);
-        Assert.True(forced.StatusCode is >= HttpStatusCode.InternalServerError, $"{forced.StatusCode} {forced.Body}");
+        Assert.True(forced.StatusCode == HttpStatusCode.InternalServerError && forced.Body.Contains(ProblemTypes.UnexpectedFailure, StringComparison.Ordinal), $"{forced.StatusCode} {forced.Body}");
         Assert.Equal(3, before.Count);
         Assert.All(before, row => Assert.Equal(defaults[0].Id, row.StatusId));
         Assert.Equal(before, afterFailure);

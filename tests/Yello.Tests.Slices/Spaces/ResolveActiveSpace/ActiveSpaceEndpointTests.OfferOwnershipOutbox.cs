@@ -1,5 +1,6 @@
 using System.Net;
 using Xunit;
+using Yello.Contracts;
 using Yello.Contracts.Labels;
 using Yello.Domain.Accounts;
 using Yello.Tests.Shared;
@@ -206,7 +207,7 @@ public sealed partial class ActiveSpaceEndpointTests
             received = await mail.WaitForEmailsToAsync(recipient.Address, OwnershipOfferWire.IsOwnershipOfferEmail);
         });
 
-        Assert.True(failed?.StatusCode >= HttpStatusCode.InternalServerError, $"The forced failure: {Described(failed)}");
+        Assert.True(failed?.StatusCode == HttpStatusCode.InternalServerError && failed.Body.Contains(ProblemTypes.UnexpectedFailure, StringComparison.Ordinal), $"The forced failure: {Described(failed)}");
         Assert.Equal((0, 0, 0), (offersAfterFailure, outboxAfterFailure, recordsAfterFailure));
         Assert.True(anchor?.StatusCode == HttpStatusCode.Created, $"The anchor: {Described(anchor)}");
         Assert.Single(received);

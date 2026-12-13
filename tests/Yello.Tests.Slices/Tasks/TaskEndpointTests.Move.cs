@@ -700,19 +700,22 @@ public sealed partial class TaskEndpointTests
     }
 
     /// <summary>
-    /// MOV-14 (AC8, FR-35, Q14) - over a Token, a Status <c>PATCH</c> that also carries a <c>positionKey</c> moves the Task
-    /// to the <b>end</b> of its new column exactly as 2.3 built it, and the key sent is ignored: the stored key is the one
-    /// after the column's last, never the one the caller chose. <b>Green today</b>; a standing gate.
+    /// MOV-14 (FR-35, C-5) - over a Token, a Status <c>PATCH</c> that also carries a <c>positionKey</c> is refused
+    /// <c>400 invalid-task-edit</c> and moves nothing, so the caller learns its position was not written; the same
+    /// <c>PATCH</c> without the key moves the Task to the <b>end</b> of its new column, a placement the server chooses.
     /// </summary>
     /// <returns>A task.</returns>
     [Fact]
     [Trait("Requirement", "FR-35")]
+    [Trait("Requirement", "C-5")]
     [Trait("Requirement", "AR-21")]
-    public async Task A_Token_Status_PATCH_carrying_a_position_key_appends_and_ignores_the_key()
+    public async Task A_Token_Status_PATCH_carrying_a_position_key_is_refused_and_without_it_appends()
     {
         var database = Available();
         Actor? owner = null;
         MoveBoard? board = null;
+        WireResponse? refused = null;
+        IReadOnlyList<Guid>? afterRefusal = null;
         WireResponse? answer = null;
         var chosen = "0";
 
@@ -726,16 +729,23 @@ public sealed partial class TaskEndpointTests
 
             var status = board.Doing.ToString("D");
 
-            answer = await EditTaskWithTokenAsync(
+            refused = await EditTaskWithTokenAsync(
                 owner,
                 token,
                 owner.SpaceId,
                 board.Todo[0],
                 RawBody($$"""{ "statusId": "{{status}}", "positionKey": "{{chosen}}" }"""));
+
+            afterRefusal = await ColumnAsync(database, owner.SpaceId, board.ProjectId, board.Doing);
+
+            answer = await EditTaskWithTokenAsync(owner, token, owner.SpaceId, board.Todo[0], RawBody($$"""{ "statusId": "{{status}}" }"""));
         });
 
         Assert.NotNull(owner);
         Assert.NotNull(board);
+        Assert.True(refused?.StatusCode == HttpStatusCode.BadRequest, $"{refused?.StatusCode} {refused?.Body}");
+        Assert.Equal(ProblemTypes.InvalidTaskEdit, Problem(refused!)?.Type);
+        Assert.Equal([board.InDoing[0], board.InDoing[1]], afterRefusal);
         Assert.True(answer?.StatusCode == HttpStatusCode.OK, $"{answer?.StatusCode} {answer?.Body}");
 
         var (statusId, key) = PlacementOf(answer!);

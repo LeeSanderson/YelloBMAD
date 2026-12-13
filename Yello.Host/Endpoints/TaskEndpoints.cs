@@ -49,7 +49,8 @@ public static class TaskEndpoints
     /// </param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
     /// <returns>
-    /// <c>201</c> with the Task and its <c>Location</c>; <c>400 invalid-task-title</c>; or the boundary's
+    /// <c>201</c> with the Task and its <c>Location</c>; <c>400 invalid-task-edit</c> for a body that names a position;
+    /// <c>400 invalid-task-title</c>; or the boundary's
     /// <c>404 not-available</c> - byte for byte, and not recorded - for a Project id that matches nothing in
     /// the active Space, another Space's Project included.
     /// </returns>
@@ -59,7 +60,12 @@ public static class TaskEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var request = await JsonRequestBody.ReadAsync(httpContext.Request, typeof(CreateTaskRequest), cancellationToken).ConfigureAwait(false) as CreateTaskRequest;
+        var (request, refusal) = await TaskCreateBody.ReadAsync(httpContext.Request, cancellationToken).ConfigureAwait(false);
+
+        if (refusal is not null)
+        {
+            return refusal;
+        }
 
         if (!TaskTitle.TryNormalise(request?.Title, out var title))
         {

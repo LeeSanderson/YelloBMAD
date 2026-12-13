@@ -350,6 +350,10 @@ var app = builder.Build();
 // Development (NFR-6's transit clause). See ProductionShape.
 ProductionShape.UseProductionShape(app, forwardedHeaders);
 
+// Outside everything that can throw, so an unhandled exception anywhere below is a content-free 500 problem on both
+// surfaces. Inside the Development exception page WebApplication adds, so Development answers the same body.
+app.UseExceptionHandler(UnexpectedFailure.Options);
+
 app.UseRequestLocalization();
 
 // No /api answer is kept in the browser's HTTP cache (story 3.2, AC18): set once, here, for every answer under /api.

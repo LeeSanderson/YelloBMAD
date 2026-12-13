@@ -1,6 +1,10 @@
+---
+baseline_commit: 4ba029b3e4796d3b9239097dc354afc7d088bd6b
+---
+
 # Story 8.1: Read and write Projects and Tasks over the API
 
-Status: ready-for-dev
+Status: review
 
 Epic: 8 — Drive Yello from a script (the first of three stories)
 Story key: `8-1-read-and-write-projects-and-tasks-over-the-api`
@@ -210,47 +214,47 @@ so that automation is a first-class surface rather than a side door.
 
 ## Tasks / Subtasks
 
-- [ ] **T1. Narrowing list** (AC4)
-  - [ ] Declare the list (route pattern + method + reason) once, in `Yello.Tests.Shared` so Isolation and Architecture
+- [x] **T1. Narrowing list** (AC4)
+  - [x] Declare the list (route pattern + method + reason) once, in `Yello.Tests.Shared` so Isolation and Architecture
     can both read it.
-  - [ ] Gate: Session-only Space-scoped endpoints in the real Host (endpoint data source, includes `MapSync`) equal the
+  - [x] Gate: Session-only Space-scoped endpoints in the real Host (endpoint data source, includes `MapSync`) equal the
     list.
-- [ ] **T2. Parity sweep** (AC1, AC2, AC7)
-  - [ ] A world with one Space holding an Owner, Admin, Member and Viewer, joined through the product (invitations, as
+- [x] **T2. Parity sweep** (AC1, AC2, AC7)
+  - [x] A world with one Space holding an Owner, Admin, Member and Viewer, joined through the product (invitations, as
     `ViewerOfAFreshHostAsync` in `IsolationCases.ViewerSpace.cs` does). Each has a Session and a Token for the Space.
-  - [ ] Generate `route × Role × surface` from the Host route table and `RoleCapabilityMatrix`. Use non-destructive
+  - [x] Generate `route × Role × surface` from the Host route table and `RoleCapabilityMatrix`. Use non-destructive
     targets (random in-Space ids, `{}` bodies). Keep a named cited-mutation list with citations.
-  - [ ] Compare the surfaces on status, `type`, body bytes and `AccessRefusal` (kind, capability). Check expectations
+  - [x] Compare the surfaces on status, `type`, body bytes and `AccessRefusal` (kind, capability). Check expectations
     against `Decide`.
-  - [ ] Problem-type gate on every non-2xx `ApiToken` answer.
-  - [ ] Vacuity guards.
-- [ ] **T3. Gap report over `IsolationCases.All`** (AC3)
-  - [ ] Rule-based exceptions, with a failure message naming the row. Add a synthetic-row oracle.
-- [ ] **T4. Position** (AC5)
-  - [ ] Token read order equals Session read order, per column, on the Board and the List View.
-  - [ ] Refuse position members, in any case, on the Task create, edit, project move and bulk move bodies, with
+  - [x] Problem-type gate on every non-2xx `ApiToken` answer.
+  - [x] Vacuity guards.
+- [x] **T3. Gap report over `IsolationCases.All`** (AC3)
+  - [x] Rule-based exceptions, with a failure message naming the row. Add a synthetic-row oracle.
+- [x] **T4. Position** (AC5)
+  - [x] Token read order equals Session read order, per column, on the Board and the List View.
+  - [x] Refuse position members, in any case, on the Task create, edit, project move and bulk move bodies, with
     `400 invalid-task-edit`. Assert no `PositionKey` changed. Slices cases on both surfaces in the existing `TaskEndpointTests`
     / `ProjectMoveSliceWire` partials. Add isolation rows only if GATE-002 asks for one: no new route means it will not.
-  - [ ] Close or re-own ledger `:1140` (case-sensitive member names) for the position members. The rest of that entry
+  - [x] Close or re-own ledger `:1140` (case-sensitive member names) for the position members. The rest of that entry
     (duplicate members, `spaceId`) stays with sweep unless it is the same one-line change.
-- [ ] **T5. Enumeration** (AC6)
-  - [ ] Gate: every Token-admitting endpoint is under `/api/v1/spaces/{spaceId}` with no Account-scoped marker.
-  - [ ] Behavioural: lists answered to a Token in A carry no identity from the same Account's Space B. Cite I-13 and 3.4
+- [x] **T5. Enumeration** (AC6)
+  - [x] Gate: every Token-admitting endpoint is under `/api/v1/spaces/{spaceId}` with no Account-scoped marker.
+  - [x] Behavioural: lists answered to a Token in A carry no identity from the same Account's Space B. Cite I-13 and 3.4
     where they already hold.
-- [ ] **T6. `500` as a problem** (AC7)
-  - [ ] Built-in exception handler, new `ProblemTypes` entry, fixed `detail`, no content. Check `ProblemTypes`-catalogue
+- [x] **T6. `500` as a problem** (AC7)
+  - [x] Built-in exception handler, new `ProblemTypes` entry, fixed `detail`, no content. Check `ProblemTypes`-catalogue
     gates and the Contracts tests that enumerate types.
-  - [ ] Forced-failure slice case on both surfaces. Tighten the existing `>= 500` assertions where trivial.
-- [ ] **T7. One-path gate** (AC8)
-  - [ ] An IL gate that no Host type downstream of resolution reads the scheme, header or cookie. Planted oracle.
-- [ ] **T8. Ledger entries** (table below). Each is closed, re-owned or accepted, dated.
-- [ ] **T9. Docs** (AC9)
-- [ ] **T10. Verify**
-  - [ ] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
-  - [ ] Architecture whole. Isolation whole (the sweep lives there). Revocation filtered to the Token rows only if
+  - [x] Forced-failure slice case on both surfaces. Tighten the existing `>= 500` assertions where trivial.
+- [x] **T7. One-path gate** (AC8)
+  - [x] An IL gate that no Host type downstream of resolution reads the scheme, header or cookie. Planted oracle.
+- [x] **T8. Ledger entries** (table below). Each is closed, re-owned or accepted, dated.
+- [x] **T9. Docs** (AC9)
+- [x] **T10. Verify**
+  - [x] `dotnet build Yello.slnx`: 0 warnings, 0 errors.
+  - [x] Architecture whole. Isolation whole (the sweep lives there). Revocation filtered to the Token rows only if
     anything in the shared harness changed. Slices filtered to `*TaskEndpointTests*`, `*ActiveSpaceEndpointTests*`, the
     project-move and bulk-move classes, and the forced-failure classes touched.
-  - [ ] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`),
+  - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`),
     in the background, logged to `artifacts/test-runs/8-1-read-and-write-projects-and-tasks-over-the-api-develop.log`.
 
 ## Ledger entries carried in (`deferred-work.md`, line numbers as of `d32ddff`)
@@ -566,10 +570,138 @@ Completion Notes and the Change Log. None needs Lee before work starts. None req
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5), bmad-dev-story, unattended.
+
 ### Debug Log References
+
+Scaffold activations, in the story's order. Each plant was restored from saved content in a `finally`.
+
+1. **Sweep theory** (`SurfaceParityTests`). Activated as written; green on the first run (4/4, about 1 min). No route
+   acted on `{}` or a random id, so `CitedMutations` stays at its two entries. A diagnostic dump of every cell (removed)
+   confirmed 54 swept routes: Owner 52 cells sent (Space deletion and leave not sent, cited), Admin 53 with 6 `403`,
+   Member 53 with 25, Viewer 53 with 37; every allowed cell answered `200`/`204`, the in-Space `404` or the route's own
+   `400`. Plant: the narrowing rule disabled (`ApiNarrowings.Names` replaced by `false`): all 4 Roles red, naming
+   `POST …/api-tokens` and `POST …/tasks/{taskId}/move` (Session `400` / ApiToken `401`). No correction.
+2. **Problem-type theory.** Activated as written; green (4/4, about 1 min). No correction.
+3. **Position refusal theory** (`TaskEndpointTests.ApiParity`). Client grep first: the client sends `afterTaskId`
+   only on the Session-only move (`MoveChoice.ToRequest`), and `positionKey` on no body. Implemented, then plant: the
+   member comparison made never to match: 8/8 red (create `201`, edit `200`, project move `200`, bulk move `200`);
+   restored: 8/8 green. No correction. The first create change pushed `TaskEndpoints` past S1200's 30 dependencies, so
+   the create body reader moved to `TaskCreateBody`.
+4. **Unhandled-`500` case.** Plant: `UseExceptionHandler` removed: red at the content-type assertion (a bodiless
+   `500`). With the handler: red at the log count (0 of 2). **Scaffold corrected:** the `AFTER UPDATE` trigger makes
+   EF's `OUTPUT`-clause `UPDATE` fail with "target table cannot have enabled triggers" before the trigger's own `THROW`
+   runs, so "Forced failure after the Task row write." never reaches the log. The case now counts the framework's
+   "An unhandled exception has occurred while executing the request." line (2, one per surface). The body and the
+   no-secret assertions were already green and are unchanged. The `UnexpectedFailureType` stand-in was replaced by
+   `ProblemTypes.UnexpectedFailure`. Then the eight listed `>= 500` assertions were tightened to `== 500` and the
+   type, and pass (8/8). `DeleteSpace.cs:309` asserts a status dictionary only, so it was left; `ProbeTests.cs:90`
+   answers a dead database and was left.
+5. **Enumeration case.** **Scaffold corrected (placeholder 4 and the anchor):** the world is now
+   `IsolationCases.EnumerationWorldAsync`, which seeds a pending Invitation and an offer to a joined Member in **both**
+   Spaces; the foreign list gains the second Space's Invitation address and id, Member address, name and Membership id
+   and offer id; the per-list anchor accepts `204` (the declined and mine offer reads answer `204` for the Owner); and a
+   new anchor requires every first-Space identity to appear in what was read. The I-17 log check was added. Green.
+   Plant: the first Space's identities used as the foreign list: red (`DoesNotContain` found them).
+
+6. **Regression from Q2 (a), intended.** `TaskEndpointTests` filtered run: 329 passed, 1 failed, 1 skipped. The failure
+   was 2.6's standing gate MOV-14, `A_Token_Status_PATCH_carrying_a_position_key_appends_and_ignores_the_key`, which
+   pinned the silent ignore that Q2 (a) replaces. Rewritten as
+   `A_Token_Status_PATCH_carrying_a_position_key_is_refused_and_without_it_appends`: the keyed `PATCH` is
+   `400 invalid-task-edit` and the Doing column is unchanged; the same `PATCH` without the key still appends to the end
+   (the placement half of the original gate kept). Green.
+
+Other: the vacuity guard "at least as many routes as the Host maps" is structural here, because the sweep's routes are
+the Host's Space-scoped routes (`routes.Count == cells.Count` and the Project list route present).
 
 ### Completion Notes List
 
-- Ultimate context engine analysis completed - comprehensive developer guide created.
+**Decisions** (each reversible; cut a line to reverse it):
+
+- Q1 (a): "the single place the API is narrower" is scoped to Projects and Tasks; the four Token-unreachable Space
+  routes are named with reasons in `ApiNarrowings` and gated. Reason: Token issue and `/sync` stay Session-only by Lee's
+  earlier decisions (1.8 Q5, 7.3).
+- Q2 (a): `positionKey` and `afterTaskId`, in any letter case, are refused `400 invalid-task-edit` on Task create, edit
+  and the single and bulk project move, on both surfaces. Reason: a script that sends a position must learn it was not
+  written; narrowing input is cheap before 8.2's snapshot exists. Create uses the same type, with its own title.
+- Q3 (a): server-assigned placement (append to the destination column) is not a position write. Recorded in the spine
+  note and the slice's remarks.
+- Q4 (a): no single-Project read route. The list reads every Project and the browser has none either.
+- Q5 (a): an Owner or Admin Token keeps reading in-Space Membership and Invitation addresses. Reason: within the Token's
+  Space and identical to the browser; stripping them would branch on surface (AD-4).
+- Q6 (a): no OpenAPI package. Re-owned to epic 8 in the ledger.
+- Q7 (a), adjusted: the framework's own `UseExceptionHandler` with a fixed `ExceptionHandler` delegate
+  (`UnexpectedFailure`), and **no `AddProblemDetails`**. Reason: registering the problem-details service routes every
+  `Results.Problem` through it and adds a per-request `traceId` to every refusal, breaking the byte-identical refusals.
+  New type `urn:yello:problem:unexpected-failure`; the exception is still logged. Placed before every other middleware
+  after the forwarded headers, and inside the Development exception page, so Development answers the same body.
+- Q8 (a): one Token write class (`edit-token`) added to the Weekly `EnvelopeLoadTests` beside the existing `board-token`
+  read. Not run here (Weekly, Explicit); ledger entry for its first figures.
+- Q9 (a): gap report in `IsolationCaseListTests`, sweep in `SurfaceParityTests` on `IsolationWorldFixture`.
+- Q10 (a): status, `type`, body with `traceId` removed, and refusal rows; headers not compared.
+
+**What was implemented:** the position refusal (`TaskPositionMembers`, `TaskCreateBody`, the edit and project-move
+readers), the unhandled-`500` problem (`UnexpectedFailure`, `ProblemTypes.UnexpectedFailure`, `Program.cs`), every
+red scaffold activated, the enumeration world, the Token write class in the envelope, the spine note under AD-4, the
+"API parity" section of `TESTING-CONVENTIONS.md`, and the ledger.
+
+**AC1 "current Role"** is cited, not duplicated: `ActiveSpaceEndpointTests.A_Token_acts_with_the_current_Role_read_on_each_request`
+and the Token rows of `RevocationCases` (`REV-ROLE-CHANGED-BY-OWNER`, `REV-DEMOTED-TO-VIEWER-BY-OWNER`,
+`REV-OWNERSHIP-TRANSFERRED`). **AC5** move-route Token cells are the existing `ISO-*-MOVE` rows.
+
+**Parity finding:** the sweep found no disagreement between the Session and Token surfaces outside the declared
+narrowings, on any route or Role. The product defects were the two the story expected: the silently ignored position
+members and the bodiless `500`.
+
+**Verification:** `dotnet build Yello.slnx` 0 warnings, 0 errors. Architecture whole 652/652. Filtered: the sweep, the problem-type theory, the enumeration case, the position theory (8), the `500` case, the eight tightened forced-failure cases, `TaskEndpointTests` (331), MOV-14, and the Client classes `RefusalSurfaceTests` and `RealHostRefusalNoiseTests` (3/3). **One full run** without the browser suite: 3,328 total, 3,315 passed, 0 failed, 13 skipped, 30 min 57 s (`artifacts/test-runs/8-1-read-and-write-projects-and-tasks-over-the-api-develop.log`). Isolation took 5 min 45 s in it, against its earlier ~6 min, with the sweep, the problem-type theory and the enumeration case added.
+
+**Ledger:** `:419` CLOSED (no Token route outside a Space; the Token-admission gate guards it; reopens if 8.2 adds a
+non-Space API route). `:432` CLOSED (the gap report reads `IsolationCases.All`). `:1140` partly CLOSED (position
+members refused everywhere, the project move's forbidden members case-insensitive); duplicate members and the
+Session-only move's case-sensitive `positionKey` stay with sweep. `:483` left (optional, not a one-liner).
 
 ### File List
+
+New:
+
+- `Yello.Host/Endpoints/TaskPositionMembers.cs`
+- `Yello.Host/Endpoints/TaskCreateBody.cs`
+- `Yello.Host/UnexpectedFailure.cs`
+
+Modified (production):
+
+- `Yello.Contracts/ProblemTypes.cs`
+- `Yello.Host/Program.cs`
+- `Yello.Host/Endpoints/TaskEndpoints.cs`
+- `Yello.Host/Endpoints/TaskEditBody.cs`
+- `Yello.Host/Endpoints/TaskProjectMoveBody.cs`
+
+Modified (tests; the ATDD scaffolds were already in the tree):
+
+- `tests/Yello.Tests.Isolation/SurfaceParityTests.cs`
+- `tests/Yello.Tests.Isolation/IsolationCases.Parity.cs`
+- `tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.ApiParity.cs`
+- `tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.Move.cs`
+- `tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.ProjectMove.cs`
+- `tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.StatusBulkMove.cs`
+- `tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.SpaceDefaultRemovalRace.cs`
+- `tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.SpaceDefaults.cs`
+- `tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.StatusRemovalRace.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.AssignTask.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.IssueInvitationOutbox.cs`
+- `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.OfferOwnershipOutbox.cs`
+- `tests/Yello.Tests.Slices/Boards/EnvelopeLoadTests.cs`
+
+Modified (records):
+
+- `tests/TESTING-CONVENTIONS.md`
+- `_bmad-output/planning-artifacts/architecture/architecture-YelloBMAD-2026-08-17/ARCHITECTURE-SPINE.md`
+- `_bmad-output/implementation-artifacts/deferred-work.md`
+- `_bmad-output/implementation-artifacts/sprint-status.yaml`
+- `_bmad-output/implementation-artifacts/8-1-read-and-write-projects-and-tasks-over-the-api.md`
+
+## Change Log
+
+- 2026-12-13: Developed. Position members refused on every Token-reachable Task body; unhandled exceptions answered
+  as a content-free `500 unexpected-failure` problem; parity sweep, problem-type gate and enumeration case activated;
+  spine note under AD-4; "API parity" conventions; ledger `:419` and `:432` closed, `:1140` partly closed.

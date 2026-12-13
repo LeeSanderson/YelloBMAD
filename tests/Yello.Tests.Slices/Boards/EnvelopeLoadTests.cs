@@ -53,12 +53,12 @@ public sealed partial class EnvelopeLoadTests(MigratedDatabaseFixture fixture) :
     private const double WriteBudgetMilliseconds = 500;
 
     private static readonly string[] Reads = ["board", "page-first", "page-last", "listing", "board-token", "404-boundary", "404-in-space"];
-    private static readonly string[] Writes = ["create", "edit", "move", "delete"];
+    private static readonly string[] Writes = ["create", "edit", "edit-token", "move", "delete"];
 
     /// <summary>
     /// P-1 (AC16) - at the envelope, the p95 of every operation class, server-side, is at or under 300 ms for a read and
     /// 500 ms for a write; the report states each class's p95 and the measurement condition. Records alongside: the two
-    /// <c>404</c> paths' p95 (<c>deferred-work.md:488</c>), the Token-authenticated read (<c>:382</c>), position-key
+    /// <c>404</c> paths' p95 (<c>deferred-work.md:488</c>), the Token-authenticated read (<c>:382</c>) and write, position-key
     /// lengths per column (<c>:557</c>) and the <c>Task</c> clustered index's fragmentation (<c>:219</c>).
     /// </summary>
     /// <returns>A task.</returns>
@@ -116,6 +116,7 @@ public sealed partial class EnvelopeLoadTests(MigratedDatabaseFixture fixture) :
                     "404-in-space" => (await BoardAsync(actor, actor.SpaceId, Guid.NewGuid()), HttpStatusCode.NotFound),
                     "create" => (await CreateTaskAsync(actor, actor.SpaceId, churn, $"Load {Guid.NewGuid():N}"), HttpStatusCode.Created),
                     "edit" => (await TaskEditWire.EditTaskAsync(actor, actor.SpaceId, bigTasks[picker.Next(bigTasks.Count)], TaskEditWire.Body(new { title = $"Edited {Guid.NewGuid():N}" })), HttpStatusCode.OK),
+                    "edit-token" => (await TaskEditWire.EditTaskOnAsync(IsolationSurface.ApiToken, actor, token, bigTasks[picker.Next(bigTasks.Count)], TaskEditWire.Body(new { title = $"Edited {Guid.NewGuid():N}" })), HttpStatusCode.OK),
                     "move" => (await MoveAnyAsync(actor), HttpStatusCode.OK),
                     "delete" => (await DeleteWire.DeleteTaskAsync(actor, actor.SpaceId, created.Dequeue()), HttpStatusCode.NoContent),
                     _ => throw new InvalidOperationException(operation),
@@ -144,7 +145,7 @@ public sealed partial class EnvelopeLoadTests(MigratedDatabaseFixture fixture) :
             _ = await RunAsync(operation, owner);
         }
 
-        // A fixed rotation, never a duration: create (7) always precedes delete (10) within a cycle of eleven.
+        // A fixed rotation, never a duration: create (7) always precedes delete (11) within a cycle of twelve.
         for (var step = 0; step < classes.Length * SamplesPerClass; step++)
         {
             var operation = classes[step % classes.Length];

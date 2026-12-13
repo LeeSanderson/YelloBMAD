@@ -1135,6 +1135,52 @@ needs no container and runs in seconds.
   `SyncLeaseInvalidation` behind a 2 s timer turns the timing theory red; a static Role cache in the resolver turns
   `No_mutable_static_or_singleton_held_state_in_the_authorisation_path` and the Role rows on both HTTP surfaces red.
 
+## API parity - added by story 8.1
+
+- **The sweep is generated.** `SurfaceParityTests.Every_Space_scoped_route_answers_the_Role_identically_on_both_surfaces_as_the_matrix_decides`
+  reads the real Host's route table in process (`HostRouteTable.ReadEndpointsAsync`, the endpoint data source, so
+  `MapSync` is seen), keeps every Space-scoped route (the `CONNECT` folded into its `GET`), and crosses it with every
+  Role and both HTTP surfaces. Nobody writes a row: a new Space-scoped route gets its cells. The world is
+  `IsolationCases.ParityWorldAsync`, one Space per Role row with an Owner, Admin, Member and Viewer joined through
+  Invitations, each with a Session and a Token. It runs on the class's own `IsolationWorldFixture` (one more database
+  and Host on the process's one engine).
+- **The expected cell comes from the matrix.** `RoleCapabilityMatrix.Decide` on the route's declared capability: a
+  `Denied` cell is `403 insufficient-role` naming the capability, with exactly one `InsufficientRole` refusal row; an
+  allowed cell (a `Qualified` one included, as `QualifiedAuthority.Permits` admits it) is never `401`, `403` or a
+  refusal row. A route with no declared capability fails.
+- **Nothing is destroyed.** Every route parameter but `{spaceId}` is a fresh random id (the in-Space not-found) and
+  every `POST`/`PATCH`/`PUT` sends `{}` (the route's own `400`). The routes that would still act with no target and no
+  body are in `CitedMutations` with their reason and the active isolation row that covers the allowed answer
+  (`DELETE …/spaces/{spaceId}` cites `ISO-DELETE-SPACE-OWN`, `DELETE …/membership` cites `ISO-LEAVE-VIEWER`); their
+  allowed cells are not sent, and a citation that is not an active row fails the cell. A new route that acts on `{}`
+  goes in that list, never into the sweep.
+- **What is compared.** Status, problem `type`, the body with `traceId` removed, and the refusal rows each request
+  added (kind and capability, `WireDatabase.RefusalsAsync`). Headers are not compared, so the `Yello-Role` header on a
+  refusal stays with the sweep entries of the ledger. On a narrowing the Token's answer must be the no-credential
+  `401`, byte for byte, with no refusal row.
+- **The narrowing list** is `Yello.Tests.Shared/ApiNarrowings`, one declaration with a reason per route.
+  `The_Session_only_Space_scoped_endpoints_are_exactly_the_declared_narrowings` reads the Host's Session-only markers
+  from the endpoint data source and fails on a new Session-only Space route that is not named;
+  `Of_the_narrowings_only_the_move_touches_a_Project_or_a_Task` holds FR-35's reading.
+- **The gap report.** `Every_active_row_states_the_same_answer_on_both_HTTP_surfaces_unless_a_named_rule_says_why_not`
+  compares the `Session` and `ApiToken` expectations of every active row of `IsolationCases.All`. The exceptions are
+  rules, never ids: `token-bound-elsewhere`, `narrowing`, `outside-the-Space-API` and `the-Token-itself`, and each must
+  exempt at least one live row. Its oracle is seven synthetic rows (a differing Token cell and a missing one are
+  reported).
+- **The problem-type gate.** `Every_non_2xx_answer_to_a_Token_carries_a_catalogued_problem_type` sends every swept route
+  per Role on the Token surface and requires `application/problem+json` with a `type` read from `ProblemTypes` by
+  reflection. The isolation rows' Token cells compare fixed problem bodies already. A `405` is never produced (the
+  fallback answers `404 not-available`) and a wrong content type is the field's own `400`, never a `415`.
+- **Enumeration.** `Every_endpoint_that_admits_a_Token_is_under_its_Space_and_carries_no_Account_scoped_marker` is the
+  structural half; `No_list_answered_to_a_Token_carries_an_identity_of_the_same_Accounts_other_Space` is the
+  behavioural half, on `IsolationCases.EnumerationWorldAsync` (both Spaces hold a pending Invitation and an offer to a
+  joined Member; the first Space's own identities are the anchor).
+- **One path.** `SurfaceBranchGateTests` reads the IL of every Host and Infrastructure type for a read of the scheme,
+  the `Authorization` header, the Session cookie or the authentication type, outside a named list; the planted
+  `PlantedSurfaceReader` is its oracle, one method per shape.
+- **Run time.** The sweep and the problem-type theory take about 1 min each for their four Roles; the enumeration case
+  about 15 s.
+
 ## CI: the PR stage - built by story 1.10
 
 `.github/workflows/ci.yml` runs on every push and pull request to `main`. Its `test` job runs these

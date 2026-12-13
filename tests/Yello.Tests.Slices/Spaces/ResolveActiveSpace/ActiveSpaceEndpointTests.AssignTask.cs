@@ -669,7 +669,7 @@ public sealed partial class ActiveSpaceEndpointTests
             received = await mail.WaitForEmailsToAsync(recipientAddress, AssignmentWire.IsAssignmentEmail);
         });
 
-        Assert.True(failed?.StatusCode >= HttpStatusCode.InternalServerError, $"The forced failure: {Described(failed)}");
+        Assert.True(failed?.StatusCode == HttpStatusCode.InternalServerError && failed.Body.Contains(ProblemTypes.UnexpectedFailure, StringComparison.Ordinal), $"The forced failure: {Described(failed)}");
         Assert.Null(assigneeAfterFailure);
         Assert.Equal(0, outboxAfterFailure);
         Assert.Equal(0, recordsAfterFailure);

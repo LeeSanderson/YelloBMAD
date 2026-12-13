@@ -852,7 +852,7 @@ public sealed partial class TaskEndpointTests
         Assert.NotNull(owner);
         Assert.NotNull(projects);
         Assert.NotNull(failed);
-        Assert.True(failed.StatusCode >= HttpStatusCode.InternalServerError, $"{failed.StatusCode} {failed.Body}");
+        Assert.True(failed.StatusCode == HttpStatusCode.InternalServerError && failed.Body.Contains(ProblemTypes.UnexpectedFailure, StringComparison.Ordinal), $"{failed.StatusCode} {failed.Body}");
         Assert.Equal(before, afterFailure);
         AssertBulkMoved(anchor, projects.DestinationId, defaults[0].Id, 3);
         await StatusWire.AssertNoTaskOutsideItsProjectsSetAsync(database, owner.SpaceId);

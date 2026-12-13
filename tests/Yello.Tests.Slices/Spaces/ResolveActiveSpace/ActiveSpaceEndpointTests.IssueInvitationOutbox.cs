@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using Yello.Contracts;
 using Yello.Contracts.Spaces;
 using Yello.Domain.Memberships;
 using Yello.Tests.Shared;
@@ -132,7 +133,7 @@ public sealed partial class ActiveSpaceEndpointTests
             emails = await mail.ReadAllAsync();
         });
 
-        Assert.True(failed?.StatusCode >= HttpStatusCode.InternalServerError, $"The forced failure answered {failed?.StatusCode} {failed?.Body}");
+        Assert.True(failed?.StatusCode == HttpStatusCode.InternalServerError && failed.Body.Contains(ProblemTypes.UnexpectedFailure, StringComparison.Ordinal), $"The forced failure answered {failed?.StatusCode} {failed?.Body}");
         Assert.Equal(0, invitationsAfterFailure);
         Assert.Equal(0, outboxAfterFailure);
         Assert.DoesNotContain(emails, email => string.Equals(email.To, rolledBack, StringComparison.OrdinalIgnoreCase));

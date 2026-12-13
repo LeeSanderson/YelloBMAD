@@ -17,8 +17,8 @@ namespace Yello.Host.Endpoints;
 /// </para>
 /// <para>
 /// <b>Every refusal is a <c>400</c> with a stable type per field</b> (open question 5 (a)), never a
-/// <c>500</c>, and none echoes what was sent. A member this route does not read is ignored; a body naming
-/// none of the four is refused.
+/// <c>500</c>, and none echoes what was sent. A member this route does not read is ignored, except a position
+/// member, which is refused as <c>invalid-task-edit</c>; a body naming none of the four is refused.
 /// </para>
 /// <para>
 /// <b><c>labelIds</c> is the whole set</b> (story 2.4, open question 1 (a)): <c>[]</c> clears it; <c>null</c>, a
@@ -93,7 +93,8 @@ internal static partial class TaskEditBody
     {
         var hasLabels = root.TryGetProperty(LabelsMember, out var labelsElement);
 
-        if (!hasLabels && !Array.Exists(AttributeMembers, member => root.TryGetProperty(member, out _)))
+        if (TaskPositionMembers.AnyIn(root, TaskPositionMembers.All)
+            || (!hasLabels && !Array.Exists(AttributeMembers, member => root.TryGetProperty(member, out _))))
         {
             return (null, InvalidEdit());
         }

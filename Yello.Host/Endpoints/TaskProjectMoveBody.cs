@@ -14,7 +14,7 @@ namespace Yello.Host.Endpoints;
 /// </para>
 /// <para>
 /// <b>Every refusal is a <c>400</c> that echoes nothing sent</b>: a body that cannot be read, is not an object, leaves out
-/// <c>projectId</c>, or names a position, a neighbour or a Space is <c>invalid-task-edit</c>; a <c>projectId</c> that is not
+/// <c>projectId</c>, or names a position, a neighbour or a Space (in any letter case) is <c>invalid-task-edit</c>; a <c>projectId</c> that is not
 /// an id is <c>invalid-task-project</c>, the bytes a Project that is not the Space's gets; a <c>statusId</c> that is neither
 /// an id nor <c>null</c> is <c>invalid-status-destination</c>, the bytes a Status outside the destination's set gets. Any
 /// other member is ignored, as the edit ignores it.
@@ -26,7 +26,7 @@ internal static class TaskProjectMoveBody
 
     private const string StatusMember = "statusId";
 
-    private static readonly string[] ForbiddenMembers = ["positionKey", "afterTaskId", "spaceId"];
+    private static readonly string[] ForbiddenMembers = [.. TaskPositionMembers.All, "spaceId"];
 
     private static readonly string[] BulkForbiddenMembers = [.. ForbiddenMembers, "taskIds"];
 
@@ -91,7 +91,7 @@ internal static class TaskProjectMoveBody
     private static (Guid ProjectId, Guid? StatusId, IResult? Refusal) Read(JsonElement root, string[] forbidden)
     {
         if (!root.TryGetProperty(ProjectMember, out var projectElement)
-            || Array.Exists(forbidden, member => root.TryGetProperty(member, out _)))
+            || TaskPositionMembers.AnyIn(root, forbidden))
         {
             return (Guid.Empty, null, InvalidMove());
         }

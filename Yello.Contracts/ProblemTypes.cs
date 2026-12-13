@@ -655,4 +655,10 @@ public static class ProblemTypes
     /// <c>refused</c> frame; nothing is written and the connection stays.
     /// </summary>
     public static string SyncNotJoined => "urn:yello:problem:not-joined";
+
+    /// <summary>
+    /// A failure the server did not expect. Answered <c>500</c>; nothing the request sent or the failure said is in the
+    /// body, so it discloses no content and no other Space.
+    /// </summary>
+    public static string UnexpectedFailure => "urn:yello:problem:unexpected-failure";
 }

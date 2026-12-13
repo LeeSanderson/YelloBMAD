@@ -49,17 +49,6 @@ namespace Yello.Tests.Isolation;
 [Trait("Requirement", "NFR-7")]
 public sealed class SurfaceParityTests(IsolationWorldFixture fixture) : IClassFixture<IsolationWorldFixture>
 {
-    private const string SweepRed =
-        "red: AC2 - the sweep has never run against the Host; activate it first, because its non-destructive targets and the "
-        + "cited-mutation list are the riskiest assumption here";
-
-    private const string ProblemTypeRed =
-        "red: AC7 - every non-2xx Token answer must be problem+json with a catalogued type; activate after the sweep is green";
-
-    private const string EnumerationRed =
-        "red: AC6 - no list answered in one Space may carry an identity of the same Account's other Space; activate once the "
-        + "I-13 disclosure check is confirmed not to cover it already";
-
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private static readonly Regex RouteParameter = new(@"\{(?<name>[^}:]+)(?::[^}]*)?\}", RegexOptions.None, TimeSpan.FromSeconds(1));
@@ -89,7 +78,7 @@ public sealed class SurfaceParityTests(IsolationWorldFixture fixture) : IClassFi
     /// </summary>
     /// <param name="role">The Role swept.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = SweepRed)]
+    [Theory]
     [MemberData(nameof(Roles))]
     public async Task Every_Space_scoped_route_answers_the_Role_identically_on_both_surfaces_as_the_matrix_decides(Role role)
     {
@@ -118,7 +107,7 @@ public sealed class SurfaceParityTests(IsolationWorldFixture fixture) : IClassFi
     /// </summary>
     /// <param name="role">The Role swept.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = ProblemTypeRed)]
+    [Theory]
     [MemberData(nameof(Roles))]
     [Trait("Requirement", "NFR-5")]
     public async Task Every_non_2xx_answer_to_a_Token_carries_a_catalogued_problem_type(Role role)
@@ -154,13 +143,15 @@ public sealed class SurfaceParityTests(IsolationWorldFixture fixture) : IClassFi
     /// name or address from the other Space.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = EnumerationRed)]
+    [Fact]
     [Trait("Requirement", "AD-24")]
     public async Task No_list_answered_to_a_Token_carries_an_identity_of_the_same_Accounts_other_Space()
     {
         var world = fixture.World;
-        var (first, second) = await world.OwnerOfTwoAsync("En");
+        var enumeration = await IsolationCases.EnumerationWorldAsync(world);
+        var (first, second) = (enumeration.First, enumeration.Second);
         var reader = first.Actor;
+        var cursor = await world.Host.LogCursorAsync();
 
         var board = await reader.SendAsync(IsolationSurface.ApiToken, HttpMethod.Get, BoardRoutes.BoardOf(first.SpaceId, first.ProjectId));
 
@@ -189,16 +180,27 @@ public sealed class SurfaceParityTests(IsolationWorldFixture fixture) : IClassFi
             second.ProjectId.ToString("D"),
             second.LabelId.ToString("D"),
             .. second.TaskIds.Select(id => id.ToString("D")),
+            .. enumeration.SecondIdentities,
         ];
+
+        var answered = new List<string>();
 
         foreach (var path in lists)
         {
             var answer = await reader.SendAsync(IsolationSurface.ApiToken, HttpMethod.Get, path);
 
-            // Anchor: every list is served in the Token's own Space, so an absence below is about content.
-            Assert.True(answer.StatusCode == HttpStatusCode.OK, $"{path}: {answer.StatusCode} {answer.Body}");
+            // Anchor: every list is served in the Token's own Space, so an absence below is about content. The offer
+            // reads answer 204 when no offer of theirs applies to the caller, which is the Owner's case for two of them.
+            Assert.True(answer.StatusCode is HttpStatusCode.OK or HttpStatusCode.NoContent, $"{path}: {answer.StatusCode} {answer.Body}");
             Assert.All(foreign, identity => Assert.DoesNotContain(identity, answer.Body, StringComparison.OrdinalIgnoreCase));
+            answered.Add(answer.Body);
         }
+
+        // Anchor: the first Space's own Invitation, Member and offer are in what was read, so the second Space's
+        // equivalents could have appeared in the same lists.
+        Assert.All(enumeration.FirstIdentities, identity => Assert.Contains(answered, body => body.Contains(identity, StringComparison.OrdinalIgnoreCase)));
+
+        await CaseRun.AssertLogSliceHoldsNoSecretAsync(world, cursor, refusedSpace: null);
     }
 
     private static async Task<IReadOnlyList<HostEndpoint>> SweptRoutesAsync() =>
@@ -235,7 +237,6 @@ public sealed class SurfaceParityTests(IsolationWorldFixture fixture) : IClassFi
         var sessionRefusals = between.Skip(before.Count).ToList();
         var tokenRefusals = after.Skip(between.Count).ToList();
         var failures = AgainstTheMatrix(label, session, sessionRefusals, refused, capability).ToList();
-
         failures.AddRange(ApiNarrowings.Names(route.Method, route.Pattern)
             ? await AgainstNoCredentialAsync(world, label, method, path, token, tokenRefusals)
             : Agreement(label, session, token, sessionRefusals, tokenRefusals));

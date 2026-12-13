@@ -30,16 +30,6 @@ namespace Yello.Tests.Slices.Tasks;
 /// </remarks>
 public sealed partial class TaskEndpointTests
 {
-    private const string PositionRefusalRed =
-        "red: AC5 - the Task create, edit, project-move and bulk-move bodies ignore a position member today instead of refusing it";
-
-    private const string UnexpectedFailureRed =
-        "red: AC7 - an unhandled exception answers 500 with no body today; there is no exception handler or problem type for it";
-
-    // Stand-in for ProblemTypes.UnexpectedFailure, which does not exist yet: replace the literal with the property when
-    // the type is added, so the case reads the contract and not its own copy.
-    private const string UnexpectedFailureType = "urn:yello:problem:unexpected-failure";
-
     private static readonly string[] PositionMembers = ["positionKey", "PositionKey", "POSITIONKEY", "afterTaskId", "AfterTaskID"];
 
     /// <summary>
@@ -114,7 +104,7 @@ public sealed partial class TaskEndpointTests
     /// <param name="body">Which body.</param>
     /// <param name="surface">The surface it is sent on.</param>
     /// <returns>A task.</returns>
-    [Theory(Skip = PositionRefusalRed)]
+    [Theory]
     [MemberData(nameof(PositionBodies))]
     [Trait("Requirement", "FR-35")]
     [Trait("Requirement", "C-5")]
@@ -174,7 +164,7 @@ public sealed partial class TaskEndpointTests
     /// stack, Space, Task title or id; the Host's log still records the exception.
     /// </summary>
     /// <returns>A task.</returns>
-    [Fact(Skip = UnexpectedFailureRed)]
+    [Fact]
     [Trait("Requirement", "NFR-5")]
     [Trait("Requirement", "AR-34")]
     [Trait("Requirement", "AD-4")]
@@ -215,7 +205,7 @@ public sealed partial class TaskEndpointTests
         {
             Assert.True(answer.StatusCode == HttpStatusCode.InternalServerError, $"{surface}: {answer.StatusCode} {answer.Body}");
             Assert.StartsWith("application/problem+json", answer.ContentType ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(UnexpectedFailureType, Problem(answer)?.Type);
+            Assert.Equal(ProblemTypes.UnexpectedFailure, Problem(answer)?.Type);
 
             foreach (var secret in new[] { "Forced failure", title, owner.SpaceId.ToString("D"), taskId.ToString("D"), "   at ", "Exception" })
             {
@@ -227,8 +217,10 @@ public sealed partial class TaskEndpointTests
         Assert.Equal(DetailOf(answers[IsolationSurface.Session]), DetailOf(answers[IsolationSurface.ApiToken]));
         Assert.False(string.IsNullOrWhiteSpace(DetailOf(answers[IsolationSurface.Session])));
 
-        // The failure is not swallowed: the Host still logged it, once per request.
-        Assert.Equal(2, CountOf(log, "Forced failure after the Task row write."));
+        // The failure is not swallowed: the framework's exception middleware still logged it, once per request. The
+        // trigger makes EF's OUTPUT-clause update fail before the trigger's own THROW runs, so the logged exception is
+        // EF's, not the trigger's message.
+        Assert.Equal(2, CountOf(log, "An unhandled exception has occurred while executing the request."));
         Assert.DoesNotContain(title, log, StringComparison.Ordinal);
     }
 
