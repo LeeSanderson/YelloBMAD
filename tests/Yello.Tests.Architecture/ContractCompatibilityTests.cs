@@ -21,7 +21,7 @@ namespace Yello.Tests.Architecture;
 [Trait("Requirement", "FR-37")]
 [Trait("Requirement", "AD-19")]
 [Trait("Requirement", "C-2")]
-public sealed class ContractCompatibilityTests
+public sealed partial class ContractCompatibilityTests
 {
     private const string ProjectsRoute = "/api/v1/spaces/{spaceId:guid}/projects";
 

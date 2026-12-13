@@ -12,6 +12,7 @@ namespace Yello.Tests.Architecture;
 /// <param name="Limits">Every input limit, read from its source constant.</param>
 /// <param name="Frames">Every sync frame type, by its <c>type</c>, with its JSON members.</param>
 /// <param name="InputShapes">Every contract type a request body reaches inside it, by name, with its JSON members.</param>
+/// <param name="Headers">Every request header the API reads and every response header it promises.</param>
 internal sealed record ContractSnapshot(
     int Version,
     IReadOnlyList<SnapshotRoute> Routes,
@@ -20,7 +21,8 @@ internal sealed record ContractSnapshot(
     IReadOnlyList<SnapshotVocabulary> Vocabularies,
     IReadOnlyList<SnapshotLimit> Limits,
     IReadOnlyList<SnapshotShape> Frames,
-    IReadOnlyList<SnapshotShape>? InputShapes = null);
+    IReadOnlyList<SnapshotShape>? InputShapes = null,
+    IReadOnlyList<SnapshotHeader>? Headers = null);
 
 /// <summary>
 /// One mapped route.
@@ -69,6 +71,13 @@ internal sealed record SnapshotVocabulary(string Name, IReadOnlyList<string> Val
 /// <param name="Name">Its source constant, for example <c>TaskTitle.MaxLength</c>.</param>
 /// <param name="Maximum">The largest value accepted.</param>
 internal sealed record SnapshotLimit(string Name, int Maximum);
+
+/// <summary>
+/// A header the API reads or promises.
+/// </summary>
+/// <param name="Name">The header's name, read from its constant in <c>Yello.Contracts</c>.</param>
+/// <param name="Direction"><c>request</c> for a header the API reads, <c>response</c> for one it promises.</param>
+internal sealed record SnapshotHeader(string Name, string Direction);
 
 /// <summary>
 /// The four ways a change breaks a live version.

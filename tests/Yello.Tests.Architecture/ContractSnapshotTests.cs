@@ -28,7 +28,7 @@ namespace Yello.Tests.Architecture;
 [Trait("Requirement", "FR-37")]
 [Trait("Requirement", "AD-19")]
 [Trait("Requirement", "C-1")]
-public sealed class ContractSnapshotTests
+public sealed partial class ContractSnapshotTests
 {
     /// <summary>
     /// The readers the Host runs on a document body, each with the request record it reads, where one exists.

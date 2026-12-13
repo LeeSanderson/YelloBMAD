@@ -575,6 +575,52 @@ and does not wait for answers.
   `Yello.Contracts/Idempotency.cs`, `Yello.Contracts/ProblemTypes.cs`, `infra/modules/monitoring.bicep`,
   `infra/modules/containers.bicep`, `tests/Yello.Tests.Shared/HostProcess.cs`.
 
+### ATDD artifacts - red-phase scaffolds already in the tree
+
+- **Checklist:** `_bmad-output/test-artifacts/atdd-checklist-8-3-rate-limit-per-token-without-duplicating-writes.md`.
+  It lists the open-question dependencies, every placeholder and assumed name, and the schema constraints checked.
+- **Scaffolds** (each count is the reported methods; a skipped theory reports once):
+
+  | File | Cases | ACs | Today |
+  |---|---|---|---|
+  | `tests/Yello.Tests.Slices/Deployment/TokenRateLimitTests.cs` (new, no DB) | 6 | AC1, AC2, AC6, AC7 | 6 skipped |
+  | `tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.RateLimit.cs` | 7 | AC1, AC2, AC3, AC6, AC7 | 1 green, 6 skipped |
+  | `tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.RetryRaces.cs` | 2 | AC4, AC5 | 1 green, 1 skipped |
+  | `tests/Yello.Tests.Slices/Spaces/ResolveActiveSpace/ActiveSpaceEndpointTests.CreateSpaceRetry.cs` | 2 | AC4 | 1 green, 1 skipped |
+  | `tests/Yello.Tests.Slices/Tasks/UnreadableBodyTests.cs` (3 added) | 3 | AC5 | 1 green, 2 skipped |
+  | `tests/Yello.Tests.Isolation/IsolationCaseListTests.Idempotency.cs` (no DB) | 7 (gate 1, oracle 6) | AC4 | 7 green |
+  | `tests/Yello.Tests.Architecture/ContractCompatibilityTests.RateLimits.cs` | 6 (4 rows, 2 skipped theories) | AC8 | 4 green, 2 skipped |
+  | `tests/Yello.Tests.Architecture/ContractSnapshotTests.RateLimits.cs` | 4 | AC8 | 4 skipped |
+  | `tests/Yello.Tests.Architecture/OperationsRecordTests.RateLimits.cs` | 1 | AC1, AC6, AC10 | 1 skipped |
+
+  Supporting code:
+  - `tests/Yello.Tests.Slices/Deployment/TokenRateLimitStandIns.cs`: throwing stand-ins for the product members, a test clock and the names.
+  - `ContractSnapshot.cs`: an optional `Headers` member and `SnapshotHeader`.
+  - `ContractSnapshotTests` and `ContractCompatibilityTests` are now `partial`.
+- **Green today (standing gates):**
+  - a bearer that matches no Token is `401` past the limit, never `429`;
+  - an abandoned keyed create, retried, is applied exactly once;
+  - a creation that loses its key below the bound rolls back its Space, Membership and Statuses (ledger `:701`);
+  - a readable keyed body keeps its fingerprint and its content;
+  - the Isolation idempotency coverage gate and its oracle;
+  - the problem-type and key-length compatibility rows.
+- **Q6 placement.** The repeated key lookup goes on the bound-refusal path only. If it is repeated after every count,
+  the loser below the bound replays, so the rollback case and
+  `A_concurrent_first_use_of_one_key_is_applied_once_and_the_loser_answered_409` turn red.
+- **Activation order** (the riskiest assumption first):
+  1. `ProjectEndpointTests.Two_first_uses_of_one_key_at_one_below_the_bound_both_answer_the_one_creation`, then its
+     Space twin. Keep the two below-the-bound gates green.
+  2. `TokenRateLimitTests`: the partition and setting cases.
+  3. `A_Token_over_its_limit_...`, with the `HostProcess` raise (T1).
+  4. `One_Tokens_limit_leaves_...`, then the two AC3 retries.
+  5. The throttle facts and the log cases.
+  6. The `UnreadableBodyTests` keyed cases.
+  7. `ContractCompatibilityTests.RateLimits` header rows, then `ContractSnapshotTests.RateLimits`, then the re-baseline
+     and the plants.
+  8. `OperationsRecordTests.RateLimits`.
+- Activate one at a time, confirm it fails for the stated reason, then implement. A scaffold that is wrong is corrected
+  and the correction recorded in the Debug Log, not deleted.
+
 ## Dev Agent Record
 
 ### Agent Model Used
