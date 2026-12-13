@@ -124,5 +124,9 @@ public static class TaskAssigneeEndpoints
         {
             return null;
         }
+        catch (BadHttpRequestException)
+        {
+            return null;
+        }
     }
 }

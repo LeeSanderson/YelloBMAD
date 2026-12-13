@@ -13,7 +13,7 @@ namespace Yello.Tests.Isolation;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Why beside the gap gates.</b> GATE-001 proves every row states every surface; it cannot tell a row that says
+/// <b>Why beside the gap gates.</b> The surface-gap gate proves every row states every surface; it cannot tell a row that says
 /// <c>Session: 200, ApiToken: 401</c> on the move, which is right, from the same row on a Project rename, which is a gap.
 /// The report below makes that difference a rule with a name.
 /// </para>

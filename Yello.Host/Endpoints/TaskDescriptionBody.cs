@@ -53,7 +53,16 @@ internal static class TaskDescriptionBody
             return (null, TooLarge());
         }
 
-        var body = await ReadCappedAsync(request.Body, cancellationToken).ConfigureAwait(false);
+        byte[]? body;
+
+        try
+        {
+            body = await ReadCappedAsync(request.Body, cancellationToken).ConfigureAwait(false);
+        }
+        catch (BadHttpRequestException)
+        {
+            return (null, Invalid());
+        }
 
         if (body is null)
         {

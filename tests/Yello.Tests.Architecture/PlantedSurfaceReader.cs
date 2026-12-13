@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Net.Http.Headers;
 
 namespace Yello.Tests.Architecture;
 
@@ -23,6 +24,27 @@ internal static class PlantedSurfaceReader
     /// <param name="request">The request.</param>
     /// <returns>Whether a bearer was sent.</returns>
     public static bool ReadsTheHeaderByName(HttpRequest request) => request.Headers["Authorization"].Count > 0;
+
+    /// <summary>
+    /// Reads the bearer by the framework's header name, a field load rather than a literal.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <returns>Whether a bearer was sent.</returns>
+    public static bool ReadsTheHeaderByTheFrameworksName(HttpRequest request) => request.Headers[HeaderNames.Authorization].Count > 0;
+
+    /// <summary>
+    /// Reads the raw cookie header through the header dictionary's own property.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <returns>Whether any cookie was sent.</returns>
+    public static bool ReadsTheCookieHeader(HttpRequest request) => request.Headers.Cookie.Count > 0;
+
+    /// <summary>
+    /// Reads the raw cookie header by the framework's header name.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <returns>Whether any cookie was sent.</returns>
+    public static bool ReadsTheCookieHeaderByTheFrameworksName(HttpRequest request) => request.Headers[HeaderNames.Cookie].Count > 0;
 
     /// <summary>
     /// Reads the Session cookie.

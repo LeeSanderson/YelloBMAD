@@ -4,7 +4,7 @@ baseline_commit: 4ba029b3e4796d3b9239097dc354afc7d088bd6b
 
 # Story 8.1: Read and write Projects and Tasks over the API
 
-Status: review
+Status: done
 
 Epic: 8 — Drive Yello from a script (the first of three stories)
 Story key: `8-1-read-and-write-projects-and-tasks-over-the-api`
@@ -256,6 +256,44 @@ so that automation is a first-class surface rather than a side door.
     project-move and bulk-move classes, and the forced-failure classes touched.
   - [x] Then **one** full run without the browser suite (`-p:YelloSkipBrowserSuite=true`, `--max-parallel-test-modules 1`),
     in the background, logged to `artifacts/test-runs/8-1-read-and-write-projects-and-tasks-over-the-api-develop.log`.
+
+### Review Findings
+
+Code review 2026-12-13 (Blind Hunter, Edge Case Hunter, Acceptance Auditor; diff `6029cc8..bd934ac`). 44 raw findings,
+31 after de-duplication: 6 patched, 18 deferred as low, 7 dismissed, no decisions.
+
+- [x] [Review][Patch] A body Kestrel cannot read to its end (over its size limit, or cut short) now reached the new exception handler as `500 unexpected-failure` instead of Kestrel's `400`/`413`; every Host body reader now answers it as the route's own `400`, as `AntiforgeryRequirement` already did [Yello.Host/Endpoints/ProjectEndpoints.cs:211, TaskEditBody.cs, TaskProjectMoveBody.cs, TaskMoveBody.cs, TaskAssigneeEndpoints.cs, TaskDescriptionBody.cs:56, OwnershipOfferEndpoints.cs, ApiTokenEndpoints.cs; new tests/Yello.Tests.Slices/Tasks/UnreadableBodyTests.cs]
+- [x] [Review][Patch] The parity sweep passed a cell where both surfaces crashed alike, because the unexpected-failure type is catalogued; a `5xx` now fails the cell [tests/Yello.Tests.Isolation/SurfaceParityTests.cs:239]
+- [x] [Review][Patch] The parity sweep did not fail an allowed write that succeeded on a random id or `{}`, so a new route acting on its own world would pass unnamed; it now fails until named in `CitedMutations` [tests/Yello.Tests.Isolation/SurfaceParityTests.cs:239]
+- [x] [Review][Patch] The unhandled-`500` case's secret probes could not catch a handler that echoed EF's exception message; the body is now pinned whole (members, title, detail) [tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.ApiParity.cs:216]
+- [x] [Review][Patch] The surface-branch IL gate missed `Headers[HeaderNames.Authorization]` (a field load) and the raw `Cookie` header; both are caught, with three new oracle shapes [tests/Yello.Tests.Architecture/SurfaceBranchGateTests.cs:47, PlantedSurfaceReader.cs]
+- [x] [Review][Patch] Comments the diff added or changed carried ids or ledger references: "MOV-14 (FR-35, C-5)", "GATE-001", "the sweep entries of the deferred ledger", "(open question 5 (a))" [TaskEndpointTests.Move.cs:703, IsolationCaseListTests.Parity.cs:16, SurfaceParityTests.cs:33, TaskEditBody.cs:19]
+- [x] [Review][Defer] The 500 answer loses HSTS (`Response.Clear` wipes it), routing exceptions still escape bodiless, and the comment "outside everything that can throw" overstates [Yello.Host/Program.cs:353] — deferred, low severity
+- [x] [Review][Defer] The assignee and description-change bodies still ignore a position member (the AC names four bodies; the spine's wording reads wider) [Yello.Host/Endpoints/TaskAssigneeEndpoints.cs:112] — deferred, low severity
+- [x] [Review][Defer] Read members (`projectId`, `title`, ...) match exactly while forbidden members match in any case; create binds case-insensitively [Yello.Host/Endpoints/TaskProjectMoveBody.cs:93] — deferred, low severity
+- [x] [Review][Defer] The sweep strips a `traceId` no body carries, and the 500 case's comment still says the bodies may differ by one [tests/Yello.Tests.Isolation/SurfaceParityTests.cs:56] — deferred, low severity
+- [x] [Review][Defer] The rewritten Token Status-PATCH gate keeps a vacuous `Assert.NotEqual(chosen, key)` and checks only the Doing column after the refusal [tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.Move.cs:753] — deferred, low severity
+- [x] [Review][Defer] The problem-type gate's vacuity guard needs only one non-2xx answer [tests/Yello.Tests.Isolation/SurfaceParityTests.cs:137] — deferred, low severity
+- [x] [Review][Defer] A cited mutation's citation is checked by row id only; the leave cites one Viewer row for all four Roles [tests/Yello.Tests.Isolation/SurfaceParityTests.cs:224] — deferred, low severity
+- [x] [Review][Defer] The IL gate exempts whole namespaces and classes (`Yello.Host.ApiTokens`, `AccountEndpoints`, `Program`) by prefix [tests/Yello.Tests.Architecture/SurfaceBranchGateTests.cs:34] — deferred, low severity
+- [x] [Review][Defer] The gap report's "the-Token-itself" rule is keyed on the Token cell's shape, and no synthetic row proves the narrowing rule bites on a non-narrowing route [tests/Yello.Tests.Isolation/IsolationCaseListTests.Parity.cs:169] — deferred, low severity
+- [x] [Review][Defer] The Token-admission gate checks the test's copy of the admission rule, not `ApiTokenAuthentication.AdmitsTokens`; the Account-route Token rows are the behavioural guard [tests/Yello.Tests.Isolation/HostRouteTable.cs] — deferred, low severity
+- [x] [Review][Defer] The enumeration case's foreign list omits the other Space's Status ids and the Owner's own Membership there [tests/Yello.Tests.Isolation/SurfaceParityTests.cs:176] — deferred, low severity
+- [x] [Review][Defer] Two sweep vacuity guards hold by construction (`routes.Count == cells.Count`; per-capability only for the Owner) [tests/Yello.Tests.Isolation/SurfaceParityTests.cs:328] — deferred, low severity
+- [x] [Review][Defer] The problem-type gate covers the sweep, not the isolation rows' Token cells [tests/Yello.Tests.Isolation/SurfaceParityTests.cs:113] — deferred, low severity
+- [x] [Review][Defer] The eight tightened `500` assertions check the type by substring [tests/Yello.Tests.Slices/Projects/ProjectEndpointTests.SpaceDefaults.cs] — deferred, low severity
+- [x] [Review][Defer] The Development exception path (handler inside the developer page) is untested and not recorded as untested [Yello.Host/Program.cs:353] — deferred, low severity
+- [x] [Review][Defer] The 500 case counts the framework's generic log line, not the exception's type [tests/Yello.Tests.Slices/Tasks/TaskEndpointTests.ApiParity.cs:226] — deferred, low severity
+- [x] [Review][Defer] The problem-type theory lacks the `AR-34` trait [tests/Yello.Tests.Isolation/SurfaceParityTests.cs:112] — deferred, low severity
+- [x] [Review][Defer] An `Idempotency-Key` request with a cut-short body still answers `500` from the fingerprint's body hash [Yello.Host/Spaces/IdempotentResponses.cs:75] — deferred, low severity
+
+Dismissed (7): create's position refusal reusing `invalid-task-edit` (decided by Q2 (a)); ledger owners `epic 8` and `UX`
+(valid owners for this cycle); `EnvelopeLoadTests`' ledger references (pre-existing sentence, one word added); the
+conventions heading "added by story 8.1" (the document's own convention); analyzer-required `<param>` docs; "(AD-4)" in
+an assertion message (not a comment); `Deserialize` throwing other than `JsonException` (not reachable for the contract).
+
+The rewritten Token Status-PATCH gate matches Q2 (a): the Session-only Board move (`TaskMoveBody`) is untouched, and the
+client sends `afterTaskId` only on that move.
 
 ## Ledger entries carried in (`deferred-work.md`, line numbers as of `d32ddff`)
 
@@ -705,3 +743,9 @@ Modified (records):
 - 2026-12-13: Developed. Position members refused on every Token-reachable Task body; unhandled exceptions answered
   as a content-free `500 unexpected-failure` problem; parity sweep, problem-type gate and enumeration case activated;
   spine note under AD-4; "API parity" conventions; ledger `:419` and `:432` closed, `:1140` partly closed.
+- 2026-12-13: Code review. Six patches: an unreadable body is each reader's own `400`, not a `500` (new
+  `UnreadableBodyTests`); the sweep fails a `5xx` cell and an allowed write that succeeded; the `500` body is pinned whole;
+  the IL gate catches `HeaderNames` field loads and the raw `Cookie` header; four comments cleaned. 18 low findings
+  ledgered. Full run with the browser suite: 4,056 total, 4,037 passed, 1 failed, 18 skipped
+  (`artifacts/test-runs/8-1-read-and-write-projects-and-tasks-over-the-api-review.log`); the one failure, a sync `4403`
+  browser timeout, passed alone with its class (68/68, `...-review-rerun.log`). Status done.

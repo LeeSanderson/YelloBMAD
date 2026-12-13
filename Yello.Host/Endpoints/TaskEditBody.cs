@@ -16,7 +16,7 @@ namespace Yello.Host.Endpoints;
 /// Status refused).
 /// </para>
 /// <para>
-/// <b>Every refusal is a <c>400</c> with a stable type per field</b> (open question 5 (a)), never a
+/// <b>Every refusal is a <c>400</c> with a stable type per field</b>, never a
 /// <c>500</c>, and none echoes what was sent. A member this route does not read is ignored, except a position
 /// member, which is refused as <c>invalid-task-edit</c>; a body naming none of the four is refused.
 /// </para>
@@ -185,6 +185,10 @@ internal static partial class TaskEditBody
             return await JsonDocument.ParseAsync(request.Body, default, cancellationToken).ConfigureAwait(false);
         }
         catch (JsonException)
+        {
+            return null;
+        }
+        catch (BadHttpRequestException)
         {
             return null;
         }

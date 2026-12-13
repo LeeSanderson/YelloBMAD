@@ -197,8 +197,13 @@ internal static class JsonRequestBody
     /// <summary>
     /// Reads a body, or <c>null</c> for one that is not JSON, does not parse, or names a charset the
     /// runtime does not know (which <c>ReadFromJsonAsync</c> reports as an
-    /// <see cref="InvalidOperationException"/>).
+    /// <see cref="InvalidOperationException"/>), or cannot be read to its end.
     /// </summary>
+    /// <remarks>
+    /// Kestrel raises <see cref="BadHttpRequestException"/> for a body over its size limit or one that ends early. That is
+    /// the caller's fault, so it is the route's own refusal; escaping, it would reach the exception handler as a
+    /// <c>500</c>. Every Host body reader catches it for the same reason.
+    /// </remarks>
     /// <param name="request">The request.</param>
     /// <param name="type">The contract to read.</param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
@@ -215,6 +220,10 @@ internal static class JsonRequestBody
             return await request.ReadFromJsonAsync(type, cancellationToken).ConfigureAwait(false);
         }
         catch (JsonException)
+        {
+            return null;
+        }
+        catch (BadHttpRequestException)
         {
             return null;
         }

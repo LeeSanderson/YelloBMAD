@@ -700,7 +700,7 @@ public sealed partial class TaskEndpointTests
     }
 
     /// <summary>
-    /// MOV-14 (FR-35, C-5) - over a Token, a Status <c>PATCH</c> that also carries a <c>positionKey</c> is refused
+    /// Over a Token, a Status <c>PATCH</c> that also carries a <c>positionKey</c> is refused
     /// <c>400 invalid-task-edit</c> and moves nothing, so the caller learns its position was not written; the same
     /// <c>PATCH</c> without the key moves the Task to the <b>end</b> of its new column, a placement the server chooses.
     /// </summary>

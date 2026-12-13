@@ -82,6 +82,10 @@ internal static class TaskMoveBody
         {
             return null;
         }
+        catch (BadHttpRequestException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

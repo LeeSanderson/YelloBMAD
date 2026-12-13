@@ -245,5 +245,9 @@ public static class OwnershipOfferEndpoints
         {
             return null;
         }
+        catch (BadHttpRequestException)
+        {
+            return null;
+        }
     }
 }

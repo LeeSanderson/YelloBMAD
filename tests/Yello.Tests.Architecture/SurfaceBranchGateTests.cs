@@ -48,6 +48,7 @@ public sealed class SurfaceBranchGateTests
     [
         ("Microsoft.AspNetCore.Http.HttpRequest", "get_Cookies"),
         ("Microsoft.AspNetCore.Http.IHeaderDictionary", "get_Authorization"),
+        ("Microsoft.AspNetCore.Http.IHeaderDictionary", "get_Cookie"),
         ("System.Security.Principal.IIdentity", "get_AuthenticationType"),
         ("System.Security.Claims.ClaimsIdentity", "get_AuthenticationType"),
         ("Microsoft.AspNetCore.Authentication.AuthenticationHttpContextExtensions", "AuthenticateAsync"),
@@ -61,7 +62,10 @@ public sealed class SurfaceBranchGateTests
     ];
 
     // A constant is inlined at its use, so the Token scheme's names arrive as string literals, never as member reads.
-    private static readonly string[] CredentialLiterals = ["Authorization", "Yello.ApiToken", "Yello.Credential", "yello_session"];
+    private static readonly string[] CredentialLiterals = ["Authorization", "Cookie", "Yello.ApiToken", "Yello.Credential", "yello_session"];
+
+    // The framework's header names are static readonly fields, not constants, so a read through them is a field load.
+    private static readonly string[] CredentialHeaderFields = ["Authorization", "Cookie"];
 
     /// <summary>
     /// No Host or Infrastructure type outside the named readers reads the scheme, the authentication type, the
@@ -109,7 +113,10 @@ public sealed class SurfaceBranchGateTests
         {
             nameof(PlantedSurfaceReader.ReadsTheHeader),
             nameof(PlantedSurfaceReader.ReadsTheHeaderByName),
+            nameof(PlantedSurfaceReader.ReadsTheHeaderByTheFrameworksName),
             nameof(PlantedSurfaceReader.ReadsTheCookie),
+            nameof(PlantedSurfaceReader.ReadsTheCookieHeader),
+            nameof(PlantedSurfaceReader.ReadsTheCookieHeaderByTheFrameworksName),
             nameof(PlantedSurfaceReader.ReadsTheAuthenticationType),
             nameof(PlantedSurfaceReader.AuthenticatesAgainAsync),
             nameof(PlantedSurfaceReader.NamesTheTokenScheme),
@@ -132,6 +139,7 @@ public sealed class SurfaceBranchGateTests
     {
         MethodReference called => CredentialMembers.Exists(member => member.Name == called.Name && member.DeclaringType == called.DeclaringType.FullName),
         string literal => CredentialLiterals.Contains(literal, StringComparer.OrdinalIgnoreCase),
+        FieldReference field => field.DeclaringType.FullName == "Microsoft.Net.Http.Headers.HeaderNames" && CredentialHeaderFields.Contains(field.Name, StringComparer.Ordinal),
         _ => false,
     };
 

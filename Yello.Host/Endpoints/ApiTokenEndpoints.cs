@@ -134,6 +134,10 @@ public static class ApiTokenEndpoints
         {
             return null;
         }
+        catch (BadHttpRequestException)
+        {
+            return null;
+        }
         catch (InvalidOperationException)
         {
             return null;

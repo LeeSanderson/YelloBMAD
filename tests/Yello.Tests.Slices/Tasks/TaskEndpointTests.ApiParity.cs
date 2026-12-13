@@ -213,9 +213,17 @@ public sealed partial class TaskEndpointTests
             }
         }
 
-        // One fixed detail: the two surfaces' bodies differ at most by their trace id.
-        Assert.Equal(DetailOf(answers[IsolationSurface.Session]), DetailOf(answers[IsolationSurface.ApiToken]));
-        Assert.False(string.IsNullOrWhiteSpace(DetailOf(answers[IsolationSurface.Session])));
+        // The exception that reaches the handler is EF's, whose message names none of the probes above, so the body is
+        // pinned whole: one fixed title and detail and no other member, which a handler echoing the exception would break.
+        foreach (var answer in answers.Values)
+        {
+            using var document = JsonDocument.Parse(answer.Body);
+            var root = document.RootElement;
+
+            Assert.Equal(["detail", "status", "title", "type"], root.EnumerateObject().Select(member => member.Name).Order(StringComparer.Ordinal));
+            Assert.Equal("Something went wrong.", root.GetProperty("title").GetString());
+            Assert.Equal("The request could not be completed. Nothing in this answer describes the failure.", root.GetProperty("detail").GetString());
+        }
 
         // The failure is not swallowed: the framework's exception middleware still logged it, once per request. The
         // trigger makes EF's OUTPUT-clause update fail before the trigger's own THROW runs, so the logged exception is
@@ -285,13 +293,6 @@ public sealed partial class TaskEndpointTests
     private static string Ids(JsonElement tasks) =>
         string.Join(",", tasks.EnumerateArray().Select(task =>
             $"{task.GetProperty("id").GetGuid():D}/{(task.TryGetProperty("positionKey", out var key) && key.GetString() is { Length: > 0 } value ? value : "no-key")}"));
-
-    private static string? DetailOf(WireResponse answer)
-    {
-        using var document = JsonDocument.Parse(answer.Body);
-
-        return document.RootElement.TryGetProperty("detail", out var detail) ? detail.GetString() : null;
-    }
 
     private static int CountOf(string text, string value)
     {

@@ -126,6 +126,10 @@ internal static class TaskProjectMoveBody
         {
             return null;
         }
+        catch (BadHttpRequestException)
+        {
+            return null;
+        }
     }
 
     private static IResult InvalidMove() =>

@@ -31,8 +31,8 @@ namespace Yello.Tests.Isolation;
 /// </para>
 /// <para>
 /// <b>What is compared.</b> Status, problem <c>type</c>, body bytes with the <c>traceId</c> removed, and the refusal rows each
-/// request added (kind and capability). Headers are not compared: the Role header's presence on a refusal stays with the
-/// sweep entries of the deferred ledger.
+/// request added (kind and capability). Headers are not compared, so the Role header's presence on a refusal is not proven
+/// here.
 /// </para>
 /// <para>
 /// <b>One world per Role row</b> on the class's one database and Host: four Accounts joined through the product. The
@@ -237,6 +237,7 @@ public sealed class SurfaceParityTests(IsolationWorldFixture fixture) : IClassFi
         var sessionRefusals = between.Skip(before.Count).ToList();
         var tokenRefusals = after.Skip(between.Count).ToList();
         var failures = AgainstTheMatrix(label, session, sessionRefusals, refused, capability).ToList();
+        failures.AddRange(NonDestructive(label, method, session));
         failures.AddRange(ApiNarrowings.Names(route.Method, route.Pattern)
             ? await AgainstNoCredentialAsync(world, label, method, path, token, tokenRefusals)
             : Agreement(label, session, token, sessionRefusals, tokenRefusals));
@@ -267,6 +268,21 @@ public sealed class SurfaceParityTests(IsolationWorldFixture fixture) : IClassFi
         else
         {
             // Allowed and answered without a refusal: the in-Space not-found, the route's own 400, or a read.
+        }
+    }
+
+    // Both surfaces crashing alike would agree byte for byte, and the unexpected-failure type is catalogued, so a 5xx is
+    // refused here rather than passed as parity. A write that succeeds on a random id or {} acted on the sweep's own world.
+    private static IEnumerable<string> NonDestructive(string label, HttpMethod method, WireResponse answer)
+    {
+        if (answer.StatusCode >= HttpStatusCode.InternalServerError)
+        {
+            yield return $"{label}: the Session got a server failure {answer.StatusCode} {answer.Body}";
+        }
+
+        if (method != HttpMethod.Get && answer.StatusCode < HttpStatusCode.MultipleChoices)
+        {
+            yield return $"{label}: a write succeeded ({answer.StatusCode}) on a target that matches nothing; name it in {nameof(CitedMutations)} with a citation";
         }
     }
 
