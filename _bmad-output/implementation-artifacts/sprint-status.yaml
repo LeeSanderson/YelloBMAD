@@ -153,6 +153,6 @@ development_status:
   # Epic 8: Drive Yello from a script
   epic-8: in-progress
   8-1-read-and-write-projects-and-tasks-over-the-api: done
-  8-2-version-the-api-and-deprecate-predictably: backlog
+  8-2-version-the-api-and-deprecate-predictably: ready-for-dev
   8-3-rate-limit-per-token-without-duplicating-writes: backlog
   epic-8-retrospective: optional
