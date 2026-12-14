@@ -9,6 +9,108 @@ using Yello.Tests.Shared;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The list as the browser sends it: the Session's cookie, a <c>GET</c>, the cursor when one is given.
+    /// </summary>
+    internal static Task<WireResponse> ListMembershipsAsync(WireSession session, Guid spaceId, string? after = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Get, MembershipRoutes.MembershipsOf(spaceId, after), content: null, NoKey, withAntiforgeryToken: false);
+
+    /// <summary>
+    /// The Role change as the browser sends it: the Session's cookie and anti-forgery header, <c>{ role }</c>, and an
+    /// <c>Idempotency-Key</c> when one is given.
+    /// </summary>
+    internal static Task<WireResponse> ChangeRoleOverWireAsync(WireSession session, Guid spaceId, Guid membershipId, string? role, string? key = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Patch, MembershipRoutes.MembershipOf(spaceId, membershipId), MembershipWire.ChangeBody(role), KeyHeaders(key));
+
+    /// <summary>
+    /// Every page of the list, following <c>nextAfter</c> until it is absent; stops at the first answer that is not a
+    /// <c>200</c> (returned as the last element, for the assertion to state) or after ten pages.
+    /// </summary>
+    internal static async Task<IReadOnlyList<WireResponse>> EveryListPageAsync(WireSession session, Guid spaceId)
+    {
+        var pages = new List<WireResponse>();
+        string? after = null;
+        var more = true;
+
+        while (more)
+        {
+            var page = await ListMembershipsAsync(session, spaceId, after);
+
+            pages.Add(page);
+            after = page.StatusCode == HttpStatusCode.OK ? MembershipWire.ParsePage(page.Body).NextAfter : null;
+            more = after is not null && pages.Count < 10;
+        }
+
+        return pages;
+    }
+
+    /// <summary>
+    /// A fresh Account registered with <paramref name="displayName"/> at <paramref name="address"/> and signed in, which
+    /// joins the Space <paramref name="into"/> names at <paramref name="role"/> through the product: its issuer (an Owner
+    /// or Admin there) issues an Invitation through 4.1's route, the token is read from the email, and the new Account
+    /// accepts it through 4.3's route. Its anti-forgery token is fetched after sign-in.
+    /// </summary>
+    /// <returns>The joined Account's Session.</returns>
+    internal static async Task<WireSession> JoinedThroughTheProductAsync(
+        HttpClient client,
+        WireDatabase wire,
+        MailDrop mail,
+        (WireSession Issuer, Guid SpaceId) into,
+        string address,
+        string displayName,
+        string role)
+    {
+        var (issuer, spaceId) = into;
+        var joiner = await RegisteredAndSignedInAsync(client, address, displayName);
+
+        await issuer.FetchAntiforgeryTokenAsync();
+
+        var issued = await IssueAsync(issuer, spaceId, address, role);
+
+        Assert.True(issued.StatusCode == HttpStatusCode.NoContent, $"Issuing through the product: {Described(issued)}");
+
+        var token = InvitationWire.TokenIn(await mail.WaitForEmailToAsync(address));
+
+        await joiner.FetchAntiforgeryTokenAsync();
+
+        var accepted = await AcceptAsync(joiner, token);
+
+        Assert.True(accepted.StatusCode == HttpStatusCode.OK, $"Accepting through the product: {Described(accepted)}");
+        Assert.Single(await wire.InvitationsInAsync(spaceId), row => row.EmailAddress == address && row.State == "Accepted");
+
+        return joiner;
+    }
+
+    /// <summary>
+    /// The S-2 invariant over the case's Spaces (<see cref="WireDatabase.SpacesNotHoldingExactlyOneOwnerAsync"/>): every
+    /// one still holds exactly one Owner Membership.
+    /// </summary>
+    internal static async Task AssertOneOwnerEachAsync(WireDatabase wire, params Guid[] spaceIds)
+    {
+        var broken = await wire.SpacesNotHoldingExactlyOneOwnerAsync(spaceIds);
+
+        Assert.True(broken.Count == 0, "S-2 (AR-12, AD-5): a Space does not hold exactly one Owner - " + string.Join("; ", broken));
+    }
+
+    /// <summary>
+    /// The <c>capability</c> a <c>403</c> body names, or <c>null</c>.
+    /// </summary>
+    internal static string? CapabilityOf(WireResponse response)
+    {
+        using var document = JsonDocument.Parse(response.Body);
+
+        return document.RootElement.TryGetProperty("capability", out var capability) ? capability.GetString() : null;
+    }
+
+    /// <summary>
+    /// The stored form of a Role's stable code: its name (<c>MembershipConfiguration</c>'s <c>HasConversion&lt;string&gt;</c>).
+    /// </summary>
+    internal static string StoredRole(string code) => char.ToUpperInvariant(code[0]) + code[1..];
+}
+
 /// <summary>
 /// Story 4.4 over the wire: the Membership list, <c>GET /api/v1/spaces/{spaceId}/memberships</c> with an optional
 /// <c>after</c> cursor (Q9 (a)), under <c>Capability.ChangeMembershipRole</c> (Lee's Q4 (a): Owner Allowed, Admin
@@ -27,12 +129,12 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// the same case first; a scaffold activated before the route exists fails on that anchor, never passes vacuously.
 /// </para>
 /// <para>
-/// <b>Seeding.</b> Bulk Spaces (60 and 100 Memberships) through <see cref="SeedSpaceHoldingMembershipsAsync"/> (4.3's shape:
+/// <b>Seeding.</b> Bulk Spaces (60 and 100 Memberships) through <see cref="ActiveSpaceEndpointTests.SeedSpaceHoldingMembershipsAsync"/> (4.3's shape:
 /// <c>FK_Membership_Space_SpaceId</c>, <c>FK_Membership_Account_AccountId</c>, <c>AK_Membership_SpaceId_AccountId</c>, one
 /// Owner under <c>UX_Membership_SpaceId_Owner</c>, unique random addresses, the BLOCK AFTER INSERT predicate satisfied by the
 /// unit's Space key), and the Admin who lists beside them through <see cref="WireDatabase.AddMembershipAsync"/> (a 100-row
 /// acceptance would bury the point; recorded). The Member and Viewer whose refusal is the point join through the product:
-/// an Invitation at that Role, accepted (4.3), by <see cref="JoinedThroughTheProductAsync"/>.
+/// an Invitation at that Role, accepted (4.3), by <see cref="ActiveSpaceEndpointTests.JoinedThroughTheProductAsync"/>.
 /// </para>
 /// <para>
 /// <b>Not here:</b> the cross-Space rows on both surfaces (<c>IsolationCases.Memberships.cs</c>), the Role change
@@ -40,7 +142,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// (<c>RefusalBoundaryGateTests.Memberships.cs</c>).
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceMembershipTests
 {
     /// <summary>
     /// AC1, Q8 (a), NFR-8 - the Owner and an Admin each walk every page of a 60-Membership Space: every page answers
@@ -314,102 +416,4 @@ public sealed partial class ActiveSpaceEndpointTests
             Assert.False(log.Contains(secret, StringComparison.OrdinalIgnoreCase), "The Host log holds an address or a display name (AD-23, I-17).");
         }
     }
-
-    /// <summary>
-    /// The list as the browser sends it: the Session's cookie, a <c>GET</c>, the cursor when one is given.
-    /// </summary>
-    private static Task<WireResponse> ListMembershipsAsync(WireSession session, Guid spaceId, string? after = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Get, MembershipRoutes.MembershipsOf(spaceId, after), content: null, NoKey, withAntiforgeryToken: false);
-
-    /// <summary>
-    /// The Role change as the browser sends it: the Session's cookie and anti-forgery header, <c>{ role }</c>, and an
-    /// <c>Idempotency-Key</c> when one is given.
-    /// </summary>
-    private static Task<WireResponse> ChangeRoleOverWireAsync(WireSession session, Guid spaceId, Guid membershipId, string? role, string? key = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Patch, MembershipRoutes.MembershipOf(spaceId, membershipId), MembershipWire.ChangeBody(role), KeyHeaders(key));
-
-    /// <summary>
-    /// Every page of the list, following <c>nextAfter</c> until it is absent; stops at the first answer that is not a
-    /// <c>200</c> (returned as the last element, for the assertion to state) or after ten pages.
-    /// </summary>
-    private static async Task<IReadOnlyList<WireResponse>> EveryListPageAsync(WireSession session, Guid spaceId)
-    {
-        var pages = new List<WireResponse>();
-        string? after = null;
-        var more = true;
-
-        while (more)
-        {
-            var page = await ListMembershipsAsync(session, spaceId, after);
-
-            pages.Add(page);
-            after = page.StatusCode == HttpStatusCode.OK ? MembershipWire.ParsePage(page.Body).NextAfter : null;
-            more = after is not null && pages.Count < 10;
-        }
-
-        return pages;
-    }
-
-    /// <summary>
-    /// A fresh Account registered with <paramref name="displayName"/> at <paramref name="address"/> and signed in, which
-    /// joins the Space <paramref name="into"/> names at <paramref name="role"/> through the product: its issuer (an Owner
-    /// or Admin there) issues an Invitation through 4.1's route, the token is read from the email, and the new Account
-    /// accepts it through 4.3's route. Its anti-forgery token is fetched after sign-in.
-    /// </summary>
-    /// <returns>The joined Account's Session.</returns>
-    private static async Task<WireSession> JoinedThroughTheProductAsync(
-        HttpClient client,
-        WireDatabase wire,
-        MailDrop mail,
-        (WireSession Issuer, Guid SpaceId) into,
-        string address,
-        string displayName,
-        string role)
-    {
-        var (issuer, spaceId) = into;
-        var joiner = await RegisteredAndSignedInAsync(client, address, displayName);
-
-        await issuer.FetchAntiforgeryTokenAsync();
-
-        var issued = await IssueAsync(issuer, spaceId, address, role);
-
-        Assert.True(issued.StatusCode == HttpStatusCode.NoContent, $"Issuing through the product: {Described(issued)}");
-
-        var token = InvitationWire.TokenIn(await mail.WaitForEmailToAsync(address));
-
-        await joiner.FetchAntiforgeryTokenAsync();
-
-        var accepted = await AcceptAsync(joiner, token);
-
-        Assert.True(accepted.StatusCode == HttpStatusCode.OK, $"Accepting through the product: {Described(accepted)}");
-        Assert.Single(await wire.InvitationsInAsync(spaceId), row => row.EmailAddress == address && row.State == "Accepted");
-
-        return joiner;
-    }
-
-    /// <summary>
-    /// The S-2 invariant over the case's Spaces (<see cref="WireDatabase.SpacesNotHoldingExactlyOneOwnerAsync"/>): every
-    /// one still holds exactly one Owner Membership.
-    /// </summary>
-    private static async Task AssertOneOwnerEachAsync(WireDatabase wire, params Guid[] spaceIds)
-    {
-        var broken = await wire.SpacesNotHoldingExactlyOneOwnerAsync(spaceIds);
-
-        Assert.True(broken.Count == 0, "S-2 (AR-12, AD-5): a Space does not hold exactly one Owner - " + string.Join("; ", broken));
-    }
-
-    /// <summary>
-    /// The <c>capability</c> a <c>403</c> body names, or <c>null</c>.
-    /// </summary>
-    private static string? CapabilityOf(WireResponse response)
-    {
-        using var document = JsonDocument.Parse(response.Body);
-
-        return document.RootElement.TryGetProperty("capability", out var capability) ? capability.GetString() : null;
-    }
-
-    /// <summary>
-    /// The stored form of a Role's stable code: its name (<c>MembershipConfiguration</c>'s <c>HasConversion&lt;string&gt;</c>).
-    /// </summary>
-    private static string StoredRole(string code) => char.ToUpperInvariant(code[0]) + code[1..];
 }

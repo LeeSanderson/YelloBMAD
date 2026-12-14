@@ -15,6 +15,46 @@ using Yello.Tests.Shared;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    internal static readonly bool[] BothSurfaces = [false, true];
+
+    internal static readonly string[] LowerRoles = ["member", "viewer"];
+
+    /// <summary>
+    /// The actor's reads on one surface each answer <c>200</c> carrying its Role, and a Project create answers what the
+    /// matrix decides (<c>201</c> or <c>403</c>) carrying it too.
+    /// </summary>
+    internal static async Task ExpectEchoesAsync(List<string> failures, Guid spaceId, IReadOnlyList<string> reads, MatrixActor actor, bool viaToken)
+    {
+        var expected = StableCode.Of(actor.Role);
+        var surface = viaToken ? "Token" : "Session";
+
+        foreach (var read in reads)
+        {
+            ExpectEcho(failures, $"{actor.Name} / {surface} / GET {read}", await SendAsAsync(actor, viaToken, HttpMethod.Get, read, body: null), HttpStatusCode.OK, expected);
+        }
+
+        var write = await SendAsAsync(actor, viaToken, HttpMethod.Post, ProjectRoutes.ListIn(spaceId), JsonContent.Create(new { name = "Echoed " + Suffix() }, options: JsonOptions));
+        var status = RoleCapabilityMatrix.Decide(actor.Role, Capability.ManageProjects) == CapabilityDecision.Denied ? HttpStatusCode.Forbidden : HttpStatusCode.Created;
+
+        ExpectEcho(failures, $"{actor.Name} / {surface} / POST project", write, status, expected);
+    }
+
+    internal static void ExpectEcho(List<string> failures, string what, WireResponse answer, HttpStatusCode status, string role)
+    {
+        if (answer.StatusCode != status)
+        {
+            failures.Add($"{what}: expected {status:D}, got {Described(answer)}");
+        }
+
+        if (!string.Equals(answer.Header(RoleHeader.HeaderName), role, StringComparison.Ordinal))
+        {
+            failures.Add($"{what}: expected {RoleHeader.HeaderName}: {role}, got '{answer.Header(RoleHeader.HeaderName)}'");
+        }
+    }
+}
+
 /// <summary>
 /// The Role an answer was judged under, echoed by the pipeline in a response header (<see cref="RoleHeader.HeaderName"/>)
 /// on every <c>2xx</c> and on the <c>403 insufficient-role</c> of a Space-scoped request that resolved a Membership, and on
@@ -27,17 +67,13 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// it nowhere fails the anchor rather than passing the absence.
 /// </para>
 /// <para>
-/// <b>Seeding.</b> The Memberships are made through the product (<see cref="MatrixWorldAsync"/>: an Owner who created the
+/// <b>Seeding.</b> The Memberships are made through the product (<see cref="ActiveSpaceEndpointTests.MatrixWorldAsync"/>: an Owner who created the
 /// Space, an Admin, a Member and a Viewer who accepted Invitations, and a Member demoted to Viewer by the Owner). Its seed
 /// constraints are listed on <c>ActiveSpaceEndpointTests.RoleMatrix.cs</c>.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceResolutionTests
 {
-    private static readonly bool[] BothSurfaces = [false, true];
-
-    private static readonly string[] LowerRoles = ["member", "viewer"];
-
     /// <summary>
     /// Every read a Viewer still makes answers <c>200</c> on both surfaces, and every read and write answer judged under a
     /// Membership carries the Role it was judged under: the Owner's say <c>owner</c>, the demoted Viewer's (whose Token was
@@ -260,38 +296,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.True(refused?.StatusCode == HttpStatusCode.Forbidden, Described(refused));
         Assert.Equal(MembershipWire.CapabilityCode, CapabilityOf(refused));
         Assert.Equal("admin", refused.Header(RoleHeader.HeaderName));
-    }
-
-    /// <summary>
-    /// The actor's reads on one surface each answer <c>200</c> carrying its Role, and a Project create answers what the
-    /// matrix decides (<c>201</c> or <c>403</c>) carrying it too.
-    /// </summary>
-    private static async Task ExpectEchoesAsync(List<string> failures, Guid spaceId, IReadOnlyList<string> reads, MatrixActor actor, bool viaToken)
-    {
-        var expected = StableCode.Of(actor.Role);
-        var surface = viaToken ? "Token" : "Session";
-
-        foreach (var read in reads)
-        {
-            ExpectEcho(failures, $"{actor.Name} / {surface} / GET {read}", await SendAsAsync(actor, viaToken, HttpMethod.Get, read, body: null), HttpStatusCode.OK, expected);
-        }
-
-        var write = await SendAsAsync(actor, viaToken, HttpMethod.Post, ProjectRoutes.ListIn(spaceId), JsonContent.Create(new { name = "Echoed " + Suffix() }, options: JsonOptions));
-        var status = RoleCapabilityMatrix.Decide(actor.Role, Capability.ManageProjects) == CapabilityDecision.Denied ? HttpStatusCode.Forbidden : HttpStatusCode.Created;
-
-        ExpectEcho(failures, $"{actor.Name} / {surface} / POST project", write, status, expected);
-    }
-
-    private static void ExpectEcho(List<string> failures, string what, WireResponse answer, HttpStatusCode status, string role)
-    {
-        if (answer.StatusCode != status)
-        {
-            failures.Add($"{what}: expected {status:D}, got {Described(answer)}");
-        }
-
-        if (!string.Equals(answer.Header(RoleHeader.HeaderName), role, StringComparison.Ordinal))
-        {
-            failures.Add($"{what}: expected {RoleHeader.HeaderName}: {role}, got '{answer.Header(RoleHeader.HeaderName)}'");
-        }
     }
 }

@@ -21,7 +21,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// through the product's route, so the removal meets the rows the product wrote.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipOfferTests
 {
     /// <summary>
     /// The Owner, or an Admin, removes the recipient (a Member): <c>204</c>, the offer is retained and <c>Lapsed</c>, no

@@ -9,6 +9,160 @@ using Yello.Tests.Slices.Accounts.RegisterAccount;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The view as the browser sends it with a Session: the cookie and the token header; a <c>GET</c>, so no anti-forgery
+    /// header.
+    /// </summary>
+    internal static Task<WireResponse> ViewAsync(WireSession session, string token) =>
+        session.SendWithHeadersAsync(HttpMethod.Get, InvitationRoutes.Offer, content: null, InvitationWire.TokenHeaders(token), withAntiforgeryToken: false);
+
+    /// <summary>
+    /// The view as a link holder with no Session sends it - a mail scanner, a prefetcher, a forwarded link: a client of its
+    /// own, holding no cookie.
+    /// </summary>
+    internal static Task<WireResponse> ViewAnonymouslyAsync(HttpClient client, string token) =>
+        new WireSession(client).SendWithHeadersAsync(HttpMethod.Get, InvitationRoutes.Offer, content: null, InvitationWire.TokenHeaders(token), withAntiforgeryToken: false);
+
+    /// <summary>
+    /// The accept as the browser sends it: the Session's cookie and anti-forgery header, the body
+    /// <c>{ invitationToken }</c>, and an <c>Idempotency-Key</c> when one is given (Lee's Q4 (a); Q11 (a)).
+    /// </summary>
+    internal static Task<WireResponse> AcceptAsync(WireSession session, string token, string? key = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Post, InvitationRoutes.Acceptance, InvitationWire.AcceptBody(token), KeyHeaders(key));
+
+    /// <summary>
+    /// A bearer Token the session's Account issues for <paramref name="spaceId"/> (story 1.8's route), as its plaintext.
+    /// </summary>
+    internal static async Task<string> BearerForAsync(WireSession session, Guid spaceId)
+    {
+        var issued = await IssueAsync(session, spaceId, "invitation-" + Suffix());
+
+        Assert.True(issued.StatusCode == HttpStatusCode.Created, $"{issued.StatusCode} {issued.Body}");
+
+        using var body = JsonDocument.Parse(issued.Body);
+
+        return body.RootElement.GetProperty("token").GetString() ?? throw new InvalidOperationException("The Token issue answered no plaintext.");
+    }
+
+    /// <summary>
+    /// The issuer registered with a display name of its own and signed in, the Owner of a freshly seeded, named Space, who
+    /// issues one Invitation to a fresh address (or <paramref name="invitee"/>) at <paramref name="role"/> through 4.1's
+    /// route; the token is read from the email. The Session's anti-forgery token is fetched after sign-in.
+    /// </summary>
+    internal static async Task<Invited> InviteAsync(
+        HttpClient client,
+        RegistrationDatabase database,
+        WireDatabase wire,
+        MailDrop mail,
+        string label,
+        string role,
+        string? invitee = null)
+    {
+        var ownerAddress = RandomAddress();
+        var issuerName = DisplayName();
+        var owner = await RegisteredAndSignedInAsync(client, ownerAddress, issuerName);
+        var ownerId = await AccountIdOfAsync(database, ownerAddress);
+        var spaceId = Guid.NewGuid();
+        var spaceName = $"Offered {label} {Suffix()}";
+
+        await SeedNamedSpaceAsync(database, spaceId, spaceName, ownerId, Role.Owner);
+
+        return await InviteIntoAsync(new Issuer(owner, ownerId, issuerName, spaceId, spaceName), wire, mail, invitee ?? InvitationWire.FreshAddress(label), role);
+    }
+
+    /// <summary>
+    /// One more Invitation in an existing Space, issued by its Owner through 4.1's route.
+    /// </summary>
+    internal static async Task<Invited> InviteIntoAsync(Issuer from, WireDatabase wire, MailDrop mail, string address, string role)
+    {
+        await from.Owner.FetchAntiforgeryTokenAsync();
+
+        var issued = await IssueAsync(from.Owner, from.SpaceId, address, role);
+
+        Assert.True(issued.StatusCode == HttpStatusCode.NoContent, $"Issuing through the product: {issued.StatusCode} {issued.Body}");
+
+        var token = InvitationWire.TokenIn(await mail.WaitForEmailToAsync(address));
+        var invitationId = Assert.Single(await wire.InvitationsInAsync(from.SpaceId), row => row.EmailAddress == address).Id;
+
+        return new Invited(from, address, token, invitationId);
+    }
+
+    /// <summary>
+    /// The idempotency records written under <paramref name="spaceId"/>'s key - the view must add none (AC1).
+    /// </summary>
+    internal static async Task<int> IdempotencyRecordCountAsync(RegistrationDatabase database, Guid spaceId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT COUNT(*) FROM dbo.[IdempotencyRecord]";
+
+        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// The Owner of a Space who issues its Invitations.
+    /// </summary>
+    /// <param name="Owner">The issuer's Session.</param>
+    /// <param name="OwnerId">The issuer's Account.</param>
+    /// <param name="IssuerName">The issuer's display name, as captured at issue.</param>
+    /// <param name="SpaceId">The Space.</param>
+    /// <param name="SpaceName">Its name.</param>
+    internal sealed record Issuer(WireSession Owner, Guid OwnerId, string IssuerName, Guid SpaceId, string SpaceName);
+
+    /// <summary>
+    /// One Invitation issued through the product, as a case knows it.
+    /// </summary>
+    /// <param name="From">Who issued it, and into which Space.</param>
+    /// <param name="Invitee">The invited address, as issued.</param>
+    /// <param name="Token">The token, from the email.</param>
+    /// <param name="InvitationId">The row's id.</param>
+    internal sealed record Invited(Issuer From, string Invitee, string Token, Guid InvitationId)
+    {
+        /// <summary>
+        /// The issuer's Session (the Space's Owner).
+        /// </summary>
+        public WireSession Owner => From.Owner;
+
+        /// <summary>
+        /// The issuer's Account.
+        /// </summary>
+        public Guid OwnerId => From.OwnerId;
+
+        /// <summary>
+        /// The issuer's display name, as captured at issue.
+        /// </summary>
+        public string IssuerName => From.IssuerName;
+
+        /// <summary>
+        /// The invited Space.
+        /// </summary>
+        public Guid SpaceId => From.SpaceId;
+
+        /// <summary>
+        /// The invited Space's name.
+        /// </summary>
+        public string SpaceName => From.SpaceName;
+
+        /// <summary>
+        /// What no answer to a link holder may contain (UX-DR18, AD-23): the address in every form, and every id.
+        /// </summary>
+        public IEnumerable<string> Undisclosed() =>
+        [
+            Invitee,
+            EmailAddressNormalisation.Normalise(Invitee),
+            Invitee.Split('@')[0],
+            SpaceId.ToString("D"),
+            SpaceId.ToString("N"),
+            InvitationId.ToString("D"),
+            OwnerId.ToString("D"),
+        ];
+    }
+}
+
 /// <summary>
 /// Story 4.3 over the wire: the Invitation view, <c>GET /api/v1/invitations/offer</c> with the token in the
 /// <c>Yello-Invitation-Token</c> header (Lee's Q4 (a)) - a safe, side-effect-free read that answers the Space's name, the
@@ -42,7 +196,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// and the duration (the isolation timing row <c>ISO-TIMING-INVITATION-NOT-VALID-SAME-DURATION</c>).
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceInvitationAcceptanceTests
 {
     /// <summary>
     /// AC2, UX-DR18, I-14, Q5 (a) - a live Invitation's view answers <c>200</c> with exactly the Space's name, the Role's
@@ -249,155 +403,5 @@ public sealed partial class ActiveSpaceEndpointTests
         }
 
         Assert.DoesNotContain("@", stranger.Body, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// The view as the browser sends it with a Session: the cookie and the token header; a <c>GET</c>, so no anti-forgery
-    /// header.
-    /// </summary>
-    private static Task<WireResponse> ViewAsync(WireSession session, string token) =>
-        session.SendWithHeadersAsync(HttpMethod.Get, InvitationRoutes.Offer, content: null, InvitationWire.TokenHeaders(token), withAntiforgeryToken: false);
-
-    /// <summary>
-    /// The view as a link holder with no Session sends it - a mail scanner, a prefetcher, a forwarded link: a client of its
-    /// own, holding no cookie.
-    /// </summary>
-    private static Task<WireResponse> ViewAnonymouslyAsync(HttpClient client, string token) =>
-        new WireSession(client).SendWithHeadersAsync(HttpMethod.Get, InvitationRoutes.Offer, content: null, InvitationWire.TokenHeaders(token), withAntiforgeryToken: false);
-
-    /// <summary>
-    /// The accept as the browser sends it: the Session's cookie and anti-forgery header, the body
-    /// <c>{ invitationToken }</c>, and an <c>Idempotency-Key</c> when one is given (Lee's Q4 (a); Q11 (a)).
-    /// </summary>
-    private static Task<WireResponse> AcceptAsync(WireSession session, string token, string? key = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Post, InvitationRoutes.Acceptance, InvitationWire.AcceptBody(token), KeyHeaders(key));
-
-    /// <summary>
-    /// A bearer Token the session's Account issues for <paramref name="spaceId"/> (story 1.8's route), as its plaintext.
-    /// </summary>
-    private static async Task<string> BearerForAsync(WireSession session, Guid spaceId)
-    {
-        var issued = await IssueAsync(session, spaceId, "invitation-" + Suffix());
-
-        Assert.True(issued.StatusCode == HttpStatusCode.Created, $"{issued.StatusCode} {issued.Body}");
-
-        using var body = JsonDocument.Parse(issued.Body);
-
-        return body.RootElement.GetProperty("token").GetString() ?? throw new InvalidOperationException("The Token issue answered no plaintext.");
-    }
-
-    /// <summary>
-    /// The issuer registered with a display name of its own and signed in, the Owner of a freshly seeded, named Space, who
-    /// issues one Invitation to a fresh address (or <paramref name="invitee"/>) at <paramref name="role"/> through 4.1's
-    /// route; the token is read from the email. The Session's anti-forgery token is fetched after sign-in.
-    /// </summary>
-    private static async Task<Invited> InviteAsync(
-        HttpClient client,
-        RegistrationDatabase database,
-        WireDatabase wire,
-        MailDrop mail,
-        string label,
-        string role,
-        string? invitee = null)
-    {
-        var ownerAddress = RandomAddress();
-        var issuerName = DisplayName();
-        var owner = await RegisteredAndSignedInAsync(client, ownerAddress, issuerName);
-        var ownerId = await AccountIdOfAsync(database, ownerAddress);
-        var spaceId = Guid.NewGuid();
-        var spaceName = $"Offered {label} {Suffix()}";
-
-        await SeedNamedSpaceAsync(database, spaceId, spaceName, ownerId, Role.Owner);
-
-        return await InviteIntoAsync(new Issuer(owner, ownerId, issuerName, spaceId, spaceName), wire, mail, invitee ?? InvitationWire.FreshAddress(label), role);
-    }
-
-    /// <summary>
-    /// One more Invitation in an existing Space, issued by its Owner through 4.1's route.
-    /// </summary>
-    private static async Task<Invited> InviteIntoAsync(Issuer from, WireDatabase wire, MailDrop mail, string address, string role)
-    {
-        await from.Owner.FetchAntiforgeryTokenAsync();
-
-        var issued = await IssueAsync(from.Owner, from.SpaceId, address, role);
-
-        Assert.True(issued.StatusCode == HttpStatusCode.NoContent, $"Issuing through the product: {issued.StatusCode} {issued.Body}");
-
-        var token = InvitationWire.TokenIn(await mail.WaitForEmailToAsync(address));
-        var invitationId = Assert.Single(await wire.InvitationsInAsync(from.SpaceId), row => row.EmailAddress == address).Id;
-
-        return new Invited(from, address, token, invitationId);
-    }
-
-    /// <summary>
-    /// The idempotency records written under <paramref name="spaceId"/>'s key - the view must add none (AC1).
-    /// </summary>
-    private static async Task<int> IdempotencyRecordCountAsync(RegistrationDatabase database, Guid spaceId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT COUNT(*) FROM dbo.[IdempotencyRecord]";
-
-        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>
-    /// The Owner of a Space who issues its Invitations.
-    /// </summary>
-    /// <param name="Owner">The issuer's Session.</param>
-    /// <param name="OwnerId">The issuer's Account.</param>
-    /// <param name="IssuerName">The issuer's display name, as captured at issue.</param>
-    /// <param name="SpaceId">The Space.</param>
-    /// <param name="SpaceName">Its name.</param>
-    private sealed record Issuer(WireSession Owner, Guid OwnerId, string IssuerName, Guid SpaceId, string SpaceName);
-
-    /// <summary>
-    /// One Invitation issued through the product, as a case knows it.
-    /// </summary>
-    /// <param name="From">Who issued it, and into which Space.</param>
-    /// <param name="Invitee">The invited address, as issued.</param>
-    /// <param name="Token">The token, from the email.</param>
-    /// <param name="InvitationId">The row's id.</param>
-    private sealed record Invited(Issuer From, string Invitee, string Token, Guid InvitationId)
-    {
-        /// <summary>
-        /// The issuer's Session (the Space's Owner).
-        /// </summary>
-        public WireSession Owner => From.Owner;
-
-        /// <summary>
-        /// The issuer's Account.
-        /// </summary>
-        public Guid OwnerId => From.OwnerId;
-
-        /// <summary>
-        /// The issuer's display name, as captured at issue.
-        /// </summary>
-        public string IssuerName => From.IssuerName;
-
-        /// <summary>
-        /// The invited Space.
-        /// </summary>
-        public Guid SpaceId => From.SpaceId;
-
-        /// <summary>
-        /// The invited Space's name.
-        /// </summary>
-        public string SpaceName => From.SpaceName;
-
-        /// <summary>
-        /// What no answer to a link holder may contain (UX-DR18, AD-23): the address in every form, and every id.
-        /// </summary>
-        public IEnumerable<string> Undisclosed() =>
-        [
-            Invitee,
-            EmailAddressNormalisation.Normalise(Invitee),
-            Invitee.Split('@')[0],
-            SpaceId.ToString("D"),
-            SpaceId.ToString("N"),
-            InvitationId.ToString("D"),
-            OwnerId.ToString("D"),
-        ];
     }
 }

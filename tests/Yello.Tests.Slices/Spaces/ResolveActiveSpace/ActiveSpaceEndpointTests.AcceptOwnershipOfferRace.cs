@@ -26,7 +26,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// skips the lock) is expected to go red there, or is recorded as masked with its reason.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipSettlementTests
 {
     /// <summary>
     /// Two acceptances of one offer by its recipient, under two keys, held on the Memberships lock until both are blocked:

@@ -24,7 +24,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// through the offer route.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipSettlementTests
 {
     /// <summary>
     /// The recipient's decline queued behind an Admin's removal of the recipient: the removal runs first, <c>204</c>, and

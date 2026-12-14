@@ -13,6 +13,238 @@ using Yello.Tests.Slices.Accounts.RegisterAccount;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    /// <summary>
+    /// <c>StableCode.Of(Bound.SpacesPerAccount)</c>, the resource key the client already holds.
+    /// </summary>
+    internal const string SpacesPerAccountCode = "spaces-per-account";
+
+    internal const int SpacesPerAccount = 50;
+
+    /// <summary>
+    /// Story 3.1 Q6 (a), assumed (still open for the dev phase): 1-200 characters after trimming.
+    /// </summary>
+    internal const int SpaceNameMaxLength = 200;
+
+    internal const string OwnerRoleName = "Owner";
+
+    internal static readonly Dictionary<string, string> NoKey = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The Roles the bound's seeded Memberships cycle through: every Membership counts, owned or not (AC12).
+    /// </summary>
+    internal static readonly Role[] EveryRole = [Role.Owner, Role.Admin, Role.Member, Role.Viewer];
+
+    internal static JsonContent SpaceBody(string name) => JsonContent.Create(new { name }, options: JsonOptions);
+
+    internal static Dictionary<string, string> KeyHeaders(string? key) =>
+        key is null ? NoKey : new Dictionary<string, string>(StringComparer.Ordinal) { [Idempotency.HeaderName] = key };
+
+    /// <summary>
+    /// Creates a Space through the Session, as the browser does: the cookie and the anti-forgery header the
+    /// caller already holds (fetched after sign-in), and an <c>Idempotency-Key</c> when one is given.
+    /// </summary>
+    internal static Task<WireResponse> CreateSpaceAsync(WireSession session, string name, string? key = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Post, SpaceRoutes.Directory, SpaceBody(name), KeyHeaders(key));
+
+    internal static (string[] Properties, Guid Id, string Name) CreatedSpace(WireResponse created)
+    {
+        Assert.True(created.StatusCode == HttpStatusCode.Created, $"{created.StatusCode} {created.Body}");
+
+        using var body = JsonDocument.Parse(created.Body);
+        var root = body.RootElement;
+
+        return (
+            [.. root.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)],
+            root.GetProperty("id").GetGuid(),
+            root.GetProperty("name").GetString() ?? string.Empty);
+    }
+
+    /// <summary>
+    /// <paramref name="count"/> further Memberships for <paramref name="accountId"/>, each in a Space of its own,
+    /// cycling Owner, Admin, Member, Viewer - the bound cases' way to reach 49 or 50 without 49 requests. See the
+    /// file's remarks for the constraints each block satisfies.
+    /// </summary>
+    /// <returns>The seeded Spaces, in seeding order.</returns>
+    internal static async Task<IReadOnlyList<Guid>> SeedMembershipsAsync(RegistrationDatabase database, Guid accountId, int count)
+    {
+        var spaces = new List<Guid>();
+
+        for (var index = 0; index < count; index++)
+        {
+            var spaceId = Guid.NewGuid();
+            var role = EveryRole[index % EveryRole.Length];
+
+            await SeedNamedSpaceAsync(database, spaceId, $"Seeded {index:D2} {Suffix()}", accountId, role);
+            spaces.Add(spaceId);
+        }
+
+        return spaces;
+    }
+
+    /// <summary>
+    /// The Memberships in one Space, under that Space's own key (the <c>Membership</c> FILTER predicate).
+    /// </summary>
+    internal static async Task<IReadOnlyList<(Guid AccountId, string Role)>> MembershipsInAsync(RegistrationDatabase database, Guid spaceId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT AccountId, Role FROM dbo.[Membership] WHERE SpaceId = @space";
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+
+        var rows = new List<(Guid, string)>();
+
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            rows.Add((reader.GetGuid(0), reader.GetString(1)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Every Membership an Account holds, in any Space, under the <c>AccountId</c> key - story 1.7's predicate
+    /// shows exactly that Account's Memberships across Spaces. The live count AC12 is about.
+    /// </summary>
+    internal static async Task<int> MembershipCountOfAsync(RegistrationDatabase database, Guid accountId)
+    {
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+
+        await using (var key = connection.CreateCommand())
+        {
+            key.CommandText = "EXEC sp_set_session_context @key = N'AccountId', @value = @value, @read_only = 1";
+            key.Parameters.Add(new SqlParameter("@value", SqlDbType.Variant) { Value = accountId });
+            await key.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT COUNT(*) FROM dbo.[Membership] WHERE AccountId = @account";
+        command.Parameters.Add(new SqlParameter("@account", accountId));
+
+        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    internal static async Task<IReadOnlyList<string>> StatusNamesInOrderAsync(RegistrationDatabase database, Guid spaceId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT Name FROM dbo.[StatusDefinition] ORDER BY Position, Id";
+
+        var names = new List<string>();
+
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            names.Add(reader.GetString(0));
+        }
+
+        return names;
+    }
+
+    internal static async Task<IReadOnlyList<Guid>> StatusIdsInAsync(RegistrationDatabase database, Guid spaceId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT Id FROM dbo.[StatusDefinition] ORDER BY Id";
+
+        var ids = new List<Guid>();
+
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            ids.Add(reader.GetGuid(0));
+        }
+
+        return ids;
+    }
+
+    internal static async Task<int> ProjectCountInAsync(RegistrationDatabase database, Guid spaceId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT COUNT(*) FROM dbo.[Project]";
+
+        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// A Space's name by id. <c>Space</c> carries no policy (story 3.1 Q5 (a): a recorded variance), so this read
+    /// needs no session context.
+    /// </summary>
+    internal static async Task<IReadOnlyList<string>> SpaceNamesOfAsync(RegistrationDatabase database, Guid spaceId)
+    {
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT Name FROM dbo.[Space] WHERE Id = @space";
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+
+        var names = new List<string>();
+
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            names.Add(reader.GetString(0));
+        }
+
+        return names;
+    }
+
+    /// <summary>
+    /// Every Space with exactly this name. Names in these cases carry a random suffix, so a match is this case's.
+    /// </summary>
+    internal static async Task<IReadOnlyList<Guid>> SpaceIdsNamedAsync(RegistrationDatabase database, string name)
+    {
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT Id FROM dbo.[Space] WHERE Name = @name";
+        command.Parameters.Add(new SqlParameter("@name", SqlDbType.NVarChar, SpaceNameMaxLength + 1) { Value = name });
+
+        var ids = new List<Guid>();
+
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            ids.Add(reader.GetGuid(0));
+        }
+
+        return ids;
+    }
+
+    /// <summary>
+    /// Everything AC2 says creation must not touch in one Space: its name, its Status ids, its Memberships and its
+    /// Project count.
+    /// </summary>
+    internal static async Task<SpaceSnapshot> SnapshotAsync(RegistrationDatabase database, Guid spaceId) =>
+        new(
+            string.Join('|', await SpaceNamesOfAsync(database, spaceId)),
+            string.Join('|', await StatusIdsInAsync(database, spaceId)),
+            string.Join('|', (await MembershipsInAsync(database, spaceId)).Select(row => $"{row.AccountId:D}:{row.Role}").Order(StringComparer.Ordinal)),
+            await ProjectCountInAsync(database, spaceId));
+
+    /// <summary>
+    /// One Space's state, as text, so two snapshots compare by value.
+    /// </summary>
+    /// <param name="Name">The name.</param>
+    /// <param name="StatusIds">The Status ids, ordered.</param>
+    /// <param name="Memberships">The Memberships as account:role, ordered.</param>
+    /// <param name="Projects">The Project count.</param>
+    internal sealed record SpaceSnapshot(string Name, string StatusIds, string Memberships, int Projects);
+}
+
 /// <summary>
 /// Story 3.1 over the wire: creating a Space through <c>POST /api/v1/spaces</c>. AC1, AC2, AC5, AC9, AC10
 /// (creation half); FR-5, AR-34, AD-2, AD-24.
@@ -35,7 +267,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// <b>Seed constraints checked</b> against <c>20260828164716_InitialSchema.cs</c> and
 /// <c>20261024143930_AccountScopedMembership.cs</c>. Accounts and their Personal Spaces are written by the
 /// product (<c>POST /accounts</c>), so <c>UX_Account_NormalizedEmailAddress</c> holds (every address random).
-/// Further Memberships (<see cref="SeedMembershipsAsync"/>) go through <see cref="SpaceSeeding"/>: one B2 block
+/// Further Memberships (<see cref="ActiveSpaceEndpointTests.SeedMembershipsAsync"/>) go through <see cref="SpaceSeeding"/>: one B2 block
 /// per Space, the <c>Space</c> row in the same unit of work as its one <c>Membership</c>, under that Space's
 /// key, so <c>FK_Membership_Space_SpaceId</c> and the RLS <c>BLOCK AFTER INSERT</c> predicate on
 /// <c>Membership</c> hold; <c>FK_Membership_Account_AccountId</c> holds because the Account was registered by
@@ -44,29 +276,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// (as stories 1.9 and 2.1 recorded). Seeded Spaces carry no Statuses: nothing here reads them.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceResolutionTests
 {
-    /// <summary>
-    /// <c>StableCode.Of(Bound.SpacesPerAccount)</c>, the resource key the client already holds.
-    /// </summary>
-    private const string SpacesPerAccountCode = "spaces-per-account";
-
-    private const int SpacesPerAccount = 50;
-
-    /// <summary>
-    /// Story 3.1 Q6 (a), assumed (still open for the dev phase): 1-200 characters after trimming.
-    /// </summary>
-    private const int SpaceNameMaxLength = 200;
-
-    private const string OwnerRoleName = "Owner";
-
-    private static readonly Dictionary<string, string> NoKey = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// The Roles the bound's seeded Memberships cycle through: every Membership counts, owned or not (AC12).
-    /// </summary>
-    private static readonly Role[] EveryRole = [Role.Owner, Role.Admin, Role.Member, Role.Viewer];
-
     /// <summary>
     /// AC1, AC9, Q9 - an authenticated Account creates a Space: <c>201</c>, a <c>Location</c> of the new Space's
     /// active route, a body of exactly <c>{id, name}</c> with the name trimmed; the Space holds exactly one
@@ -321,212 +532,4 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.Empty(await SpaceIdsNamedAsync(database, tokenName));
         Assert.Empty(await RefusalsOfAsync(database, await AccountIdOfAsync(database, address)));
     }
-
-    private static JsonContent SpaceBody(string name) => JsonContent.Create(new { name }, options: JsonOptions);
-
-    private static Dictionary<string, string> KeyHeaders(string? key) =>
-        key is null ? NoKey : new Dictionary<string, string>(StringComparer.Ordinal) { [Idempotency.HeaderName] = key };
-
-    /// <summary>
-    /// Creates a Space through the Session, as the browser does: the cookie and the anti-forgery header the
-    /// caller already holds (fetched after sign-in), and an <c>Idempotency-Key</c> when one is given.
-    /// </summary>
-    private static Task<WireResponse> CreateSpaceAsync(WireSession session, string name, string? key = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Post, SpaceRoutes.Directory, SpaceBody(name), KeyHeaders(key));
-
-    private static (string[] Properties, Guid Id, string Name) CreatedSpace(WireResponse created)
-    {
-        Assert.True(created.StatusCode == HttpStatusCode.Created, $"{created.StatusCode} {created.Body}");
-
-        using var body = JsonDocument.Parse(created.Body);
-        var root = body.RootElement;
-
-        return (
-            [.. root.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)],
-            root.GetProperty("id").GetGuid(),
-            root.GetProperty("name").GetString() ?? string.Empty);
-    }
-
-    /// <summary>
-    /// <paramref name="count"/> further Memberships for <paramref name="accountId"/>, each in a Space of its own,
-    /// cycling Owner, Admin, Member, Viewer - the bound cases' way to reach 49 or 50 without 49 requests. See the
-    /// file's remarks for the constraints each block satisfies.
-    /// </summary>
-    /// <returns>The seeded Spaces, in seeding order.</returns>
-    private static async Task<IReadOnlyList<Guid>> SeedMembershipsAsync(RegistrationDatabase database, Guid accountId, int count)
-    {
-        var spaces = new List<Guid>();
-
-        for (var index = 0; index < count; index++)
-        {
-            var spaceId = Guid.NewGuid();
-            var role = EveryRole[index % EveryRole.Length];
-
-            await SeedNamedSpaceAsync(database, spaceId, $"Seeded {index:D2} {Suffix()}", accountId, role);
-            spaces.Add(spaceId);
-        }
-
-        return spaces;
-    }
-
-    /// <summary>
-    /// The Memberships in one Space, under that Space's own key (the <c>Membership</c> FILTER predicate).
-    /// </summary>
-    private static async Task<IReadOnlyList<(Guid AccountId, string Role)>> MembershipsInAsync(RegistrationDatabase database, Guid spaceId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT AccountId, Role FROM dbo.[Membership] WHERE SpaceId = @space";
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-
-        var rows = new List<(Guid, string)>();
-
-        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-
-        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
-        {
-            rows.Add((reader.GetGuid(0), reader.GetString(1)));
-        }
-
-        return rows;
-    }
-
-    /// <summary>
-    /// Every Membership an Account holds, in any Space, under the <c>AccountId</c> key - story 1.7's predicate
-    /// shows exactly that Account's Memberships across Spaces. The live count AC12 is about.
-    /// </summary>
-    private static async Task<int> MembershipCountOfAsync(RegistrationDatabase database, Guid accountId)
-    {
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-
-        await using (var key = connection.CreateCommand())
-        {
-            key.CommandText = "EXEC sp_set_session_context @key = N'AccountId', @value = @value, @read_only = 1";
-            key.Parameters.Add(new SqlParameter("@value", SqlDbType.Variant) { Value = accountId });
-            await key.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT COUNT(*) FROM dbo.[Membership] WHERE AccountId = @account";
-        command.Parameters.Add(new SqlParameter("@account", accountId));
-
-        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    private static async Task<IReadOnlyList<string>> StatusNamesInOrderAsync(RegistrationDatabase database, Guid spaceId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT Name FROM dbo.[StatusDefinition] ORDER BY Position, Id";
-
-        var names = new List<string>();
-
-        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-
-        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
-        {
-            names.Add(reader.GetString(0));
-        }
-
-        return names;
-    }
-
-    private static async Task<IReadOnlyList<Guid>> StatusIdsInAsync(RegistrationDatabase database, Guid spaceId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT Id FROM dbo.[StatusDefinition] ORDER BY Id";
-
-        var ids = new List<Guid>();
-
-        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-
-        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
-        {
-            ids.Add(reader.GetGuid(0));
-        }
-
-        return ids;
-    }
-
-    private static async Task<int> ProjectCountInAsync(RegistrationDatabase database, Guid spaceId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT COUNT(*) FROM dbo.[Project]";
-
-        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>
-    /// A Space's name by id. <c>Space</c> carries no policy (story 3.1 Q5 (a): a recorded variance), so this read
-    /// needs no session context.
-    /// </summary>
-    private static async Task<IReadOnlyList<string>> SpaceNamesOfAsync(RegistrationDatabase database, Guid spaceId)
-    {
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT Name FROM dbo.[Space] WHERE Id = @space";
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-
-        var names = new List<string>();
-
-        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-
-        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
-        {
-            names.Add(reader.GetString(0));
-        }
-
-        return names;
-    }
-
-    /// <summary>
-    /// Every Space with exactly this name. Names in these cases carry a random suffix, so a match is this case's.
-    /// </summary>
-    private static async Task<IReadOnlyList<Guid>> SpaceIdsNamedAsync(RegistrationDatabase database, string name)
-    {
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT Id FROM dbo.[Space] WHERE Name = @name";
-        command.Parameters.Add(new SqlParameter("@name", SqlDbType.NVarChar, SpaceNameMaxLength + 1) { Value = name });
-
-        var ids = new List<Guid>();
-
-        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-
-        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
-        {
-            ids.Add(reader.GetGuid(0));
-        }
-
-        return ids;
-    }
-
-    /// <summary>
-    /// Everything AC2 says creation must not touch in one Space: its name, its Status ids, its Memberships and its
-    /// Project count.
-    /// </summary>
-    private static async Task<SpaceSnapshot> SnapshotAsync(RegistrationDatabase database, Guid spaceId) =>
-        new(
-            string.Join('|', await SpaceNamesOfAsync(database, spaceId)),
-            string.Join('|', await StatusIdsInAsync(database, spaceId)),
-            string.Join('|', (await MembershipsInAsync(database, spaceId)).Select(row => $"{row.AccountId:D}:{row.Role}").Order(StringComparer.Ordinal)),
-            await ProjectCountInAsync(database, spaceId));
-
-    /// <summary>
-    /// One Space's state, as text, so two snapshots compare by value.
-    /// </summary>
-    /// <param name="Name">The name.</param>
-    /// <param name="StatusIds">The Status ids, ordered.</param>
-    /// <param name="Memberships">The Memberships as account:role, ordered.</param>
-    /// <param name="Projects">The Project count.</param>
-    private sealed record SpaceSnapshot(string Name, string StatusIds, string Memberships, int Projects);
 }

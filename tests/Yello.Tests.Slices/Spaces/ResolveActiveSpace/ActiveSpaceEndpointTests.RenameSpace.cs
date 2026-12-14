@@ -9,6 +9,14 @@ using Yello.Tests.Shared;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    internal const string RenameSpaceCapabilityCode = "rename-space";
+
+    internal static Task<WireResponse> RenameSpaceAsync(WireSession session, Guid spaceId, string name) =>
+        session.SendWithHeadersAsync(HttpMethod.Patch, SpaceRoutes.ActiveOf(spaceId), JsonContent.Create(new { name }, options: JsonOptions), NoKey);
+}
+
 /// <summary>
 /// Story 3.1 over the wire: renaming the active Space through <c>PATCH /api/v1/spaces/{spaceId}</c>, an ordinary
 /// Space-scoped write the pipeline authorises by <c>Capability.RenameSpace</c>. AC3, AC9, AC10, AC14 (server half);
@@ -22,10 +30,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// same block attaching the tracked Membership, as <c>A_Token_acts_with_the_current_Role_read_on_each_request</c>
 /// does.
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceResolutionTests
 {
-    private const string RenameSpaceCapabilityCode = "rename-space";
-
     /// <summary>
     /// AC3, AC9, FR-6 - the Owner renames: <c>200</c> with exactly <c>{id, name, role}</c>, the name trimmed and the
     /// caller's Role; the name is persisted and the switcher lists it. The rename writes the resolved Space only: a
@@ -315,7 +321,4 @@ public sealed partial class ActiveSpaceEndpointTests
             Assert.DoesNotContain(name, log, StringComparison.Ordinal);
         }
     }
-
-    private static Task<WireResponse> RenameSpaceAsync(WireSession session, Guid spaceId, string name) =>
-        session.SendWithHeadersAsync(HttpMethod.Patch, SpaceRoutes.ActiveOf(spaceId), JsonContent.Create(new { name }, options: JsonOptions), NoKey);
 }

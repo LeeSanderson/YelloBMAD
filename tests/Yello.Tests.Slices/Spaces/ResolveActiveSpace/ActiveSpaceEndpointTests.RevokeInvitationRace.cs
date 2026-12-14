@@ -10,6 +10,24 @@ using TaskWire = Yello.Tests.Slices.Tasks.TaskWire;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// What 4.3's acceptance will write, held uncommitted in <paramref name="held"/>: the row set <c>Accepted</c>.
+    /// </summary>
+    internal static async Task AcceptUncommittedAsync(SqlConnection holder, DbTransaction held, Guid invitationId, CancellationToken cancellationToken)
+    {
+        await using DbCommand command = holder.CreateCommand();
+
+        command.Transaction = held;
+        command.CommandText = "UPDATE dbo.[Invitation] SET State = N'Accepted' WHERE Id = @id AND State = N'Pending'";
+        command.Parameters.Add(new SqlParameter("@id", invitationId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
+    }
+}
+
 /// <summary>
 /// Story 4.2's race: a revoke must never overwrite an acceptance that commits under it. The revoke is one guarded
 /// statement, <c>UPDATE Invitation SET State = 'Revoked' WHERE Id = @id AND State = Pending AND ExpiresAt &gt; now</c>, so
@@ -27,7 +45,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// <c>BLOCK AFTER UPDATE</c> predicate admits it; the connection carries the Space's key, so the FILTER predicate shows the
 /// row. No application lock and no <c>HOLDLOCK</c> (Q10 (a); 3.4).
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceInvitationTests
 {
     /// <summary>
     /// AC4, Q10 (a), AD-26, AD-27 - a revoke racing an acceptance that commits under it waits on the row, re-evaluates its
@@ -81,19 +99,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.True(raced?.StatusCode == HttpStatusCode.Conflict, $"{raced?.StatusCode} {raced?.Body}");
         Assert.Equal(ProblemTypes.InvitationNotPending, ProblemType(raced!));
         Assert.Equal("Accepted", Assert.Single(await wire.InvitationsInAsync(spaceId)).State);
-    }
-
-    /// <summary>
-    /// What 4.3's acceptance will write, held uncommitted in <paramref name="held"/>: the row set <c>Accepted</c>.
-    /// </summary>
-    private static async Task AcceptUncommittedAsync(SqlConnection holder, DbTransaction held, Guid invitationId, CancellationToken cancellationToken)
-    {
-        await using DbCommand command = holder.CreateCommand();
-
-        command.Transaction = held;
-        command.CommandText = "UPDATE dbo.[Invitation] SET State = N'Accepted' WHERE Id = @id AND State = N'Pending'";
-        command.Parameters.Add(new SqlParameter("@id", invitationId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
     }
 }

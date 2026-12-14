@@ -21,7 +21,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// address) and every foreign key is the product's. The boundary case names a random Space id that exists nowhere.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceResolutionTests
 {
     /// <summary>
     /// AC18 / Q2 (a) - the switcher's <c>200</c>, a Space-scoped <c>200</c> (the active Space and its Statuses), the

@@ -8,6 +8,14 @@ using LabelWire = Yello.Tests.Slices.Tasks.LabelWire;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    /// <summary>
+    /// The acts after an offer that must send nothing: its revoke, the removal of its recipient, and the recipient leaving.
+    /// </summary>
+    public static TheoryData<string> SilentAfterTheOffer => new() { "revoke", "removal", "leave", "delete" };
+}
+
 /// <summary>
 /// The offer's email over the wire: exactly one, to the named recipient, enqueued through the outbox in the offer's own
 /// transaction with its Space-scoped send record, and dispatched in process. It names the Space and the offerer, says the
@@ -19,7 +27,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// <para>
 /// <b>Mail is read from a drop of the case's own</b>, through a Host of its own: the class's pooled Hosts each run a
 /// dispatcher that would claim this case's outbox rows and send them elsewhere, so every case stops them first
-/// (<see cref="SoleDispatcherWireAsync"/>) and never uses the pool afterwards. Every recipient is a fresh address, and every
+/// (<see cref="ActiveSpaceEndpointTests.SoleDispatcherWireAsync"/>) and never uses the pool afterwards. Every recipient is a fresh address, and every
 /// wait is for the case's own email by recipient, never "any N".
 /// </para>
 /// <para>
@@ -27,13 +35,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// to a fresh address) is awaited first, so a late dispatch cannot hide behind a quick read.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipOfferTests
 {
-    /// <summary>
-    /// The acts after an offer that must send nothing: its revoke, the removal of its recipient, and the recipient leaving.
-    /// </summary>
-    public static TheoryData<string> SilentAfterTheOffer => new() { "revoke", "removal", "leave", "delete" };
-
     /// <summary>
     /// One offer sends exactly one offer email, to the recipient, and none to the offerer; a replay of the offer under its
     /// key sends no second one. The send record holds one <c>ownership-offered</c> row.

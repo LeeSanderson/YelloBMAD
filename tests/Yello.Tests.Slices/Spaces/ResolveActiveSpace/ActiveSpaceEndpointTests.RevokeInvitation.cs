@@ -9,6 +9,28 @@ using Yello.Tests.Shared;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    /// <summary>
+    /// The terminal arms of AC4, as <see cref="SeedTerminalInvitationAsync"/> names them.
+    /// </summary>
+    public static TheoryData<string> TerminalInvitations => new() { "Accepted", "Revoked", "Expired" };
+
+    /// <summary>
+    /// The revoke as the browser sends it (AC9): the Session's cookie and anti-forgery header, no body, and an
+    /// <c>Idempotency-Key</c> when one is given.
+    /// </summary>
+    internal static Task<WireResponse> RevokeAsync(WireSession session, Guid spaceId, Guid invitationId, string? key = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Delete, InvitationRoutes.InvitationOf(spaceId, invitationId), content: null, KeyHeaders(key));
+
+    /// <summary>
+    /// The id of the one Invitation in <paramref name="spaceId"/> stored with exactly <paramref name="address"/>, read under
+    /// the Space's own key.
+    /// </summary>
+    internal static async Task<Guid> InvitationIdOfAsync(WireDatabase wire, Guid spaceId, string address) =>
+        Assert.Single(await wire.InvitationsInAsync(spaceId), row => row.EmailAddress == address).Id;
+}
+
 /// <summary>
 /// Story 4.2 over the wire: revoking an Invitation, <c>DELETE /api/v1/spaces/{spaceId}/invitations/{invitationId}</c>
 /// (Q1 (a)), authorised by <c>Capability.IssueAndRevokeInvitations</c>, answered <c>204</c>, or <c>409
@@ -35,13 +57,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// isolation rows in <c>IsolationCases.Invitations.cs</c>), and the Account-deletion arm of AC3 (ledgered to 5.4, Q12).
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceInvitationTests
 {
-    /// <summary>
-    /// The terminal arms of AC4, as <see cref="SeedTerminalInvitationAsync"/> names them.
-    /// </summary>
-    public static TheoryData<string> TerminalInvitations => new() { "Accepted", "Revoked", "Expired" };
-
     /// <summary>
     /// AC2, FR-12, the matrix - any Owner or Admin revokes, including one who did not issue it: an Admin revokes the
     /// Owner's Invitation and the Owner revokes the Admin's, each <c>204</c> with no body, and each row is then
@@ -589,18 +606,4 @@ public sealed partial class ActiveSpaceEndpointTests
             Assert.DoesNotContain(secret, log, StringComparison.OrdinalIgnoreCase);
         }
     }
-
-    /// <summary>
-    /// The revoke as the browser sends it (AC9): the Session's cookie and anti-forgery header, no body, and an
-    /// <c>Idempotency-Key</c> when one is given.
-    /// </summary>
-    private static Task<WireResponse> RevokeAsync(WireSession session, Guid spaceId, Guid invitationId, string? key = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Delete, InvitationRoutes.InvitationOf(spaceId, invitationId), content: null, KeyHeaders(key));
-
-    /// <summary>
-    /// The id of the one Invitation in <paramref name="spaceId"/> stored with exactly <paramref name="address"/>, read under
-    /// the Space's own key.
-    /// </summary>
-    private static async Task<Guid> InvitationIdOfAsync(WireDatabase wire, Guid spaceId, string address) =>
-        Assert.Single(await wire.InvitationsInAsync(spaceId), row => row.EmailAddress == address).Id;
 }

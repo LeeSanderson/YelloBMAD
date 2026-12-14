@@ -11,6 +11,49 @@ using Yello.Tests.Slices.Tasks;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    /// <summary>
+    /// The Exclusive application lock the newcomer path of the Session bound takes, per Space.
+    /// </summary>
+    internal static string SpacePresenceLockOf(Guid spaceId) => Yello.Infrastructure.Persistence.ApplicationLocks.SpacePresenceOf(spaceId);
+
+    internal static async Task SetSessionPresenceExpiryAsync(RegistrationDatabase database, Guid spaceId, Guid accountId, TimeSpan fromNow)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "UPDATE dbo.[SpacePresence] SET ExpiresAt = @expires WHERE AccountId = @account";
+        command.Parameters.Add(new SqlParameter("@expires", DateTimeOffset.UtcNow + fromNow));
+        command.Parameters.Add(new SqlParameter("@account", accountId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+    }
+
+    internal static async Task DeleteSessionPresenceAsync(RegistrationDatabase database, Guid spaceId, Guid accountId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "DELETE dbo.[SpacePresence] WHERE AccountId = @account";
+        command.Parameters.Add(new SqlParameter("@account", accountId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+    }
+
+    internal static async Task<DateTimeOffset?> SessionPresenceExpiryAsync(RegistrationDatabase database, Guid spaceId, Guid accountId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT ExpiresAt FROM dbo.[SpacePresence] WHERE AccountId = @account";
+        command.Parameters.Add(new SqlParameter("@account", accountId));
+
+        // The column is datetimeoffset, so a present row reads back as one.
+        return await command.ExecuteScalarAsync(TestContext.Current.CancellationToken) as DateTimeOffset?;
+    }
+}
+
 /// <summary>
 /// Who else has a Task open, over a real socket: <c>present</c> and <c>absent</c> in, a per-recipient full-state
 /// <c>presence { taskId, others }</c> out to every connection of the Space, MembershipIds only, never the recipient's own
@@ -20,8 +63,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Why here.</b> These cases need the sync world this class already builds (<see cref="SyncWorldAsync"/>), the removal over
-/// the wire and the Session-bound helpers (<see cref="SeedCrowdedSpaceAsync"/>, <see cref="RecordPresenceAsync"/>), so they
+/// <b>Why here.</b> These cases need the sync world this class already builds (<see cref="ActiveSpaceEndpointTests.SyncWorldAsync"/>), the removal over
+/// the wire and the Session-bound helpers (<see cref="ActiveSpaceEndpointTests.SeedCrowdedSpaceAsync"/>, <see cref="ActiveSpaceEndpointTests.RecordPresenceAsync"/>), so they
 /// reuse its one database.
 /// </para>
 /// <para>
@@ -29,20 +72,15 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// answered only after it, and a fan-out the server queued before that <c>pong</c> is ahead of it in the same outbox.
 /// </para>
 /// <para>
-/// <b>Seed constraints.</b> As <see cref="SyncWorldAsync"/>: one Owner per Space (<c>UX_Membership_SpaceId_Owner</c>), a
+/// <b>Seed constraints.</b> As <see cref="ActiveSpaceEndpointTests.SyncWorldAsync"/>: one Owner per Space (<c>UX_Membership_SpaceId_Owner</c>), a
 /// <c>StatusDefinition</c> so Tasks made through the product satisfy <c>(SpaceId, StatusId)</c>; other Members once per Space
 /// (<c>AK_Membership_SpaceId_AccountId</c>), for Accounts the product registered. The <c>SpacePresence</c> rows are touched
 /// only under the Space's own session context (its BLOCK predicate), keyed <c>(SpaceId, AccountId)</c> for an Account that
 /// holds a Membership there.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceSyncTests
 {
-    /// <summary>
-    /// The Exclusive application lock the newcomer path of the Session bound takes, per Space.
-    /// </summary>
-    private static string SpacePresenceLockOf(Guid spaceId) => Yello.Infrastructure.Persistence.ApplicationLocks.SpacePresenceOf(spaceId);
-
     /// <summary>
     /// After the Owner's tab says <c>present</c>, every connection of the Space receives <c>presence</c> for the Task: the
     /// Member's names the Owner's Membership; the Owner's own tabs (the sender and a second one) receive an empty
@@ -393,7 +431,7 @@ public sealed partial class ActiveSpaceEndpointTests
         IReadOnlyList<JsonElement> stillOpen = [];
         var lowered = new Dictionary<string, string>(Configured, StringComparer.Ordinal) { [SyncWire.PresenceSilenceSetting] = "00:00:01" };
 
-        await fixture.Hosts.RunAsync(fixture.ConnectionString!, lowered, async client =>
+        await HostProcess.RunAsync(fixture.ConnectionString!, lowered, async client =>
         {
             world = await SyncWorldAsync(client, database, wire, "member");
 
@@ -692,40 +730,5 @@ public sealed partial class ActiveSpaceEndpointTests
         });
 
         Assert.True(served?.StatusCode == HttpStatusCode.OK, Described(served));
-    }
-
-    private static async Task SetSessionPresenceExpiryAsync(RegistrationDatabase database, Guid spaceId, Guid accountId, TimeSpan fromNow)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "UPDATE dbo.[SpacePresence] SET ExpiresAt = @expires WHERE AccountId = @account";
-        command.Parameters.Add(new SqlParameter("@expires", DateTimeOffset.UtcNow + fromNow));
-        command.Parameters.Add(new SqlParameter("@account", accountId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
-    }
-
-    private static async Task DeleteSessionPresenceAsync(RegistrationDatabase database, Guid spaceId, Guid accountId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "DELETE dbo.[SpacePresence] WHERE AccountId = @account";
-        command.Parameters.Add(new SqlParameter("@account", accountId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
-    }
-
-    private static async Task<DateTimeOffset?> SessionPresenceExpiryAsync(RegistrationDatabase database, Guid spaceId, Guid accountId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT ExpiresAt FROM dbo.[SpacePresence] WHERE AccountId = @account";
-        command.Parameters.Add(new SqlParameter("@account", accountId));
-
-        // The column is datetimeoffset, so a present row reads back as one.
-        return await command.ExecuteScalarAsync(TestContext.Current.CancellationToken) as DateTimeOffset?;
     }
 }

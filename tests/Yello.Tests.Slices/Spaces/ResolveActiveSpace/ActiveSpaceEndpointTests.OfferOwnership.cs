@@ -10,6 +10,128 @@ using Yello.Contracts.Spaces;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    /// <summary>
+    /// The Roles an offer may name: any but the Owner's.
+    /// </summary>
+    public static TheoryData<string> OwnershipRecipientRoles => new() { "admin", "member", "viewer" };
+
+    /// <summary>
+    /// Bodies that name no Membership: an empty object, an array, a string and JSON <c>null</c>.
+    /// </summary>
+    public static TheoryData<string> BodiesNamingNoMembership => new() { "{}", "[]", "\"someone\"", "null" };
+
+    /// <summary>
+    /// A seeded Space owned by a fresh Account registered through the product under <paramref name="ownerName"/>, and one
+    /// fresh Account per joiner, each joined at its Role through an Invitation the Owner issues and the joiner accepts.
+    /// </summary>
+    internal static Task<OfferSpace> OfferableSpaceAsync(
+        HttpClient client,
+        RegistrationDatabase database,
+        WireDatabase wire,
+        MailDrop mail,
+        Guid spaceId,
+        string ownerName,
+        params (string Key, string DisplayName, string Role)[] joiners) =>
+        NamedOfferableSpaceAsync(client, database, wire, mail, (spaceId, "Offered " + Suffix()), ownerName, joiners);
+
+    /// <summary>
+    /// As <see cref="OfferableSpaceAsync"/>, with the Space's name chosen by the case. The Space carries one Status, so a Task
+    /// can be created in it (a seeded Space carries none).
+    /// </summary>
+    internal static async Task<OfferSpace> NamedOfferableSpaceAsync(
+        HttpClient client,
+        RegistrationDatabase database,
+        WireDatabase wire,
+        MailDrop mail,
+        (Guid Id, string Name) seeded,
+        string ownerName,
+        params (string Key, string DisplayName, string Role)[] joiners)
+    {
+        var spaceId = seeded.Id;
+        var ownerAddress = RandomAddress();
+        var owner = await RegisteredAndSignedInAsync(client, ownerAddress, ownerName);
+        var ownerId = await AccountIdOfAsync(database, ownerAddress);
+
+        await SeedAssignableSpaceAsync(database, spaceId, seeded.Name, ownerId);
+
+        var members = new Dictionary<string, OfferMember>(StringComparer.Ordinal);
+
+        foreach (var (key, displayName, role) in joiners)
+        {
+            var address = RandomAddress();
+            var session = await JoinedThroughTheProductAsync(client, wire, mail, (owner, spaceId), address, displayName, role);
+            var accountId = await AccountIdOfAsync(database, address);
+
+            members[key] = new OfferMember(session, address, displayName, accountId, (await wire.MembershipOfAsync(spaceId, accountId)).Id);
+        }
+
+        await owner.FetchAntiforgeryTokenAsync();
+
+        return new OfferSpace(owner, ownerAddress, ownerId, (await wire.MembershipOfAsync(spaceId, ownerId)).Id, members);
+    }
+
+    /// <summary>
+    /// The offer as the browser sends it: the Session's cookie and anti-forgery header, <c>{ membershipId }</c>, and an
+    /// <c>Idempotency-Key</c> when one is given.
+    /// </summary>
+    internal static Task<WireResponse> OfferOverWireAsync(WireSession session, Guid spaceId, Guid? membershipId, string? key = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Post, OwnershipOfferRoutes.OffersOf(spaceId), OwnershipOfferWire.Body(membershipId), KeyHeaders(key));
+
+    /// <summary>
+    /// The offer with a body of the case's own text.
+    /// </summary>
+    internal static Task<WireResponse> RawOfferOverWireAsync(WireSession session, Guid spaceId, string json) =>
+        session.SendWithHeadersAsync(HttpMethod.Post, OwnershipOfferRoutes.OffersOf(spaceId), OwnershipOfferWire.RawBody(json), NoKey);
+
+    /// <summary>
+    /// The Owner's read of the pending offer: the Session's cookie, a <c>GET</c>.
+    /// </summary>
+    internal static Task<WireResponse> PendingOfferOverWireAsync(WireSession session, Guid spaceId) =>
+        session.SendWithHeadersAsync(HttpMethod.Get, OwnershipOfferRoutes.PendingOf(spaceId), content: null, NoKey, withAntiforgeryToken: false);
+
+    /// <summary>
+    /// The revoke as the browser sends it: the Session's cookie and anti-forgery header, no body, and an
+    /// <c>Idempotency-Key</c> when one is given.
+    /// </summary>
+    internal static Task<WireResponse> RevokeOfferOverWireAsync(WireSession session, Guid spaceId, Guid offerId, string? key = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Delete, OwnershipOfferRoutes.OfferOf(spaceId, offerId), content: null, KeyHeaders(key));
+
+    /// <summary>
+    /// An offer made through the product, asserted <c>201</c>.
+    /// </summary>
+    internal static async Task<OwnershipOfferAnswer> OfferedAsync(WireSession owner, Guid spaceId, Guid membershipId)
+    {
+        var offered = await OfferOverWireAsync(owner, spaceId, membershipId);
+
+        Assert.True(offered.StatusCode == HttpStatusCode.Created, $"Offering through the product: {Described(offered)}");
+
+        return OwnershipOfferWire.Parse(offered.Body);
+    }
+
+    /// <summary>
+    /// No <c>Pending</c> offer in <paramref name="spaceId"/> names a Membership that no longer exists there.
+    /// </summary>
+    internal static async Task AssertNoPendingOfferNamesAMissingMembershipAsync(WireDatabase wire, Guid spaceId)
+    {
+        var memberships = (await wire.MembershipRowsInAsync(spaceId)).Select(row => row.Id).ToHashSet();
+        var orphaned = (await wire.OwnershipOffersInAsync(spaceId)).Where(row => row.State == "Pending" && !memberships.Contains(row.RecipientMembershipId)).ToList();
+
+        Assert.True(orphaned.Count == 0, $"{orphaned.Count} Pending offer(s) name a Membership that no longer exists.");
+    }
+
+    /// <summary>
+    /// A Space ready for an offer: its Owner (signed in, anti-forgery token fetched) and the joined Memberships by key.
+    /// </summary>
+    internal sealed record OfferSpace(WireSession Owner, string OwnerAddress, Guid OwnerAccountId, Guid OwnerMembershipId, IReadOnlyDictionary<string, OfferMember> Members);
+
+    /// <summary>
+    /// One joined Membership: its Session, address, display name, Account and Membership.
+    /// </summary>
+    internal sealed record OfferMember(WireSession Session, string Address, string Name, Guid AccountId, Guid MembershipId);
+}
+
 /// <summary>
 /// Offering ownership of a Space over the wire: <c>POST /api/v1/spaces/{spaceId}/ownership-offers</c> under
 /// <c>Capability.OfferOwnershipTransfer</c>, body <c>{ membershipId }</c>, answered <c>201</c> with the offer and a
@@ -33,7 +155,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// product's. The Space and its Owner are seeded (<see cref="SpaceSeeding"/>) under an Account registered through the
 /// product. Time-expired and terminal offers are seeded directly (<see cref="WireDatabase.AddOwnershipOfferAsync"/>): expiry
 /// is reached only by seeding the past. Every case reads mail (the join's Invitation token), so it stops the class's pooled
-/// Hosts first (<see cref="SoleDispatcherWireAsync"/>) and runs a Host of its own.
+/// Hosts first (<see cref="ActiveSpaceEndpointTests.SoleDispatcherWireAsync"/>) and runs a Host of its own.
 /// </para>
 /// <para>
 /// <b>Seed constraints checked.</b> <c>FK_Membership_Account_AccountId</c> (Restrict): every Membership names an Account
@@ -44,18 +166,9 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// <c>Pending</c> (<c>UX_OwnershipOffer_SpaceId_Pending</c>).
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipOfferTests(MigratedDatabaseFixture databaseFixture)
+    : ActiveSpaceEndpointTests(databaseFixture)
 {
-    /// <summary>
-    /// The Roles an offer may name: any but the Owner's.
-    /// </summary>
-    public static TheoryData<string> OwnershipRecipientRoles => new() { "admin", "member", "viewer" };
-
-    /// <summary>
-    /// Bodies that name no Membership: an empty object, an array, a string and JSON <c>null</c>.
-    /// </summary>
-    public static TheoryData<string> BodiesNamingNoMembership => new() { "{}", "[]", "\"someone\"", "null" };
-
     /// <summary>
     /// The Owner offers ownership to a Membership of each lesser Role: <c>201</c>, the body is exactly the offer's five members
     /// naming that Membership by id and display name, <c>Location</c> is the pending read, and one <c>Pending</c> row names the
@@ -517,113 +630,4 @@ public sealed partial class ActiveSpaceEndpointTests
 
         await AssertOneOwnerEachAsync(wire, spaceId);
     }
-
-    /// <summary>
-    /// A seeded Space owned by a fresh Account registered through the product under <paramref name="ownerName"/>, and one
-    /// fresh Account per joiner, each joined at its Role through an Invitation the Owner issues and the joiner accepts.
-    /// </summary>
-    private static Task<OfferSpace> OfferableSpaceAsync(
-        HttpClient client,
-        RegistrationDatabase database,
-        WireDatabase wire,
-        MailDrop mail,
-        Guid spaceId,
-        string ownerName,
-        params (string Key, string DisplayName, string Role)[] joiners) =>
-        NamedOfferableSpaceAsync(client, database, wire, mail, (spaceId, "Offered " + Suffix()), ownerName, joiners);
-
-    /// <summary>
-    /// As <see cref="OfferableSpaceAsync"/>, with the Space's name chosen by the case. The Space carries one Status, so a Task
-    /// can be created in it (a seeded Space carries none).
-    /// </summary>
-    private static async Task<OfferSpace> NamedOfferableSpaceAsync(
-        HttpClient client,
-        RegistrationDatabase database,
-        WireDatabase wire,
-        MailDrop mail,
-        (Guid Id, string Name) seeded,
-        string ownerName,
-        params (string Key, string DisplayName, string Role)[] joiners)
-    {
-        var spaceId = seeded.Id;
-        var ownerAddress = RandomAddress();
-        var owner = await RegisteredAndSignedInAsync(client, ownerAddress, ownerName);
-        var ownerId = await AccountIdOfAsync(database, ownerAddress);
-
-        await SeedAssignableSpaceAsync(database, spaceId, seeded.Name, ownerId);
-
-        var members = new Dictionary<string, OfferMember>(StringComparer.Ordinal);
-
-        foreach (var (key, displayName, role) in joiners)
-        {
-            var address = RandomAddress();
-            var session = await JoinedThroughTheProductAsync(client, wire, mail, (owner, spaceId), address, displayName, role);
-            var accountId = await AccountIdOfAsync(database, address);
-
-            members[key] = new OfferMember(session, address, displayName, accountId, (await wire.MembershipOfAsync(spaceId, accountId)).Id);
-        }
-
-        await owner.FetchAntiforgeryTokenAsync();
-
-        return new OfferSpace(owner, ownerAddress, ownerId, (await wire.MembershipOfAsync(spaceId, ownerId)).Id, members);
-    }
-
-    /// <summary>
-    /// The offer as the browser sends it: the Session's cookie and anti-forgery header, <c>{ membershipId }</c>, and an
-    /// <c>Idempotency-Key</c> when one is given.
-    /// </summary>
-    private static Task<WireResponse> OfferOverWireAsync(WireSession session, Guid spaceId, Guid? membershipId, string? key = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Post, OwnershipOfferRoutes.OffersOf(spaceId), OwnershipOfferWire.Body(membershipId), KeyHeaders(key));
-
-    /// <summary>
-    /// The offer with a body of the case's own text.
-    /// </summary>
-    private static Task<WireResponse> RawOfferOverWireAsync(WireSession session, Guid spaceId, string json) =>
-        session.SendWithHeadersAsync(HttpMethod.Post, OwnershipOfferRoutes.OffersOf(spaceId), OwnershipOfferWire.RawBody(json), NoKey);
-
-    /// <summary>
-    /// The Owner's read of the pending offer: the Session's cookie, a <c>GET</c>.
-    /// </summary>
-    private static Task<WireResponse> PendingOfferOverWireAsync(WireSession session, Guid spaceId) =>
-        session.SendWithHeadersAsync(HttpMethod.Get, OwnershipOfferRoutes.PendingOf(spaceId), content: null, NoKey, withAntiforgeryToken: false);
-
-    /// <summary>
-    /// The revoke as the browser sends it: the Session's cookie and anti-forgery header, no body, and an
-    /// <c>Idempotency-Key</c> when one is given.
-    /// </summary>
-    private static Task<WireResponse> RevokeOfferOverWireAsync(WireSession session, Guid spaceId, Guid offerId, string? key = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Delete, OwnershipOfferRoutes.OfferOf(spaceId, offerId), content: null, KeyHeaders(key));
-
-    /// <summary>
-    /// An offer made through the product, asserted <c>201</c>.
-    /// </summary>
-    private static async Task<OwnershipOfferAnswer> OfferedAsync(WireSession owner, Guid spaceId, Guid membershipId)
-    {
-        var offered = await OfferOverWireAsync(owner, spaceId, membershipId);
-
-        Assert.True(offered.StatusCode == HttpStatusCode.Created, $"Offering through the product: {Described(offered)}");
-
-        return OwnershipOfferWire.Parse(offered.Body);
-    }
-
-    /// <summary>
-    /// No <c>Pending</c> offer in <paramref name="spaceId"/> names a Membership that no longer exists there.
-    /// </summary>
-    private static async Task AssertNoPendingOfferNamesAMissingMembershipAsync(WireDatabase wire, Guid spaceId)
-    {
-        var memberships = (await wire.MembershipRowsInAsync(spaceId)).Select(row => row.Id).ToHashSet();
-        var orphaned = (await wire.OwnershipOffersInAsync(spaceId)).Where(row => row.State == "Pending" && !memberships.Contains(row.RecipientMembershipId)).ToList();
-
-        Assert.True(orphaned.Count == 0, $"{orphaned.Count} Pending offer(s) name a Membership that no longer exists.");
-    }
-
-    /// <summary>
-    /// A Space ready for an offer: its Owner (signed in, anti-forgery token fetched) and the joined Memberships by key.
-    /// </summary>
-    private sealed record OfferSpace(WireSession Owner, string OwnerAddress, Guid OwnerAccountId, Guid OwnerMembershipId, IReadOnlyDictionary<string, OfferMember> Members);
-
-    /// <summary>
-    /// One joined Membership: its Session, address, display name, Account and Membership.
-    /// </summary>
-    private sealed record OfferMember(WireSession Session, string Address, string Name, Guid AccountId, Guid MembershipId);
 }

@@ -7,6 +7,26 @@ using Yello.Tests.Shared;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The product's application lock for an Account's Spaces-per-Account count, as story 3.1 Task 4 names it.
+    /// </summary>
+    internal static string SpacesPerAccountLockOf(Guid accountId) => $"Yello/SpacesPerAccount/{accountId:D}";
+
+    internal static async Task TakeApplicationLockAsync(SqlConnection holder, DbTransaction held, string resource, CancellationToken cancellationToken)
+    {
+        await using DbCommand command = holder.CreateCommand();
+
+        command.Transaction = held;
+        command.CommandText = "EXEC sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction'";
+        command.Parameters.Add(new SqlParameter("@resource", resource));
+
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+}
+
 /// <summary>
 /// Story 3.1 over the wire: the Spaces-per-Account bound (AC6, AC11, AC12; NFR-8, AR-30, AD-25) and the
 /// Account-scoped <c>Idempotency-Key</c> on creation (Q2 (a), decided by Lee 2026-10-29; AR-25, AD-18).
@@ -22,7 +42,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// Task 4 gives <c>ApplicationLocks.TakeSpacesPerAccountAsync</c> - on a connection of its own, sends both
 /// creations, waits until both are blocked on a lock (<c>TaskWire.WaitUntilBlockedOnALockAsync</c>), then
 /// commits. <b>If dev-story spells the lock differently, correct the one constant
-/// <see cref="SpacesPerAccountLockOf"/> and record it in the Debug Log.</b> The hold needs no session context:
+/// <see cref="ActiveSpaceEndpointTests.SpacesPerAccountLockOf"/> and record it in the Debug Log.</b> The hold needs no session context:
 /// an application lock is not a row.
 /// </para>
 /// <para>
@@ -31,7 +51,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// fails: both counts read 49.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceResolutionTests
 {
     /// <summary>
     /// AC6, AC12, NFR-8, AD-25 - an Account holding 49 Memberships (its Personal Space and 48 more, at every Role,
@@ -326,21 +346,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.Equal(HttpStatusCode.Created, others?.StatusCode);
         Assert.NotEqual(CreatedSpace(first!).Id, CreatedSpace(others!).Id);
         Assert.Single(await SpaceIdsNamedAsync(database, othersName));
-    }
-
-    /// <summary>
-    /// The product's application lock for an Account's Spaces-per-Account count, as story 3.1 Task 4 names it.
-    /// </summary>
-    private static string SpacesPerAccountLockOf(Guid accountId) => $"Yello/SpacesPerAccount/{accountId:D}";
-
-    private static async Task TakeApplicationLockAsync(SqlConnection holder, DbTransaction held, string resource, CancellationToken cancellationToken)
-    {
-        await using DbCommand command = holder.CreateCommand();
-
-        command.Transaction = held;
-        command.CommandText = "EXEC sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction'";
-        command.Parameters.Add(new SqlParameter("@resource", resource));
-
-        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 }

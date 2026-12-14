@@ -11,7 +11,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>The overlap is held on the Account's own application lock</b> (<see cref="SpacesPerAccountLockOf"/>), which the
+/// <b>The overlap is held on the Account's own application lock</b> (<see cref="ActiveSpaceEndpointTests.SpacesPerAccountLockOf"/>), which the
 /// creation takes after its key lookup and holds to its commit. Both requests look the key up, find nothing, and queue on
 /// the lock; the test waits until both are blocked, then lets go.
 /// </para>
@@ -21,7 +21,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// name and the Account's Membership count say the loser left nothing behind.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceResolutionTests
 {
     /// <summary>
     /// An Account holding 49 Memberships sends one keyed creation from two Sessions while its lock is held. Released, the

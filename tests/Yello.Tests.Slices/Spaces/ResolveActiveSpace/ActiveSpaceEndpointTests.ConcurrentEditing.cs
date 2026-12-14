@@ -11,6 +11,87 @@ using Yello.Tests.Slices.Tasks;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    internal static readonly string TaskDeletedFrame = Yello.Contracts.Sync.SyncFrameTypes.TaskDeleted;
+
+    /// <summary>
+    /// Two joined editors type the same starting text in, as a shared point that is not part of the concurrency under test.
+    /// </summary>
+    internal static async Task SeedSharedTextAsync(SyncSocket a, ITextReplica first, SyncSocket b, ITextReplica second, Guid taskId, string text)
+    {
+        var seed = first.Insert(0, text);
+
+        await a.SendAsync(SyncWire.Changes(taskId, [seed.Encoded.ToArray()], first.Version.Encoded.ToArray()));
+        _ = await a.ReceiveUntilAsync("answer");
+        ApplyEverything(second, [(await b.ReceiveUntilAsync("arrived"))[^1]]);
+        Assert.Equal(text, second.Text);
+    }
+
+    /// <summary>
+    /// The frames up to and including both this socket's <c>answer</c> and the other editor's <c>arrived</c>, in whichever
+    /// order the server sent them.
+    /// </summary>
+    internal static async Task<IReadOnlyList<JsonElement>> AnswerAndArrivalAsync(SyncSocket socket)
+    {
+        var frames = (await socket.ReceiveUntilAsync("answer")).ToList();
+
+        if (!frames.Exists(frame => SyncWire.StringIn(frame, "type") == "arrived"))
+        {
+            frames.AddRange(await socket.ReceiveUntilAsync("arrived"));
+        }
+
+        return frames;
+    }
+
+    /// <summary>
+    /// Applies every change an <c>arrived</c> carried and every change an <c>answer</c> said the editor lacked.
+    /// </summary>
+    internal static void ApplyEverything(ITextReplica replica, IEnumerable<JsonElement> frames)
+    {
+        foreach (var frame in frames)
+        {
+            var carried = SyncWire.StringIn(frame, "type") switch
+            {
+                "arrived" => SyncWire.BytesListIn(frame, "changes"),
+                "answer" => SyncWire.BytesListIn(frame, "missing"),
+                _ => [],
+            };
+
+            foreach (var bytes in carried)
+            {
+                Assert.Equal(ChangeAdmission.Admitted, replica.Apply(Port(TaskDescriptionSliceWire.Strategy.DecodeChange(bytes))));
+            }
+        }
+    }
+
+    internal static async Task AssertEveryCopyAgreesAsync(RegistrationDatabase database, SyncWorld world, (string First, string Second) texts, IEnumerable<string> present)
+    {
+        var projection = await TaskDescriptionSliceWire.DescriptionAsync(database, world.SpaceId, world.TaskId);
+        var rebuilt = TaskDescriptionSliceWire.RebuiltText(await TaskDescriptionSliceWire.RowsAsync(database, world.SpaceId, world.TaskId));
+
+        Assert.Equal(texts.First, texts.Second);
+        Assert.Equal(texts.First, projection);
+        Assert.Equal(texts.First, rebuilt);
+        Assert.All(present, glyph => Assert.Contains(glyph, texts.First, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A third Member of the Space, registered and signed in through the product and present in the Space.
+    /// </summary>
+    internal static async Task<WireSession> ThirdMemberAsync(HttpClient client, RegistrationDatabase database, WireDatabase wire, Guid spaceId)
+    {
+        var address = RandomAddress();
+        var session = await SignedInAsync(client, address);
+
+        await wire.AddMembershipAsync(spaceId, await AccountIdOfAsync(database, address), "member");
+        await MadePresentAsync(session, spaceId);
+        await session.FetchAntiforgeryTokenAsync();
+
+        return session;
+    }
+}
+
 /// <summary>
 /// Two or more people editing one description over real sockets: concurrent batches to different regions and to the same
 /// region leave every replica, the rebuilt log and the projection identical; only newly appended changes are relayed; an
@@ -33,10 +114,9 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// write.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceSyncTests(MigratedDatabaseFixture databaseFixture)
+    : ActiveSpaceEndpointTests(databaseFixture)
 {
-    private static readonly string TaskDeletedFrame = Yello.Contracts.Sync.SyncFrameTypes.TaskDeleted;
-
     /// <summary>
     /// Two editors send batches to different regions, each built before either saw the other's. After both answers and
     /// arrivals, both replicas, the text the log rebuilds to and the projection are identical and hold both editors' text.
@@ -502,81 +582,5 @@ public sealed partial class ActiveSpaceEndpointTests
 
         Assert.Equal(spaceId, refusal.TargetSpaceId);
         Assert.Equal("CrossSpace", refusal.Kind);
-    }
-
-    /// <summary>
-    /// Two joined editors type the same starting text in, as a shared point that is not part of the concurrency under test.
-    /// </summary>
-    private static async Task SeedSharedTextAsync(SyncSocket a, ITextReplica first, SyncSocket b, ITextReplica second, Guid taskId, string text)
-    {
-        var seed = first.Insert(0, text);
-
-        await a.SendAsync(SyncWire.Changes(taskId, [seed.Encoded.ToArray()], first.Version.Encoded.ToArray()));
-        _ = await a.ReceiveUntilAsync("answer");
-        ApplyEverything(second, [(await b.ReceiveUntilAsync("arrived"))[^1]]);
-        Assert.Equal(text, second.Text);
-    }
-
-    /// <summary>
-    /// The frames up to and including both this socket's <c>answer</c> and the other editor's <c>arrived</c>, in whichever
-    /// order the server sent them.
-    /// </summary>
-    private static async Task<IReadOnlyList<JsonElement>> AnswerAndArrivalAsync(SyncSocket socket)
-    {
-        var frames = (await socket.ReceiveUntilAsync("answer")).ToList();
-
-        if (!frames.Exists(frame => SyncWire.StringIn(frame, "type") == "arrived"))
-        {
-            frames.AddRange(await socket.ReceiveUntilAsync("arrived"));
-        }
-
-        return frames;
-    }
-
-    /// <summary>
-    /// Applies every change an <c>arrived</c> carried and every change an <c>answer</c> said the editor lacked.
-    /// </summary>
-    private static void ApplyEverything(ITextReplica replica, IEnumerable<JsonElement> frames)
-    {
-        foreach (var frame in frames)
-        {
-            var carried = SyncWire.StringIn(frame, "type") switch
-            {
-                "arrived" => SyncWire.BytesListIn(frame, "changes"),
-                "answer" => SyncWire.BytesListIn(frame, "missing"),
-                _ => [],
-            };
-
-            foreach (var bytes in carried)
-            {
-                Assert.Equal(ChangeAdmission.Admitted, replica.Apply(Port(TaskDescriptionSliceWire.Strategy.DecodeChange(bytes))));
-            }
-        }
-    }
-
-    private static async Task AssertEveryCopyAgreesAsync(RegistrationDatabase database, SyncWorld world, (string First, string Second) texts, IEnumerable<string> present)
-    {
-        var projection = await TaskDescriptionSliceWire.DescriptionAsync(database, world.SpaceId, world.TaskId);
-        var rebuilt = TaskDescriptionSliceWire.RebuiltText(await TaskDescriptionSliceWire.RowsAsync(database, world.SpaceId, world.TaskId));
-
-        Assert.Equal(texts.First, texts.Second);
-        Assert.Equal(texts.First, projection);
-        Assert.Equal(texts.First, rebuilt);
-        Assert.All(present, glyph => Assert.Contains(glyph, texts.First, StringComparison.Ordinal));
-    }
-
-    /// <summary>
-    /// A third Member of the Space, registered and signed in through the product and present in the Space.
-    /// </summary>
-    private static async Task<WireSession> ThirdMemberAsync(HttpClient client, RegistrationDatabase database, WireDatabase wire, Guid spaceId)
-    {
-        var address = RandomAddress();
-        var session = await SignedInAsync(client, address);
-
-        await wire.AddMembershipAsync(spaceId, await AccountIdOfAsync(database, address), "member");
-        await MadePresentAsync(session, spaceId);
-        await session.FetchAntiforgeryTokenAsync();
-
-        return session;
     }
 }

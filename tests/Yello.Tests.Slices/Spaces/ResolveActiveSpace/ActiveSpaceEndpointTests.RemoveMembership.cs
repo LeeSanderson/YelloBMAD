@@ -16,6 +16,39 @@ using TaskWire = Yello.Tests.Slices.Tasks.TaskWire;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The removal as the browser sends it: the Session's cookie and anti-forgery header, no body, and an
+    /// <c>Idempotency-Key</c> when one is given.
+    /// </summary>
+    internal static Task<WireResponse> RemoveOverWireAsync(WireSession session, Guid spaceId, Guid membershipId, string? key = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Delete, MembershipRoutes.MembershipOf(spaceId, membershipId), content: null, KeyHeaders(key));
+
+    /// <summary>
+    /// The single-row read the removal confirm sends when it opens.
+    /// </summary>
+    internal static Task<WireResponse> ReadMembershipOverWireAsync(WireSession session, Guid spaceId, Guid membershipId) =>
+        session.SendWithHeadersAsync(HttpMethod.Get, MembershipRoutes.MembershipOf(spaceId, membershipId), content: null, NoKey, withAntiforgeryToken: false);
+
+    /// <summary>
+    /// How many presence rows, expired or not, an Account has in a Space, read under that Space's key: the table's FILTER
+    /// predicate hides every other Space's rows.
+    /// </summary>
+    internal static async Task<int> PresenceRowsAsync(RegistrationDatabase database, Guid spaceId, Guid accountId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT COUNT(*) FROM dbo.[SpacePresence] WHERE SpaceId = @space AND AccountId = @account";
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+        command.Parameters.Add(new SqlParameter("@account", accountId));
+
+        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), CultureInfo.InvariantCulture);
+    }
+}
+
 /// <summary>
 /// Removing a Membership over the wire: <c>DELETE /api/v1/spaces/{spaceId}/memberships/{membershipId}</c> under
 /// <c>Capability.RemoveMembership</c>, answered <c>204</c> with no body. The Admin's Qualified cell is enforced by the
@@ -36,10 +69,10 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// <c>MembershipChanged</c> of its own and makes its Account present, either of which would bury what the case counts.
 /// </para>
 /// <para>
-/// <b>S-2</b> (<see cref="AssertOneOwnerEachAsync"/>) runs after every case that removes or attempts a removal.
+/// <b>S-2</b> (<see cref="ActiveSpaceEndpointTests.AssertOneOwnerEachAsync"/>) runs after every case that removes or attempts a removal.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceRemovalTests
 {
     /// <summary>
     /// The Owner removes an Admin, a Member and a Viewer: <c>204</c> with no body, the row gone, the removed Account still
@@ -961,34 +994,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.Equal(1, await DeleteAsync(memberOfA.Id));
         Assert.DoesNotContain(await wire.MembershipRowsInAsync(spaceA), row => row.AccountId == member.Id);
         await AssertOneOwnerEachAsync(wire, spaceA, spaceB);
-    }
-
-    /// <summary>
-    /// The removal as the browser sends it: the Session's cookie and anti-forgery header, no body, and an
-    /// <c>Idempotency-Key</c> when one is given.
-    /// </summary>
-    private static Task<WireResponse> RemoveOverWireAsync(WireSession session, Guid spaceId, Guid membershipId, string? key = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Delete, MembershipRoutes.MembershipOf(spaceId, membershipId), content: null, KeyHeaders(key));
-
-    /// <summary>
-    /// The single-row read the removal confirm sends when it opens.
-    /// </summary>
-    private static Task<WireResponse> ReadMembershipOverWireAsync(WireSession session, Guid spaceId, Guid membershipId) =>
-        session.SendWithHeadersAsync(HttpMethod.Get, MembershipRoutes.MembershipOf(spaceId, membershipId), content: null, NoKey, withAntiforgeryToken: false);
-
-    /// <summary>
-    /// How many presence rows, expired or not, an Account has in a Space, read under that Space's key: the table's FILTER
-    /// predicate hides every other Space's rows.
-    /// </summary>
-    private static async Task<int> PresenceRowsAsync(RegistrationDatabase database, Guid spaceId, Guid accountId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT COUNT(*) FROM dbo.[SpacePresence] WHERE SpaceId = @space AND AccountId = @account";
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-        command.Parameters.Add(new SqlParameter("@account", accountId));
-
-        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), CultureInfo.InvariantCulture);
     }
 }

@@ -18,6 +18,250 @@ using TaskWire = Yello.Tests.Slices.Tasks.TaskWire;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    internal const string DeleteSpaceCapabilityCode = "delete-space";
+
+    internal static readonly string[] DeletionSummaryProperties = ["otherMembers", "projects", "tasks"];
+
+    /// <summary>
+    /// The Space-scoped tables the deletion's cascades must empty for the Space, each read under the Space's own key.
+    /// <c>ApiToken</c> (no policy, keyed <c>BoundSpaceId</c>) and <c>AccessRefusal</c> (no policy, no FK) are read apart.
+    /// </summary>
+    internal static readonly string[] SpaceScopedTables =
+        ["Membership", "Project", "Task", "TaskLabel", "Label", "StatusDefinition", "SpacePresence", "IdempotencyRecord", "OwnershipOffer"];
+
+    /// <summary>
+    /// The deletion as the browser sends it: the Session's cookie and anti-forgery header, no body (Q3 (a)), and an
+    /// <c>Idempotency-Key</c> when one is given.
+    /// </summary>
+    internal static Task<WireResponse> DeleteSpaceOverWireAsync(WireSession session, Guid spaceId, string? key) =>
+        session.SendWithHeadersAsync(HttpMethod.Delete, SpaceRoutes.ActiveOf(spaceId), content: null, KeyHeaders(key));
+
+    /// <summary>
+    /// Q2 (a)'s counts read for one Space, as the contract names it.
+    /// </summary>
+    internal static string DeletionSummaryOf(Guid spaceId) => SpaceRoutes.DeletionSummaryOf(spaceId);
+
+    /// <summary>
+    /// A Space the Owner creates through the product, populated as AC10 asks: two Projects (the second created with an
+    /// <c>Idempotency-Key</c>, so an <c>IdempotencyRecord</c> row exists), one Task moved onto each of the Space's Statuses
+    /// and one more, a Label applied to every Task in the first Project, a Member and an Admin, Tokens bound to it for the
+    /// Owner and the Member, a Token for the Owner's Personal Space, and presence rows for the Owner and the Member.
+    /// </summary>
+    internal static async Task<PopulatedSpace> PopulateSpaceAsync(HttpClient client, RegistrationDatabase database, string name)
+    {
+        var owner = await TaskWire.RegisterAsync(client, database);
+        var member = await TaskWire.RegisterAsync(client, database);
+        var admin = await TaskWire.RegisterAsync(client, database);
+
+        var spaceId = CreatedSpace(await CreateSpaceAsync(owner.Session, name, Guid.NewGuid().ToString("D"))).Id;
+        var inSpace = owner with { SpaceId = spaceId };
+
+        await TaskWire.AddMemberAsync(database, spaceId, member.AccountId, "Member");
+        await TaskWire.AddMemberAsync(database, spaceId, admin.AccountId, "Admin");
+
+        var (atlas, beacon, urgent) = ("Atlas " + Suffix(), "Beacon " + Suffix(), "Urgent " + Suffix());
+        var first = await TaskWire.CreateProjectAsync(inSpace, atlas, spaceId);
+        var second = TaskWire.IdOf(await owner.Session.SendWithHeadersAsync(
+            HttpMethod.Post,
+            ProjectRoutes.ListIn(spaceId),
+            JsonContent.Create(new { name = beacon }, options: JsonOptions),
+            KeyHeaders(Guid.NewGuid().ToString("D"))));
+        var label = await LabelWire.SeedAsync(inSpace, spaceId, urgent);
+
+        foreach (var status in await TaskWire.StatusesAsync(database, spaceId))
+        {
+            var taskId = TaskWire.IdOf(await TaskWire.CreateTaskAsync(inSpace, spaceId, first, "On " + status.Name));
+
+            Assert.Equal(HttpStatusCode.OK, (await TaskEditWire.EditTaskAsync(inSpace, spaceId, taskId, TaskEditWire.Body(new { statusId = status.Id }))).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await TaskEditWire.EditTaskAsync(inSpace, spaceId, taskId, LabelWire.ApplyBody(label))).StatusCode);
+        }
+
+        _ = TaskWire.IdOf(await TaskWire.CreateTaskAsync(inSpace, spaceId, second, "In Beacon"));
+
+        // A pending Ownership Offer to the Member, made through the product: its only key is the cascade from Space.
+        var offered = await owner.Session.SendWithHeadersAsync(
+            HttpMethod.Post,
+            OwnershipOfferRoutes.OffersOf(spaceId),
+            OwnershipOfferWire.Body(await MembershipIdOfAsync(database, spaceId, member.AccountId)),
+            KeyHeaders(Guid.NewGuid().ToString("D")));
+
+        Assert.True(offered.StatusCode == HttpStatusCode.Created, $"Offering ownership in the populated Space: {Described(offered)}");
+
+        var ownerToken = await TaskWire.IssueTokenAsync(owner, spaceId);
+        var memberToken = await TaskWire.IssueTokenAsync(member, spaceId);
+        var ownerKeptToken = await TaskWire.IssueTokenAsync(owner, owner.SpaceId);
+
+        // The Member's first request in the Space writes its presence row; the Owner's writes were its first.
+        Assert.Equal(HttpStatusCode.OK, (await member.Session.GetAsync(SpaceRoutes.ActiveOf(spaceId))).StatusCode);
+
+        return new PopulatedSpace(owner, member, admin, spaceId, ownerToken, memberToken, ownerKeptToken, [atlas, beacon, urgent]);
+    }
+
+    /// <summary>
+    /// Every row the deletion is about, for one Space: each Space-scoped table under the Space's own key (the FILTER
+    /// predicate shows its own rows to its own key, so a row hidden by the policy is never mistaken for one deleted),
+    /// <c>ApiToken</c> by <c>BoundSpaceId</c>, the <c>Space</c> row, and the <c>AccessRefusal</c> rows naming it - the last
+    /// three on a connection with no key, since none of them carries a policy.
+    /// </summary>
+    internal static async Task<SpaceRowCounts> SpaceRowCountsAsync(RegistrationDatabase database, Guid spaceId)
+    {
+        var tables = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        await using (var scoped = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken))
+        {
+            foreach (var table in SpaceScopedTables)
+            {
+                tables[table] = await CountAsync(scoped, $"SELECT COUNT(*) FROM dbo.[{table}] WHERE SpaceId = @space", spaceId);
+            }
+        }
+
+        await using var unscoped = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+
+        return new SpaceRowCounts(
+            tables,
+            await CountAsync(unscoped, "SELECT COUNT(*) FROM dbo.[ApiToken] WHERE BoundSpaceId = @space", spaceId),
+            await CountAsync(unscoped, "SELECT COUNT(*) FROM dbo.[Space] WHERE Id = @space", spaceId),
+            await CountAsync(unscoped, "SELECT COUNT(*) FROM dbo.[AccessRefusal] WHERE TargetSpaceId = @space", spaceId));
+    }
+
+    internal static async Task<Guid> MembershipIdOfAsync(RegistrationDatabase database, Guid spaceId, Guid accountId)
+    {
+        await using var scoped = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = scoped.CreateCommand();
+
+        command.CommandText = "SELECT Id FROM dbo.[Membership] WHERE SpaceId = @space AND AccountId = @account";
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+        command.Parameters.Add(new SqlParameter("@account", accountId));
+
+        return Assert.IsType<Guid>(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken));
+    }
+
+    internal static async Task<int> CountAsync(SqlConnection connection, string sql, Guid spaceId)
+    {
+        await using var command = connection.CreateCommand();
+
+#pragma warning disable CA2100 // Review SQL queries - table names come from the constant list above; the value is a parameter.
+        command.CommandText = sql;
+#pragma warning restore CA2100
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+
+        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// The product's deletion statement shape (story 3.3 Task 3: one <c>DELETE</c> of the resolved Space under its own
+    /// key, the cascades doing the rest), committed or rolled back. Rolled back, it is S-1's negative anchor; committed, it
+    /// is the competing writer of a race - never cleanup.
+    /// </summary>
+    internal static async Task DeleteSpaceInSqlAsync(RegistrationDatabase database, Guid spaceId, bool commit)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await using System.Data.Common.DbCommand command = connection.CreateCommand();
+
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM dbo.[Space] WHERE Id = @space";
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+
+        if (commit)
+        {
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Plants an <c>AFTER DELETE</c> trigger on <c>Space</c> that throws when this one Space is deleted - after the
+    /// statement and its cascades, before any commit. A test-only object in this class's own database, always dropped by
+    /// the caller in a <c>finally</c>; it fires for no other Space.
+    /// </summary>
+    /// <returns>The trigger's name, for <see cref="DropTriggerAsync"/>.</returns>
+    internal static async Task<string> PlantFailingDeletionTriggerAsync(RegistrationDatabase database, Guid spaceId)
+    {
+        var name = "TR_Space_ForcedFailure_" + Guid.NewGuid().ToString("N");
+
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+#pragma warning disable CA2100 // Review SQL queries - DDL takes no parameters; both values are GUIDs formatted here.
+        command.CommandText =
+            $"CREATE TRIGGER dbo.[{name}] ON dbo.[Space] AFTER DELETE AS " +
+            $"IF EXISTS (SELECT 1 FROM deleted WHERE Id = '{spaceId:D}') THROW 50000, 'Forced failure after the delete statement.', 1;";
+#pragma warning restore CA2100
+
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+
+        return name;
+    }
+
+    internal static async Task DropTriggerAsync(RegistrationDatabase database, string name)
+    {
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+#pragma warning disable CA2100 // Review SQL queries - the name is one PlantFailingDeletionTriggerAsync built from a GUID.
+        command.CommandText = $"DROP TRIGGER IF EXISTS dbo.[{name}];";
+#pragma warning restore CA2100
+
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// How many <c>Account</c> rows carry this id - 1 while the Account persists. <c>Account</c> carries no policy.
+    /// </summary>
+    internal static async Task<int> AccountRowsAsync(RegistrationDatabase database, Guid accountId)
+    {
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+
+        return await CountAsync(connection, "SELECT COUNT(*) FROM dbo.[Account] WHERE Id = @space", accountId);
+    }
+
+    /// <summary>
+    /// A Space populated by <see cref="PopulateSpaceAsync"/>.
+    /// </summary>
+    /// <param name="Owner">Its Owner, whose own <see cref="Actor.SpaceId"/> is its Personal Space.</param>
+    /// <param name="Member">A Member, registered through the product.</param>
+    /// <param name="Admin">An Admin, registered through the product.</param>
+    /// <param name="SpaceId">The populated Space.</param>
+    /// <param name="OwnerToken">The Owner's Token bound to it.</param>
+    /// <param name="MemberToken">The Member's Token bound to it.</param>
+    /// <param name="OwnerKeptToken">The Owner's Token bound to its Personal Space.</param>
+    /// <param name="Names">The Project and Label names it holds.</param>
+    internal sealed record PopulatedSpace(
+        Actor Owner,
+        Actor Member,
+        Actor Admin,
+        Guid SpaceId,
+        string OwnerToken,
+        string MemberToken,
+        string OwnerKeptToken,
+        IReadOnlyList<string> Names);
+
+    /// <summary>
+    /// One Space's rows, as counts.
+    /// </summary>
+    /// <param name="Tables">Each Space-scoped table's count for it.</param>
+    /// <param name="Tokens">Its <c>ApiToken</c> rows.</param>
+    /// <param name="SpaceRow">Its <c>Space</c> row: 1 or 0.</param>
+    /// <param name="Refusals">The <c>AccessRefusal</c> rows naming it.</param>
+    internal sealed record SpaceRowCounts(IReadOnlyDictionary<string, int> Tables, int Tokens, int SpaceRow, int Refusals)
+    {
+        /// <summary>
+        /// Every count as one line, so two snapshots compare by value.
+        /// </summary>
+        public string Flattened =>
+            string.Join(' ', Tables.OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(entry => $"{entry.Key}={entry.Value}"))
+            + $" ApiToken={Tokens} Space={SpaceRow} AccessRefusal={Refusals}";
+    }
+}
+
 /// <summary>
 /// Story 3.3 over the wire: the Owner deletes the active Space through <c>DELETE /api/v1/spaces/{spaceId}</c>, and the
 /// Owner-only counts read the confirm states. AC1, AC4-AC6, AC9-AC11; FR-7, FR-36, AD-1, AD-3, AD-6, AD-18, AD-20,
@@ -45,19 +289,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// (<c>"Member"</c>, <c>"Admin"</c>), as <c>BoardEndpointTests</c> writes them.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceResolutionTests
 {
-    private const string DeleteSpaceCapabilityCode = "delete-space";
-
-    private static readonly string[] DeletionSummaryProperties = ["otherMembers", "projects", "tasks"];
-
-    /// <summary>
-    /// The Space-scoped tables the deletion's cascades must empty for the Space, each read under the Space's own key.
-    /// <c>ApiToken</c> (no policy, keyed <c>BoundSpaceId</c>) and <c>AccessRefusal</c> (no policy, no FK) are read apart.
-    /// </summary>
-    private static readonly string[] SpaceScopedTables =
-        ["Membership", "Project", "Task", "TaskLabel", "Label", "StatusDefinition", "SpacePresence", "IdempotencyRecord", "OwnershipOffer"];
-
     /// <summary>
     /// AC1, AC4, AC10, FR-7, §6.2, V-3 - the Owner deletes a populated Space (two Projects, a Task on every Status, an
     /// applied Label, three Memberships, Tokens for two Accounts, two presence rows and an idempotency record) with an
@@ -617,235 +850,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.NotFound, HttpStatusCode.NoContent], statuses);
         Assert.Contains(HostProcess.ListeningMarker, log, StringComparison.Ordinal);
         Assert.DoesNotContain(spaceName, log, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// The deletion as the browser sends it: the Session's cookie and anti-forgery header, no body (Q3 (a)), and an
-    /// <c>Idempotency-Key</c> when one is given.
-    /// </summary>
-    private static Task<WireResponse> DeleteSpaceOverWireAsync(WireSession session, Guid spaceId, string? key) =>
-        session.SendWithHeadersAsync(HttpMethod.Delete, SpaceRoutes.ActiveOf(spaceId), content: null, KeyHeaders(key));
-
-    /// <summary>
-    /// Q2 (a)'s counts read for one Space, as the contract names it.
-    /// </summary>
-    private static string DeletionSummaryOf(Guid spaceId) => SpaceRoutes.DeletionSummaryOf(spaceId);
-
-    /// <summary>
-    /// A Space the Owner creates through the product, populated as AC10 asks: two Projects (the second created with an
-    /// <c>Idempotency-Key</c>, so an <c>IdempotencyRecord</c> row exists), one Task moved onto each of the Space's Statuses
-    /// and one more, a Label applied to every Task in the first Project, a Member and an Admin, Tokens bound to it for the
-    /// Owner and the Member, a Token for the Owner's Personal Space, and presence rows for the Owner and the Member.
-    /// </summary>
-    private static async Task<PopulatedSpace> PopulateSpaceAsync(HttpClient client, RegistrationDatabase database, string name)
-    {
-        var owner = await TaskWire.RegisterAsync(client, database);
-        var member = await TaskWire.RegisterAsync(client, database);
-        var admin = await TaskWire.RegisterAsync(client, database);
-
-        var spaceId = CreatedSpace(await CreateSpaceAsync(owner.Session, name, Guid.NewGuid().ToString("D"))).Id;
-        var inSpace = owner with { SpaceId = spaceId };
-
-        await TaskWire.AddMemberAsync(database, spaceId, member.AccountId, "Member");
-        await TaskWire.AddMemberAsync(database, spaceId, admin.AccountId, "Admin");
-
-        var (atlas, beacon, urgent) = ("Atlas " + Suffix(), "Beacon " + Suffix(), "Urgent " + Suffix());
-        var first = await TaskWire.CreateProjectAsync(inSpace, atlas, spaceId);
-        var second = TaskWire.IdOf(await owner.Session.SendWithHeadersAsync(
-            HttpMethod.Post,
-            ProjectRoutes.ListIn(spaceId),
-            JsonContent.Create(new { name = beacon }, options: JsonOptions),
-            KeyHeaders(Guid.NewGuid().ToString("D"))));
-        var label = await LabelWire.SeedAsync(inSpace, spaceId, urgent);
-
-        foreach (var status in await TaskWire.StatusesAsync(database, spaceId))
-        {
-            var taskId = TaskWire.IdOf(await TaskWire.CreateTaskAsync(inSpace, spaceId, first, "On " + status.Name));
-
-            Assert.Equal(HttpStatusCode.OK, (await TaskEditWire.EditTaskAsync(inSpace, spaceId, taskId, TaskEditWire.Body(new { statusId = status.Id }))).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await TaskEditWire.EditTaskAsync(inSpace, spaceId, taskId, LabelWire.ApplyBody(label))).StatusCode);
-        }
-
-        _ = TaskWire.IdOf(await TaskWire.CreateTaskAsync(inSpace, spaceId, second, "In Beacon"));
-
-        // A pending Ownership Offer to the Member, made through the product: its only key is the cascade from Space.
-        var offered = await owner.Session.SendWithHeadersAsync(
-            HttpMethod.Post,
-            OwnershipOfferRoutes.OffersOf(spaceId),
-            OwnershipOfferWire.Body(await MembershipIdOfAsync(database, spaceId, member.AccountId)),
-            KeyHeaders(Guid.NewGuid().ToString("D")));
-
-        Assert.True(offered.StatusCode == HttpStatusCode.Created, $"Offering ownership in the populated Space: {Described(offered)}");
-
-        var ownerToken = await TaskWire.IssueTokenAsync(owner, spaceId);
-        var memberToken = await TaskWire.IssueTokenAsync(member, spaceId);
-        var ownerKeptToken = await TaskWire.IssueTokenAsync(owner, owner.SpaceId);
-
-        // The Member's first request in the Space writes its presence row; the Owner's writes were its first.
-        Assert.Equal(HttpStatusCode.OK, (await member.Session.GetAsync(SpaceRoutes.ActiveOf(spaceId))).StatusCode);
-
-        return new PopulatedSpace(owner, member, admin, spaceId, ownerToken, memberToken, ownerKeptToken, [atlas, beacon, urgent]);
-    }
-
-    /// <summary>
-    /// Every row the deletion is about, for one Space: each Space-scoped table under the Space's own key (the FILTER
-    /// predicate shows its own rows to its own key, so a row hidden by the policy is never mistaken for one deleted),
-    /// <c>ApiToken</c> by <c>BoundSpaceId</c>, the <c>Space</c> row, and the <c>AccessRefusal</c> rows naming it - the last
-    /// three on a connection with no key, since none of them carries a policy.
-    /// </summary>
-    private static async Task<SpaceRowCounts> SpaceRowCountsAsync(RegistrationDatabase database, Guid spaceId)
-    {
-        var tables = new Dictionary<string, int>(StringComparer.Ordinal);
-
-        await using (var scoped = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken))
-        {
-            foreach (var table in SpaceScopedTables)
-            {
-                tables[table] = await CountAsync(scoped, $"SELECT COUNT(*) FROM dbo.[{table}] WHERE SpaceId = @space", spaceId);
-            }
-        }
-
-        await using var unscoped = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-
-        return new SpaceRowCounts(
-            tables,
-            await CountAsync(unscoped, "SELECT COUNT(*) FROM dbo.[ApiToken] WHERE BoundSpaceId = @space", spaceId),
-            await CountAsync(unscoped, "SELECT COUNT(*) FROM dbo.[Space] WHERE Id = @space", spaceId),
-            await CountAsync(unscoped, "SELECT COUNT(*) FROM dbo.[AccessRefusal] WHERE TargetSpaceId = @space", spaceId));
-    }
-
-    private static async Task<Guid> MembershipIdOfAsync(RegistrationDatabase database, Guid spaceId, Guid accountId)
-    {
-        await using var scoped = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = scoped.CreateCommand();
-
-        command.CommandText = "SELECT Id FROM dbo.[Membership] WHERE SpaceId = @space AND AccountId = @account";
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-        command.Parameters.Add(new SqlParameter("@account", accountId));
-
-        return Assert.IsType<Guid>(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken));
-    }
-
-    private static async Task<int> CountAsync(SqlConnection connection, string sql, Guid spaceId)
-    {
-        await using var command = connection.CreateCommand();
-
-#pragma warning disable CA2100 // Review SQL queries - table names come from the constant list above; the value is a parameter.
-        command.CommandText = sql;
-#pragma warning restore CA2100
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-
-        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>
-    /// The product's deletion statement shape (story 3.3 Task 3: one <c>DELETE</c> of the resolved Space under its own
-    /// key, the cascades doing the rest), committed or rolled back. Rolled back, it is S-1's negative anchor; committed, it
-    /// is the competing writer of a race - never cleanup.
-    /// </summary>
-    private static async Task DeleteSpaceInSqlAsync(RegistrationDatabase database, Guid spaceId, bool commit)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
-        await using System.Data.Common.DbCommand command = connection.CreateCommand();
-
-        command.Transaction = transaction;
-        command.CommandText = "DELETE FROM dbo.[Space] WHERE Id = @space";
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
-
-        if (commit)
-        {
-            await transaction.CommitAsync(TestContext.Current.CancellationToken);
-        }
-        else
-        {
-            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
-        }
-    }
-
-    /// <summary>
-    /// Plants an <c>AFTER DELETE</c> trigger on <c>Space</c> that throws when this one Space is deleted - after the
-    /// statement and its cascades, before any commit. A test-only object in this class's own database, always dropped by
-    /// the caller in a <c>finally</c>; it fires for no other Space.
-    /// </summary>
-    /// <returns>The trigger's name, for <see cref="DropTriggerAsync"/>.</returns>
-    private static async Task<string> PlantFailingDeletionTriggerAsync(RegistrationDatabase database, Guid spaceId)
-    {
-        var name = "TR_Space_ForcedFailure_" + Guid.NewGuid().ToString("N");
-
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-#pragma warning disable CA2100 // Review SQL queries - DDL takes no parameters; both values are GUIDs formatted here.
-        command.CommandText =
-            $"CREATE TRIGGER dbo.[{name}] ON dbo.[Space] AFTER DELETE AS " +
-            $"IF EXISTS (SELECT 1 FROM deleted WHERE Id = '{spaceId:D}') THROW 50000, 'Forced failure after the delete statement.', 1;";
-#pragma warning restore CA2100
-
-        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-
-        return name;
-    }
-
-    private static async Task DropTriggerAsync(RegistrationDatabase database, string name)
-    {
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-#pragma warning disable CA2100 // Review SQL queries - the name is one PlantFailingDeletionTriggerAsync built from a GUID.
-        command.CommandText = $"DROP TRIGGER IF EXISTS dbo.[{name}];";
-#pragma warning restore CA2100
-
-        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-    }
-
-    /// <summary>
-    /// How many <c>Account</c> rows carry this id - 1 while the Account persists. <c>Account</c> carries no policy.
-    /// </summary>
-    private static async Task<int> AccountRowsAsync(RegistrationDatabase database, Guid accountId)
-    {
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-
-        return await CountAsync(connection, "SELECT COUNT(*) FROM dbo.[Account] WHERE Id = @space", accountId);
-    }
-
-    /// <summary>
-    /// A Space populated by <see cref="PopulateSpaceAsync"/>.
-    /// </summary>
-    /// <param name="Owner">Its Owner, whose own <see cref="Actor.SpaceId"/> is its Personal Space.</param>
-    /// <param name="Member">A Member, registered through the product.</param>
-    /// <param name="Admin">An Admin, registered through the product.</param>
-    /// <param name="SpaceId">The populated Space.</param>
-    /// <param name="OwnerToken">The Owner's Token bound to it.</param>
-    /// <param name="MemberToken">The Member's Token bound to it.</param>
-    /// <param name="OwnerKeptToken">The Owner's Token bound to its Personal Space.</param>
-    /// <param name="Names">The Project and Label names it holds.</param>
-    private sealed record PopulatedSpace(
-        Actor Owner,
-        Actor Member,
-        Actor Admin,
-        Guid SpaceId,
-        string OwnerToken,
-        string MemberToken,
-        string OwnerKeptToken,
-        IReadOnlyList<string> Names);
-
-    /// <summary>
-    /// One Space's rows, as counts.
-    /// </summary>
-    /// <param name="Tables">Each Space-scoped table's count for it.</param>
-    /// <param name="Tokens">Its <c>ApiToken</c> rows.</param>
-    /// <param name="SpaceRow">Its <c>Space</c> row: 1 or 0.</param>
-    /// <param name="Refusals">The <c>AccessRefusal</c> rows naming it.</param>
-    private sealed record SpaceRowCounts(IReadOnlyDictionary<string, int> Tables, int Tokens, int SpaceRow, int Refusals)
-    {
-        /// <summary>
-        /// Every count as one line, so two snapshots compare by value.
-        /// </summary>
-        public string Flattened =>
-            string.Join(' ', Tables.OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(entry => $"{entry.Key}={entry.Value}"))
-            + $" ApiToken={Tokens} Space={SpaceRow} AccessRefusal={Refusals}";
     }
 }

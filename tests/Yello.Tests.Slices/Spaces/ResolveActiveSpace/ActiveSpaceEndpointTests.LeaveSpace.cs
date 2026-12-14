@@ -9,6 +9,17 @@ using Yello.Tests.Shared;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The leave as the browser sends it: the Session's cookie and anti-forgery header, no body, and an
+    /// <c>Idempotency-Key</c> when one is given.
+    /// </summary>
+    internal static Task<WireResponse> LeaveOverWireAsync(WireSession session, Guid spaceId, string? key = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Delete, MembershipRoutes.OwnOf(spaceId), content: null, KeyHeaders(key));
+}
+
 /// <summary>
 /// Leaving a Space over the wire: <c>DELETE /api/v1/spaces/{spaceId}/membership</c>, the caller's own Membership, answered
 /// <c>204</c> with no body. Leaving is decided by identity, not by Role, so the route declares the capability every Role
@@ -24,7 +35,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// Membership, so the pipeline refuses before the idempotency record is consulted, as it does after a Space deletion.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceMembershipTests
 {
     /// <summary>
     /// An Admin, a Member and a Viewer each leave: <c>204</c> with no body, the row gone, its presence here gone, and the
@@ -285,11 +296,4 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.True(publishes.Count == 1, $"Expected exactly one publish line; found {publishes.Count}: {string.Join(" | ", publishes)}");
         Assert.Equal(1, PublishesNaming(log, memberId, spaceId));
     }
-
-    /// <summary>
-    /// The leave as the browser sends it: the Session's cookie and anti-forgery header, no body, and an
-    /// <c>Idempotency-Key</c> when one is given.
-    /// </summary>
-    private static Task<WireResponse> LeaveOverWireAsync(WireSession session, Guid spaceId, string? key = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Delete, MembershipRoutes.OwnOf(spaceId), content: null, KeyHeaders(key));
 }

@@ -9,6 +9,68 @@ using Yello.Tests.Slices.Accounts.RegisterAccount;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    /// <summary>
+    /// The Roles a recipient may hold when it accepts: any Role but the Owner's.
+    /// </summary>
+    public static TheoryData<string> AcceptingRoles => new() { "admin", "member", "viewer" };
+
+    /// <summary>
+    /// The stored offers the named recipient may no longer accept or decline: the four terminal states, and a <c>Pending</c>
+    /// row past its expiry. The <c>Accepted</c> row is seeded with its offerer still the Owner, which no request can reach.
+    /// </summary>
+    public static TheoryData<string> OffersNoLongerOpenToTheRecipient => new() { "Revoked", "Lapsed", "Declined", "Expired", "Accepted" };
+
+    /// <summary>
+    /// The acceptance as the browser sends it: the Session's cookie and anti-forgery header, no body, and an
+    /// <c>Idempotency-Key</c> when one is given.
+    /// </summary>
+    internal static Task<WireResponse> AcceptOverWireAsync(WireSession session, Guid spaceId, Guid offerId, string? key = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Post, OwnershipOfferRoutes.AcceptanceOf(spaceId, offerId), content: null, KeyHeaders(key));
+
+    /// <summary>
+    /// <paramref name="before"/> as a committed acceptance leaves it: the offering Owner's row <c>Admin</c>, the recipient's
+    /// <c>Owner</c>, every other row as it was.
+    /// </summary>
+    internal static List<MembershipRow> Swapped(IEnumerable<MembershipRow> before, Guid formerOwnerMembership, Guid recipientMembership) =>
+        [.. before.Select(row =>
+        {
+            if (row.Id == recipientMembership)
+            {
+                return row with { Role = "Owner" };
+            }
+
+            return row.Id == formerOwnerMembership ? row with { Role = "Admin" } : row;
+        })];
+
+    /// <summary>
+    /// Plants an <c>AFTER UPDATE</c> trigger on <c>Membership</c> that, when <paramref name="ownerMembershipId"/> turns from
+    /// <c>Owner</c> to <c>Admin</c>, sets <paramref name="thirdMembershipId"/> to <c>Owner</c>. A test-only object in this
+    /// class's own database, dropped by the caller in a <c>finally</c>; it acts on no other row.
+    /// </summary>
+    /// <returns>The trigger's name, for <see cref="DropTriggerAsync"/>.</returns>
+    internal static async Task<string> PlantSecondOwnerTriggerAsync(RegistrationDatabase database, Guid ownerMembershipId, Guid thirdMembershipId)
+    {
+        var name = "TR_Membership_SecondOwner_" + Guid.NewGuid().ToString("N");
+
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+#pragma warning disable CA2100 // Review SQL queries - DDL takes no parameters; the name and both ids are GUIDs formatted here.
+        command.CommandText =
+            $"CREATE TRIGGER dbo.[{name}] ON dbo.[Membership] AFTER UPDATE AS " +
+            "SET NOCOUNT ON; " +
+            $"IF EXISTS (SELECT 1 FROM inserted AS i JOIN deleted AS d ON d.Id = i.Id WHERE i.Id = '{ownerMembershipId:D}' AND d.Role = N'Owner' AND i.Role = N'Admin') " +
+            $"UPDATE dbo.[Membership] SET Role = N'Owner' WHERE Id = '{thirdMembershipId:D}';";
+#pragma warning restore CA2100
+
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+
+        return name;
+    }
+}
+
 /// <summary>
 /// The recipient's acceptance over the wire: <c>POST /api/v1/spaces/{spaceId}/ownership-offers/{offerId}/acceptance</c>, no
 /// body, <c>204</c>. It is declared under <c>ReadProjectsAndTasks</c>, which every Role holds, and decided by row identity
@@ -34,7 +96,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// </para>
 /// <para>
 /// <b>Mail.</b> Every case joins Members through an Invitation and makes an offer, both of which enqueue email, so every case
-/// stops the pooled Hosts first (<see cref="SoleDispatcherWireAsync"/>) and runs a Host of its own with its own
+/// stops the pooled Hosts first (<see cref="ActiveSpaceEndpointTests.SoleDispatcherWireAsync"/>) and runs a Host of its own with its own
 /// <see cref="MailDrop"/>.
 /// </para>
 /// <para>
@@ -42,19 +104,9 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// can only be the acceptance's; a recipient is compared with a bystander who joined the same way and was offered nothing.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipSettlementTests(MigratedDatabaseFixture databaseFixture)
+    : ActiveSpaceEndpointTests(databaseFixture)
 {
-    /// <summary>
-    /// The Roles a recipient may hold when it accepts: any Role but the Owner's.
-    /// </summary>
-    public static TheoryData<string> AcceptingRoles => new() { "admin", "member", "viewer" };
-
-    /// <summary>
-    /// The stored offers the named recipient may no longer accept or decline: the four terminal states, and a <c>Pending</c>
-    /// row past its expiry. The <c>Accepted</c> row is seeded with its offerer still the Owner, which no request can reach.
-    /// </summary>
-    public static TheoryData<string> OffersNoLongerOpenToTheRecipient => new() { "Revoked", "Lapsed", "Declined", "Expired", "Accepted" };
-
     /// <summary>
     /// The named recipient, at any Role, accepts: <c>204</c> with no body; the offer row is retained with
     /// <c>State = Accepted</c> and every other column unchanged; the recipient's Membership is <c>Owner</c>, the offering
@@ -729,53 +781,5 @@ public sealed partial class ActiveSpaceEndpointTests
 
         Assert.Empty(brokenAfter.Except(brokenBefore, StringComparer.Ordinal));
         Assert.Empty(await wire.SpacesNotHoldingExactlyOneOwnerAsync(spaceIds));
-    }
-
-    /// <summary>
-    /// The acceptance as the browser sends it: the Session's cookie and anti-forgery header, no body, and an
-    /// <c>Idempotency-Key</c> when one is given.
-    /// </summary>
-    private static Task<WireResponse> AcceptOverWireAsync(WireSession session, Guid spaceId, Guid offerId, string? key = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Post, OwnershipOfferRoutes.AcceptanceOf(spaceId, offerId), content: null, KeyHeaders(key));
-
-    /// <summary>
-    /// <paramref name="before"/> as a committed acceptance leaves it: the offering Owner's row <c>Admin</c>, the recipient's
-    /// <c>Owner</c>, every other row as it was.
-    /// </summary>
-    private static List<MembershipRow> Swapped(IEnumerable<MembershipRow> before, Guid formerOwnerMembership, Guid recipientMembership) =>
-        [.. before.Select(row =>
-        {
-            if (row.Id == recipientMembership)
-            {
-                return row with { Role = "Owner" };
-            }
-
-            return row.Id == formerOwnerMembership ? row with { Role = "Admin" } : row;
-        })];
-
-    /// <summary>
-    /// Plants an <c>AFTER UPDATE</c> trigger on <c>Membership</c> that, when <paramref name="ownerMembershipId"/> turns from
-    /// <c>Owner</c> to <c>Admin</c>, sets <paramref name="thirdMembershipId"/> to <c>Owner</c>. A test-only object in this
-    /// class's own database, dropped by the caller in a <c>finally</c>; it acts on no other row.
-    /// </summary>
-    /// <returns>The trigger's name, for <see cref="DropTriggerAsync"/>.</returns>
-    private static async Task<string> PlantSecondOwnerTriggerAsync(RegistrationDatabase database, Guid ownerMembershipId, Guid thirdMembershipId)
-    {
-        var name = "TR_Membership_SecondOwner_" + Guid.NewGuid().ToString("N");
-
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-#pragma warning disable CA2100 // Review SQL queries - DDL takes no parameters; the name and both ids are GUIDs formatted here.
-        command.CommandText =
-            $"CREATE TRIGGER dbo.[{name}] ON dbo.[Membership] AFTER UPDATE AS " +
-            "SET NOCOUNT ON; " +
-            $"IF EXISTS (SELECT 1 FROM inserted AS i JOIN deleted AS d ON d.Id = i.Id WHERE i.Id = '{ownerMembershipId:D}' AND d.Role = N'Owner' AND i.Role = N'Admin') " +
-            $"UPDATE dbo.[Membership] SET Role = N'Owner' WHERE Id = '{thirdMembershipId:D}';";
-#pragma warning restore CA2100
-
-        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-
-        return name;
     }
 }

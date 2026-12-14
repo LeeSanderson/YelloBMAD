@@ -15,7 +15,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// creates both tables; until it exists each catalogue query returns no rows. These read the database only - no Host
 /// starts.
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceInvitationTests
 {
     /// <summary>
     /// AC1, AD-2, I-1 - <c>dbo.SpaceIsolationPolicy</c> carries a FILTER, a BLOCK AFTER INSERT and a BLOCK AFTER UPDATE

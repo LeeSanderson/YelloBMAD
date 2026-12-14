@@ -15,33 +15,7 @@ using Yello.Tests.Slices.Accounts.RegisterAccount;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
-/// <summary>
-/// The Role capability matrix exercised through the product's own paths: an Owner who registered and created the Space, an
-/// Admin, a Member and a Viewer who each joined through an accepted Invitation at that Role, and a second Viewer produced by
-/// the Owner demoting a Member. One representative route per capability row that has an endpoint, on both surfaces, with
-/// the expected answer read from <see cref="RoleCapabilityMatrix.Decide"/> rather than from a table copied here.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>The route table is read by a gate.</b>
-/// <c>RefusalBoundaryGateTests.The_matrix_theory_covers_exactly_the_capabilities_endpoints_declare</c> in the Architecture suite reads
-/// <see cref="RoleMatrixRoutes"/> from this file's source and requires it to name exactly the capabilities some endpoint
-/// declares through <c>RequiresCapability</c>, so the first endpoint for a row that has none today fails that gate until it
-/// is added here. Keep each row on a line of its own, starting with its constructor.
-/// </para>
-/// <para>
-/// <b>Each row builds its own world on a Host of its own</b> (the joins read Invitation tokens from a mail drop, so the
-/// class's pooled Hosts are stopped first and never used again in the case). A route whose success consumes its target -
-/// a removal, a deletion - is given a fresh target per success; a Role change toggles one Member between Member and Viewer.
-/// </para>
-/// <para>
-/// <b>Seed constraints checked.</b> Every Account registers through the product, so <c>FK_Membership_Account_AccountId</c>
-/// holds; every Membership but the Owner's is written by the accept, so <c>AK_Membership_SpaceId_AccountId</c> and
-/// <c>UX_Membership_SpaceId_Owner</c> are the product's to keep; the Space is created through <c>POST /api/v1/spaces</c>, so
-/// it carries its default Statuses and the Task created here satisfies the <c>(SpaceId, StatusId)</c> key.
-/// </para>
-/// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public abstract partial class ActiveSpaceEndpointTests
 {
     /// <summary>
     /// One representative route per capability row that has an endpoint.
@@ -71,58 +45,9 @@ public sealed partial class ActiveSpaceEndpointTests
     public static TheoryData<Capability> MatrixRows => [.. RoleMatrixRoutes.Select(route => route.Capability)];
 
     /// <summary>
-    /// For one capability row, every product-made Membership on both surfaces gets what the matrix decides: <c>Allowed</c>
-    /// is the route's success; <c>Denied</c> is <c>403 insufficient-role</c> naming the capability's stable code with one
-    /// more <c>InsufficientRole</c> record for that Account; <c>Qualified</c> (an Admin changing or removing a Membership) is
-    /// the success inside the target rule (on a Member) and the same <c>403</c> outside it (on another Admin). A Token on a
-    /// Session-only route is the no-credential <c>401</c>, whatever the Role. The demoted Viewer's Token was issued while it
-    /// was a Member, so every <c>Denied</c> Viewer cell also proves the Token narrowed on the very next request.
-    /// </summary>
-    /// <param name="capability">The capability row.</param>
-    /// <returns>A task.</returns>
-    [Theory]
-    [MemberData(nameof(MatrixRows))]
-    [Trait("Requirement", "FR-16")]
-    [Trait("Requirement", "AD-1")]
-    [Trait("Requirement", "FR-13")]
-    [Trait("Assumption", "PRD-12-4")]
-    public async Task Each_matrix_row_governs_Memberships_that_arrived_through_the_product(Capability capability)
-    {
-        var database = Available();
-        var route = RoleMatrixRoutes.Single(candidate => candidate.Capability == capability);
-        var failures = new List<string>();
-
-        using var mail = new MailDrop();
-
-        var wire = await SoleDispatcherWireAsync();
-
-        await HostProcess.RunAsync(fixture.ConnectionString!, mail.With(Configured), async client =>
-        {
-            var world = await MatrixWorldAsync(client, database, wire, mail);
-            var probe = await MatrixProbeAsync(client, database, wire, mail, world, capability);
-
-            // The Owner deletes last: its Session deletes a second Space of its own, its Token the matrix's Space.
-            var ordered = world.Actors.OrderBy(actor => actor.Role == Role.Owner ? 1 : 0).ToList();
-
-            foreach (var actor in ordered)
-            {
-                await MatrixCellAsync(failures, database, route, probe, actor, viaToken: false);
-                await MatrixCellAsync(failures, database, route, probe, actor, viaToken: true);
-            }
-
-            if (capability != Capability.DeleteSpace)
-            {
-                await AssertOneOwnerEachAsync(wire, world.SpaceId);
-            }
-        });
-
-        Assert.True(failures.Count == 0, "The matrix did not govern:\n" + string.Join('\n', failures));
-    }
-
-    /// <summary>
     /// One cell of the row: the actor on one surface gets what the matrix decides for its Role.
     /// </summary>
-    private static async Task MatrixCellAsync(List<string> failures, RegistrationDatabase database, MatrixRoute route, MatrixProbe probe, MatrixActor actor, bool viaToken)
+    internal static async Task MatrixCellAsync(List<string> failures, RegistrationDatabase database, MatrixRoute route, MatrixProbe probe, MatrixActor actor, bool viaToken)
     {
         var capability = route.Capability;
         var decision = RoleCapabilityMatrix.Decide(actor.Role, capability);
@@ -154,7 +79,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// The matrix's Space and its five product-made Memberships, each with a Session and a Token bound to the Space. S-2 is
     /// checked once the demotion has landed.
     /// </summary>
-    private static async Task<MatrixWorld> MatrixWorldAsync(HttpClient client, RegistrationDatabase database, WireDatabase wire, MailDrop mail)
+    internal static async Task<MatrixWorld> MatrixWorldAsync(HttpClient client, RegistrationDatabase database, WireDatabase wire, MailDrop mail)
     {
         var owner = await SignedInAsync(client, RandomAddress());
 
@@ -200,7 +125,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// Role succeeds with (and a Denied Role is refused); <c>Outside</c>, for a capability with a Qualified cell, is the same
     /// route aimed at a target outside the Admin's rule - another Admin.
     /// </summary>
-    private static async Task<MatrixProbe> MatrixProbeAsync(HttpClient client, RegistrationDatabase database, WireDatabase wire, MailDrop mail, MatrixWorld world, Capability capability)
+    internal static async Task<MatrixProbe> MatrixProbeAsync(HttpClient client, RegistrationDatabase database, WireDatabase wire, MailDrop mail, MatrixWorld world, Capability capability)
     {
         var owner = world.Actors.Single(actor => actor.Role == Role.Owner);
         var spaceId = world.SpaceId;
@@ -309,7 +234,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// it, so every Allowed or Qualified cell asks for a real change); outside it, <paramref name="otherAdmin"/> is asked to
     /// become a Member.
     /// </summary>
-    private static MatrixProbe RoleChangeProbe(Guid spaceId, MatrixActor toggled, MatrixActor otherAdmin)
+    internal static MatrixProbe RoleChangeProbe(Guid spaceId, MatrixActor toggled, MatrixActor otherAdmin)
     {
         var current = "member";
 
@@ -333,7 +258,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// The removal: a Role the matrix does not deny removes the next throwaway Member; a denied Role, and the Admin outside
     /// its rule, ask to remove <paramref name="otherAdmin"/>, which must survive.
     /// </summary>
-    private static MatrixProbe RemovalProbe(Guid spaceId, Queue<MatrixActor> throwaways, MatrixActor otherAdmin) =>
+    internal static MatrixProbe RemovalProbe(Guid spaceId, Queue<MatrixActor> throwaways, MatrixActor otherAdmin) =>
         new(
             (actor, viaToken) =>
             {
@@ -348,7 +273,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// The Ownership Offer: every Role offers ownership to <paramref name="recipient"/>. A success is revoked at once by the
     /// Owner's Session, so the Space's one pending place is free for the next cell.
     /// </summary>
-    private static MatrixProbe OwnershipOfferProbe(Guid spaceId, MatrixActor owner, MatrixActor recipient) =>
+    internal static MatrixProbe OwnershipOfferProbe(Guid spaceId, MatrixActor owner, MatrixActor recipient) =>
         new(async (actor, viaToken) =>
         {
             var answer = await SendAsAsync(actor, viaToken, HttpMethod.Post, OwnershipOfferRoutes.OffersOf(spaceId), OwnershipOfferWire.Body(recipient.MembershipId));
@@ -367,12 +292,12 @@ public sealed partial class ActiveSpaceEndpointTests
     /// The request as the Session sends it (cookie and anti-forgery header) or as a script sends it (the actor's Token as a
     /// bearer and nothing else).
     /// </summary>
-    private static Task<WireResponse> SendAsAsync(MatrixActor actor, bool viaToken, HttpMethod method, string path, HttpContent? body) =>
+    internal static Task<WireResponse> SendAsAsync(MatrixActor actor, bool viaToken, HttpMethod method, string path, HttpContent? body) =>
         viaToken
             ? actor.Session.SendWithTokenAndHeadersAsync(method, path, actor.Token, body, NoKey)
             : actor.Session.SendWithHeadersAsync(method, path, body, NoKey, withAntiforgeryToken: method != HttpMethod.Get);
 
-    private static void Expect(List<string> failures, string cell, WireResponse answer, HttpStatusCode expected)
+    internal static void Expect(List<string> failures, string cell, WireResponse answer, HttpStatusCode expected)
     {
         if (answer.StatusCode != expected)
         {
@@ -384,7 +309,7 @@ public sealed partial class ActiveSpaceEndpointTests
     /// The request is <c>403 insufficient-role</c> naming the capability's stable code, and adds exactly one
     /// <c>InsufficientRole</c> record for the Account.
     /// </summary>
-    private static async Task ExpectRefusedAsync(List<string> failures, RegistrationDatabase database, string cell, MatrixActor actor, Capability capability, Func<Task<WireResponse>> send)
+    internal static async Task ExpectRefusedAsync(List<string> failures, RegistrationDatabase database, string cell, MatrixActor actor, Capability capability, Func<Task<WireResponse>> send)
     {
         var before = (await RefusalsOfAsync(database, actor.AccountId)).Count(row => row.Kind == "InsufficientRole");
         var answer = await send();
@@ -410,9 +335,87 @@ public sealed partial class ActiveSpaceEndpointTests
     /// <summary>
     /// A product-made Membership: its Session, its Account and Membership ids, and a Token bound to the matrix's Space.
     /// </summary>
-    private sealed record MatrixActor(string Name, Role Role, WireSession Session, Guid AccountId, Guid MembershipId, string Token);
+    internal sealed record MatrixActor(string Name, Role Role, WireSession Session, Guid AccountId, Guid MembershipId, string Token);
 
-    private sealed record MatrixWorld(Guid SpaceId, string SpaceName, IReadOnlyList<MatrixActor> Actors);
+    internal sealed record MatrixWorld(Guid SpaceId, string SpaceName, IReadOnlyList<MatrixActor> Actors);
 
-    private sealed record MatrixProbe(Func<MatrixActor, bool, Task<WireResponse>> Inside, Func<MatrixActor, bool, Task<WireResponse>>? Outside = null);
+    internal sealed record MatrixProbe(Func<MatrixActor, bool, Task<WireResponse>> Inside, Func<MatrixActor, bool, Task<WireResponse>>? Outside = null);
+}
+
+/// <summary>
+/// The Role capability matrix exercised through the product's own paths: an Owner who registered and created the Space, an
+/// Admin, a Member and a Viewer who each joined through an accepted Invitation at that Role, and a second Viewer produced by
+/// the Owner demoting a Member. One representative route per capability row that has an endpoint, on both surfaces, with
+/// the expected answer read from <see cref="RoleCapabilityMatrix.Decide"/> rather than from a table copied here.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>The route table is read by a gate.</b>
+/// <c>RefusalBoundaryGateTests.The_matrix_theory_covers_exactly_the_capabilities_endpoints_declare</c> in the Architecture suite reads
+/// <see cref="ActiveSpaceEndpointTests.RoleMatrixRoutes"/> from this file's source and requires it to name exactly the capabilities some endpoint
+/// declares through <c>RequiresCapability</c>, so the first endpoint for a row that has none today fails that gate until it
+/// is added here. Keep each row on a line of its own, starting with its constructor.
+/// </para>
+/// <para>
+/// <b>Each row builds its own world on a Host of its own</b> (the joins read Invitation tokens from a mail drop, so the
+/// class's pooled Hosts are stopped first and never used again in the case). A route whose success consumes its target -
+/// a removal, a deletion - is given a fresh target per success; a Role change toggles one Member between Member and Viewer.
+/// </para>
+/// <para>
+/// <b>Seed constraints checked.</b> Every Account registers through the product, so <c>FK_Membership_Account_AccountId</c>
+/// holds; every Membership but the Owner's is written by the accept, so <c>AK_Membership_SpaceId_AccountId</c> and
+/// <c>UX_Membership_SpaceId_Owner</c> are the product's to keep; the Space is created through <c>POST /api/v1/spaces</c>, so
+/// it carries its default Statuses and the Task created here satisfies the <c>(SpaceId, StatusId)</c> key.
+/// </para>
+/// </remarks>
+public sealed partial class ActiveSpaceTaskAndRoleTests
+{
+    /// <summary>
+    /// For one capability row, every product-made Membership on both surfaces gets what the matrix decides: <c>Allowed</c>
+    /// is the route's success; <c>Denied</c> is <c>403 insufficient-role</c> naming the capability's stable code with one
+    /// more <c>InsufficientRole</c> record for that Account; <c>Qualified</c> (an Admin changing or removing a Membership) is
+    /// the success inside the target rule (on a Member) and the same <c>403</c> outside it (on another Admin). A Token on a
+    /// Session-only route is the no-credential <c>401</c>, whatever the Role. The demoted Viewer's Token was issued while it
+    /// was a Member, so every <c>Denied</c> Viewer cell also proves the Token narrowed on the very next request.
+    /// </summary>
+    /// <param name="capability">The capability row.</param>
+    /// <returns>A task.</returns>
+    [Theory]
+    [MemberData(nameof(MatrixRows))]
+    [Trait("Requirement", "FR-16")]
+    [Trait("Requirement", "AD-1")]
+    [Trait("Requirement", "FR-13")]
+    [Trait("Assumption", "PRD-12-4")]
+    public async Task Each_matrix_row_governs_Memberships_that_arrived_through_the_product(Capability capability)
+    {
+        var database = Available();
+        var route = RoleMatrixRoutes.Single(candidate => candidate.Capability == capability);
+        var failures = new List<string>();
+
+        using var mail = new MailDrop();
+
+        var wire = await SoleDispatcherWireAsync();
+
+        await HostProcess.RunAsync(fixture.ConnectionString!, mail.With(Configured), async client =>
+        {
+            var world = await MatrixWorldAsync(client, database, wire, mail);
+            var probe = await MatrixProbeAsync(client, database, wire, mail, world, capability);
+
+            // The Owner deletes last: its Session deletes a second Space of its own, its Token the matrix's Space.
+            var ordered = world.Actors.OrderBy(actor => actor.Role == Role.Owner ? 1 : 0).ToList();
+
+            foreach (var actor in ordered)
+            {
+                await MatrixCellAsync(failures, database, route, probe, actor, viaToken: false);
+                await MatrixCellAsync(failures, database, route, probe, actor, viaToken: true);
+            }
+
+            if (capability != Capability.DeleteSpace)
+            {
+                await AssertOneOwnerEachAsync(wire, world.SpaceId);
+            }
+        });
+
+        Assert.True(failures.Count == 0, "The matrix did not govern:\n" + string.Join('\n', failures));
+    }
 }

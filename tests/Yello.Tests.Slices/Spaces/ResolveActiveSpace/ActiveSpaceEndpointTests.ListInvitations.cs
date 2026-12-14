@@ -11,6 +11,52 @@ using Yello.Tests.Shared;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The list as the browser asks for it: the Session's cookie, a <c>GET</c> on the Space's Invitations path.
+    /// </summary>
+    internal static Task<WireResponse> ListInvitationsAsync(WireSession session, Guid spaceId) =>
+        session.GetAsync(InvitationRoutes.InvitationsOf(spaceId));
+
+    /// <summary>
+    /// The wire's Role code for a Role as the table stores it (its member name): the form 4.1's request and 4.2's list use.
+    /// </summary>
+    internal static string RoleCodeOfStored(string stored) => stored switch
+    {
+        "Admin" => "admin",
+        "Member" => "member",
+        "Viewer" => "viewer",
+        _ => throw new ArgumentOutOfRangeException(nameof(stored), stored, "An Invitation offers Admin, Member or Viewer."),
+    };
+
+    /// <summary>
+    /// A row no endpoint can yet produce, written directly (R12): <c>Revoked</c> or <c>Accepted</c> with a live expiry, or
+    /// <c>Expired</c> - stored <c>Pending</c> with an <c>ExpiresAt</c> a minute past by the database clock (AD-27: expired is
+    /// never written). The issuer is a registered Account (<c>FK_Invitation_Account_IssuedByAccountId</c>).
+    /// </summary>
+    internal static async Task<Guid> SeedTerminalInvitationAsync(WireDatabase wire, Guid spaceId, Guid issuerId, string address, string terminal)
+    {
+        var now = await wire.DatabaseNowAsync();
+        var (state, expiresAt) = terminal switch
+        {
+            "Expired" => ("Pending", now.AddMinutes(-1)),
+            "Revoked" or "Accepted" => (terminal, now.AddDays(InvitationWire.ExpiryDays)),
+            _ => throw new ArgumentOutOfRangeException(nameof(terminal), terminal, "Revoked, Accepted or Expired."),
+        };
+
+        var id = await wire.AddInvitationAsync(spaceId, issuerId, "Seeder", address, EmailAddressNormalisation.Normalise(address), "Member", expiresAt);
+
+        if (state != "Pending")
+        {
+            await wire.SetInvitationStateAsync(spaceId, id, state);
+        }
+
+        return id;
+    }
+}
+
 /// <summary>
 /// Story 4.2 over the wire: the list of a Space's pending Invitations, <c>GET /api/v1/spaces/{spaceId}/invitations</c>, the
 /// same path as 4.1's issue, authorised by <c>Capability.IssueAndRevokeInvitations</c> (Q16 (a)). AC1, AC5, AC6; FR-12,
@@ -35,7 +81,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// the Space's key). All checked against migration <c>20261101140742_Invitations</c>.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceInvitationTests
 {
     /// <summary>
     /// AC1, Q5 (a), Q8 (a), UX-DR14 - an Admin's list shows every pending Invitation in the Space, the Owner's as well as
@@ -240,47 +286,5 @@ public sealed partial class ActiveSpaceEndpointTests
         var recorded = Assert.Single(await RefusalsOfAsync(database, accountId));
 
         Assert.Equal((spaceId, "InsufficientRole", "IssueAndRevokeInvitations"), (recorded.TargetSpaceId, recorded.Kind, recorded.Capability));
-    }
-
-    /// <summary>
-    /// The list as the browser asks for it: the Session's cookie, a <c>GET</c> on the Space's Invitations path.
-    /// </summary>
-    private static Task<WireResponse> ListInvitationsAsync(WireSession session, Guid spaceId) =>
-        session.GetAsync(InvitationRoutes.InvitationsOf(spaceId));
-
-    /// <summary>
-    /// The wire's Role code for a Role as the table stores it (its member name): the form 4.1's request and 4.2's list use.
-    /// </summary>
-    private static string RoleCodeOfStored(string stored) => stored switch
-    {
-        "Admin" => "admin",
-        "Member" => "member",
-        "Viewer" => "viewer",
-        _ => throw new ArgumentOutOfRangeException(nameof(stored), stored, "An Invitation offers Admin, Member or Viewer."),
-    };
-
-    /// <summary>
-    /// A row no endpoint can yet produce, written directly (R12): <c>Revoked</c> or <c>Accepted</c> with a live expiry, or
-    /// <c>Expired</c> - stored <c>Pending</c> with an <c>ExpiresAt</c> a minute past by the database clock (AD-27: expired is
-    /// never written). The issuer is a registered Account (<c>FK_Invitation_Account_IssuedByAccountId</c>).
-    /// </summary>
-    private static async Task<Guid> SeedTerminalInvitationAsync(WireDatabase wire, Guid spaceId, Guid issuerId, string address, string terminal)
-    {
-        var now = await wire.DatabaseNowAsync();
-        var (state, expiresAt) = terminal switch
-        {
-            "Expired" => ("Pending", now.AddMinutes(-1)),
-            "Revoked" or "Accepted" => (terminal, now.AddDays(InvitationWire.ExpiryDays)),
-            _ => throw new ArgumentOutOfRangeException(nameof(terminal), terminal, "Revoked, Accepted or Expired."),
-        };
-
-        var id = await wire.AddInvitationAsync(spaceId, issuerId, "Seeder", address, EmailAddressNormalisation.Normalise(address), "Member", expiresAt);
-
-        if (state != "Pending")
-        {
-            await wire.SetInvitationStateAsync(spaceId, id, state);
-        }
-
-        return id;
     }
 }

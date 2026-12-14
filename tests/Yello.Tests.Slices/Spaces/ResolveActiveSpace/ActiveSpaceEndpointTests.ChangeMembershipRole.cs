@@ -13,51 +13,17 @@ using Yello.Contracts.Memberships;
 using Yello.Domain.Accounts;
 using Yello.Domain.Memberships;
 using Yello.Tests.Shared;
+using Yello.Tests.Slices.Accounts.RegisterAccount;
 using LabelWire = Yello.Tests.Slices.Tasks.LabelWire;
 using TaskWire = Yello.Tests.Slices.Tasks.TaskWire;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
-/// <summary>
-/// Story 4.4 over the wire: changing a Membership's Role, <c>PATCH /api/v1/spaces/{spaceId}/memberships/{membershipId}</c>
-/// with <c>{ role }</c>, under <c>Capability.ChangeMembershipRole</c>, answered <c>200</c> with the updated row (Q9 (a)).
-/// The Admin's Qualified cell is enforced by the pipeline-owned acting authority (Lee's Q1 (a)): the Role sets the actor may
-/// change from and to, Owner in neither, composed into one guarded <c>UPDATE</c> with the actor-still-holds-its-Role clause.
-/// AC4, AC5, AC6, AC11; FR-13, AR-12/AD-5, AR-16/AD-9, NFR-2, V-1, S-2, AD-18, AD-20.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Written as red-phase scaffolds by the story 4.4 ATDD run (2026-11-02).</b> Every case is skipped with the AC it waits
-/// for, except <see cref="A_second_Owner_fails_2601_on_the_filtered_index_while_an_Admin_update_of_the_same_row_succeeds"/>,
-/// which proves the schema half of AC5 that already holds (left active as a standing gate). The route and the two new problem
-/// types are <see cref="MembershipWire"/>'s ATDD stand-ins until Task 3 declares them.
-/// </para>
-/// <para>
-/// <b>Every refusal is anchored</b> on a <c>200</c> from the same route in the same case (the 4.2/4.3 trap: today any path
-/// under <c>/memberships</c> is the boundary <c>404</c>), and every failure message states the answers it compared.
-/// </para>
-/// <para>
-/// <b>Seeding.</b> Targets and actors whose Role is the point join through the product (an Invitation at that Role,
-/// accepted; <see cref="JoinedThroughTheProductAsync"/>). The <c>MembershipChanged</c> cases (AC6) seed through
-/// <see cref="WireDatabase.AddMembershipAsync"/> instead, and say so: under Q18 (a) the accept publishes a
-/// <c>MembershipChanged</c> of its own for the new Member, which would bury the count the case is about.
-/// </para>
-/// <para>
-/// <b>The S-2 invariant</b> (<see cref="AssertOneOwnerEachAsync"/>) runs after every case that changes or attempts a Role,
-/// over the case's own Spaces (see <see cref="WireDatabase.SpacesNotHoldingExactlyOneOwnerAsync"/> for why not
-/// database-wide).
-/// </para>
-/// <para>
-/// <b>Not here:</b> the non-member's boundary <c>404</c> and the Member/Viewer refusals on the Token surface (the isolation
-/// rows <c>ISO-CHANGE-ROLE-FOREIGN-SPACE</c> and <c>ISO-RECORD-KIND-CHANGE-ROLE-*</c>, which run both surfaces), the races
-/// (<c>.ChangeMembershipRoleRace.cs</c>), and the product-route revocation twin (<c>REV-ROLE-CHANGED-BY-OWNER</c>).
-/// </para>
-/// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public abstract partial class ActiveSpaceEndpointTests
 {
-    private static readonly string[] OwnRowTargets = ["admin", "member", "viewer"];
+    internal static readonly string[] OwnRowTargets = ["admin", "member", "viewer"];
 
-    private static readonly string[] UnassignableCodes = ["owner", "OWNER", "superuser"];
+    internal static readonly string[] UnassignableCodes = ["owner", "OWNER", "superuser"];
 
     /// <summary>
     /// The Owner's changes, by (from, to): the matrix's Allowed cell, every non-Owner Role to every other.
@@ -80,7 +46,7 @@ public sealed partial class ActiveSpaceEndpointTests
     };
 
     /// <summary>
-    /// The Admin's out-of-authority attempts, each by name (see <see cref="An_Admin_beyond_its_authority_is_refused_403_recorded_and_nothing_changes"/>).
+    /// The Admin's out-of-authority attempts, each by name (see <see cref="ActiveSpaceMembershipTests.An_Admin_beyond_its_authority_is_refused_403_recorded_and_nothing_changes"/>).
     /// </summary>
     public static TheoryData<string> AdminBeyondAuthority => new()
     {
@@ -90,6 +56,80 @@ public sealed partial class ActiveSpaceEndpointTests
         "owner-row-to-viewer",
     };
 
+    /// <summary>
+    /// The <see cref="MembershipWire.PublishedEvent"/> lines in <paramref name="log"/> that name the Space: registering an
+    /// Account publishes its Personal Space's Owner Membership, which a count of the case's own Space must leave out.
+    /// </summary>
+    internal static List<string> PublishesIn(string log, Guid spaceId) =>
+        [.. log.Split('\n').Where(line =>
+            line.Contains(MembershipWire.PublishedEvent, StringComparison.Ordinal)
+            && line.Contains(spaceId.ToString("D"), StringComparison.OrdinalIgnoreCase))];
+
+    /// <summary>
+    /// How many <see cref="MembershipWire.PublishedEvent"/> lines in <paramref name="log"/> name both the Account and the
+    /// Space.
+    /// </summary>
+    internal static int PublishesNaming(string log, Guid accountId, Guid spaceId) =>
+        log.Split('\n').Count(line =>
+            line.Contains(MembershipWire.PublishedEvent, StringComparison.Ordinal)
+            && line.Contains(accountId.ToString("D"), StringComparison.OrdinalIgnoreCase)
+            && line.Contains(spaceId.ToString("D"), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// A Project created through the product on <paramref name="session"/>, for the Task-creation probe.
+    /// </summary>
+    internal static async Task<Guid> CreateProjectOverWireAsync(WireSession session, Guid spaceId)
+    {
+        await session.FetchAntiforgeryTokenAsync();
+
+        var created = await session.SendWithHeadersAsync(HttpMethod.Post, ProjectRoutes.ListIn(spaceId), JsonContent.Create(new { name = "Probed " + Suffix() }, options: JsonOptions), NoKey);
+
+        Assert.True(created.StatusCode == HttpStatusCode.Created, $"Creating a Project through the product: {Described(created)}");
+
+        using var document = JsonDocument.Parse(created.Body);
+
+        return document.RootElement.GetProperty("id").GetGuid();
+    }
+}
+
+/// <summary>
+/// Story 4.4 over the wire: changing a Membership's Role, <c>PATCH /api/v1/spaces/{spaceId}/memberships/{membershipId}</c>
+/// with <c>{ role }</c>, under <c>Capability.ChangeMembershipRole</c>, answered <c>200</c> with the updated row (Q9 (a)).
+/// The Admin's Qualified cell is enforced by the pipeline-owned acting authority (Lee's Q1 (a)): the Role sets the actor may
+/// change from and to, Owner in neither, composed into one guarded <c>UPDATE</c> with the actor-still-holds-its-Role clause.
+/// AC4, AC5, AC6, AC11; FR-13, AR-12/AD-5, AR-16/AD-9, NFR-2, V-1, S-2, AD-18, AD-20.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Written as red-phase scaffolds by the story 4.4 ATDD run (2026-11-02).</b> Every case is skipped with the AC it waits
+/// for, except <see cref="A_second_Owner_fails_2601_on_the_filtered_index_while_an_Admin_update_of_the_same_row_succeeds"/>,
+/// which proves the schema half of AC5 that already holds (left active as a standing gate). The route and the two new problem
+/// types are <see cref="MembershipWire"/>'s ATDD stand-ins until Task 3 declares them.
+/// </para>
+/// <para>
+/// <b>Every refusal is anchored</b> on a <c>200</c> from the same route in the same case (the 4.2/4.3 trap: today any path
+/// under <c>/memberships</c> is the boundary <c>404</c>), and every failure message states the answers it compared.
+/// </para>
+/// <para>
+/// <b>Seeding.</b> Targets and actors whose Role is the point join through the product (an Invitation at that Role,
+/// accepted; <see cref="ActiveSpaceEndpointTests.JoinedThroughTheProductAsync"/>). The <c>MembershipChanged</c> cases (AC6) seed through
+/// <see cref="WireDatabase.AddMembershipAsync"/> instead, and say so: under Q18 (a) the accept publishes a
+/// <c>MembershipChanged</c> of its own for the new Member, which would bury the count the case is about.
+/// </para>
+/// <para>
+/// <b>The S-2 invariant</b> (<see cref="ActiveSpaceEndpointTests.AssertOneOwnerEachAsync"/>) runs after every case that changes or attempts a Role,
+/// over the case's own Spaces (see <see cref="WireDatabase.SpacesNotHoldingExactlyOneOwnerAsync"/> for why not
+/// database-wide).
+/// </para>
+/// <para>
+/// <b>Not here:</b> the non-member's boundary <c>404</c> and the Member/Viewer refusals on the Token surface (the isolation
+/// rows <c>ISO-CHANGE-ROLE-FOREIGN-SPACE</c> and <c>ISO-RECORD-KIND-CHANGE-ROLE-*</c>, which run both surfaces), the races
+/// (<c>.ChangeMembershipRoleRace.cs</c>), and the product-route revocation twin (<c>REV-ROLE-CHANGED-BY-OWNER</c>).
+/// </para>
+/// </remarks>
+public sealed partial class ActiveSpaceMembershipTests(MigratedDatabaseFixture databaseFixture)
+    : ActiveSpaceEndpointTests(databaseFixture)
+{
     /// <summary>
     /// AC4, FR-13, the matrix's Owner cell - the Owner promotes a Member to Admin, demotes an Admin to Viewer or to Member, and
     /// moves a Viewer to Member: <c>200</c> with the updated row (its id, the target's name and address, the new Role's code,
@@ -916,40 +956,5 @@ public sealed partial class ActiveSpaceEndpointTests
             predicates.Count(row => row[0] == "BLOCK" && row[1] == "AFTER INSERT" && row[2].Contains("fn_SpaceIsolationPredicate", StringComparison.Ordinal)) == 1,
             "BLOCK AFTER INSERT must stay Space-only (AD-24); Membership's predicates are: " + described);
         Assert.True(predicates.Count(row => row[0] == "FILTER") == 1, "The FILTER predicate is unchanged; Membership's predicates are: " + described);
-    }
-
-    /// <summary>
-    /// The <see cref="MembershipWire.PublishedEvent"/> lines in <paramref name="log"/> that name the Space: registering an
-    /// Account publishes its Personal Space's Owner Membership, which a count of the case's own Space must leave out.
-    /// </summary>
-    private static List<string> PublishesIn(string log, Guid spaceId) =>
-        [.. log.Split('\n').Where(line =>
-            line.Contains(MembershipWire.PublishedEvent, StringComparison.Ordinal)
-            && line.Contains(spaceId.ToString("D"), StringComparison.OrdinalIgnoreCase))];
-
-    /// <summary>
-    /// How many <see cref="MembershipWire.PublishedEvent"/> lines in <paramref name="log"/> name both the Account and the
-    /// Space.
-    /// </summary>
-    private static int PublishesNaming(string log, Guid accountId, Guid spaceId) =>
-        log.Split('\n').Count(line =>
-            line.Contains(MembershipWire.PublishedEvent, StringComparison.Ordinal)
-            && line.Contains(accountId.ToString("D"), StringComparison.OrdinalIgnoreCase)
-            && line.Contains(spaceId.ToString("D"), StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>
-    /// A Project created through the product on <paramref name="session"/>, for the Task-creation probe.
-    /// </summary>
-    private static async Task<Guid> CreateProjectOverWireAsync(WireSession session, Guid spaceId)
-    {
-        await session.FetchAntiforgeryTokenAsync();
-
-        var created = await session.SendWithHeadersAsync(HttpMethod.Post, ProjectRoutes.ListIn(spaceId), JsonContent.Create(new { name = "Probed " + Suffix() }, options: JsonOptions), NoKey);
-
-        Assert.True(created.StatusCode == HttpStatusCode.Created, $"Creating a Project through the product: {Described(created)}");
-
-        using var document = JsonDocument.Parse(created.Body);
-
-        return document.RootElement.GetProperty("id").GetGuid();
     }
 }

@@ -650,6 +650,19 @@ subject needs one - and `ContainerTopologyGateTests` holds that budget: no test 
 and starts `SqlServerContainerFixture` outside a named list, and each suite using the engine
 declares exactly one assembly fixture. Every engine is capped at `MSSQL_MEMORY_LIMIT_MB` 2048.
 
+**Keep one test class short enough to run in parallel.** xunit runs the cases of one class one after
+another, and runs classes in parallel. A class that keeps growing becomes the critical path of its
+suite: `ActiveSpaceEndpointTests` reached 464 wire cases, ran 20 of the 21 minutes of Slices alone, and
+was split (2026-12-14) into an abstract base and nine sealed classes. The base,
+`ActiveSpaceEndpointTests`, holds the fixture, constants and helpers, and its partial files keep their
+names. The cases live in `ActiveSpaceInvitationTests`, `ActiveSpaceInvitationAcceptanceTests`,
+`ActiveSpaceOwnershipOfferTests`, `ActiveSpaceOwnershipSettlementTests`, `ActiveSpaceMembershipTests`,
+`ActiveSpaceRemovalTests`, `ActiveSpaceTaskAndRoleTests`, `ActiveSpaceSyncTests` and
+`ActiveSpaceResolutionTests`, each with a database of its own on the same engine. Add a new case to the
+class whose area it covers, put a helper that other classes need in the base, and when one class passes
+about three minutes in the profile, split it again. To profile, run the suite's executable with
+`-xml <file>` and add up the `time` of each class's tests.
+
 **Measured, 2026-10-24.** Before: thirteen engines started concurrently (ten class fixtures, three
 direct constructions), a 7.9 GB Docker peak, 0.63 GB of host memory left at the low point, and the
 Rancher backend timing out mid-run ("timed out dialing Hyper-V socket"), which failed 62 Slices
@@ -893,8 +906,8 @@ selects `ISO-DELETE-SPACE-OWN` on both surfaces, and the same filter on Revocati
 trait.
 
 **Account-scoped creation - added by story 3.1.** `POST /api/v1/spaces` runs on one unit of work holding
-both session keys (`SpaceCreationScope`), so its cases live in `Yello.Tests.Slices` as partials of the
-existing `ActiveSpaceEndpointTests` (no new engine, fixture or container-backed class).
+both session keys (`SpaceCreationScope`), so its cases live in `Yello.Tests.Slices` in the
+existing `ActiveSpaceResolutionTests`, on the `ActiveSpaceEndpointTests` base (no new engine or fixture type).
 
 - **Seeding N Memberships for the bound.** Register through the product, then add Memberships with
   `SpaceSeeding` - one block per Space, the `Space` row and its one `Membership` in the same unit of work

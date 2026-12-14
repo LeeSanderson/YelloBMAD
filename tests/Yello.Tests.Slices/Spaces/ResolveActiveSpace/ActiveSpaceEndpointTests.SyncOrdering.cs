@@ -9,6 +9,25 @@ using Yello.Tests.Slices.Tasks;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The holder's demotion of a Member to Viewer, uncommitted, in the product's statement shape: one guarded row that keeps
+    /// its Space, so the policy's update predicate admits it under the holder's key. Roles are stored by name.
+    /// </summary>
+    internal static async Task DemoteMemberToViewerUncommittedAsync(SqlConnection holder, DbTransaction held, Guid membershipId, CancellationToken cancellationToken)
+    {
+        await using DbCommand command = holder.CreateCommand();
+
+        command.Transaction = held;
+        command.CommandText = "UPDATE dbo.[Membership] SET Role = N'Viewer' WHERE Id = @id AND Role = N'Member'";
+        command.Parameters.Add(new SqlParameter("@id", membershipId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
+    }
+}
+
 /// <summary>
 /// Both orderings of an in-flight description append against the removal of its author, forced by the database, never by
 /// time. The append takes the Space's Memberships application lock (<c>Yello/Memberships/{spaceId:D}</c>) <b>Shared</b> and
@@ -33,7 +52,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// product's shapes: <c>DELETE FROM dbo.[Membership] WHERE Id = @id</c> and the Role <c>UPDATE</c> of one row.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceSyncTests
 {
     /// <summary>
     /// Admitted, then revoked, over the channel: the Member's <c>changes</c> frame takes the Memberships lock Shared and
@@ -308,20 +327,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.Equal(ProblemTypes.InsufficientRole, ProblemType(queued));
         Assert.Empty(await TaskDescriptionSliceWire.RowsAsync(database, world.SpaceId, world.TaskId));
         Assert.Contains(await RefusalsOfAsync(database, world.EditorId), row => row.TargetSpaceId == world.SpaceId && row.Kind == "InsufficientRole");
-    }
-
-    /// <summary>
-    /// The holder's demotion of a Member to Viewer, uncommitted, in the product's statement shape: one guarded row that keeps
-    /// its Space, so the policy's update predicate admits it under the holder's key. Roles are stored by name.
-    /// </summary>
-    private static async Task DemoteMemberToViewerUncommittedAsync(SqlConnection holder, DbTransaction held, Guid membershipId, CancellationToken cancellationToken)
-    {
-        await using DbCommand command = holder.CreateCommand();
-
-        command.Transaction = held;
-        command.CommandText = "UPDATE dbo.[Membership] SET Role = N'Viewer' WHERE Id = @id AND Role = N'Member'";
-        command.Parameters.Add(new SqlParameter("@id", membershipId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
     }
 }

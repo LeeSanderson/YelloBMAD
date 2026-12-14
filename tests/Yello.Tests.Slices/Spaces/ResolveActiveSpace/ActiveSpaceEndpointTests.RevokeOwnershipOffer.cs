@@ -6,6 +6,16 @@ using Yello.Tests.Shared;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    /// <summary>
+    /// The stored states a revoke must refuse: the four terminal states, and a <c>Pending</c> row past its expiry. The
+    /// <c>Accepted</c> row is seeded with its offerer still the Owner, which no request can reach: through the product the
+    /// revoker would be an Admin by then and get the recorded <c>403</c>.
+    /// </summary>
+    public static TheoryData<string> OffersNoLongerPending => new() { "Revoked", "Lapsed", "Expired", "Declined", "Accepted" };
+}
+
 /// <summary>
 /// The Owner's side of a pending offer over the wire: the read, <c>GET /api/v1/spaces/{spaceId}/ownership-offers/pending</c>
 /// (<c>200</c> with the offer, or <c>204</c> when no offer is actionable), and the revoke,
@@ -26,15 +36,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// one <c>Pending</c> row.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipOfferTests
 {
-    /// <summary>
-    /// The stored states a revoke must refuse: the four terminal states, and a <c>Pending</c> row past its expiry. The
-    /// <c>Accepted</c> row is seeded with its offerer still the Owner, which no request can reach: through the product the
-    /// revoker would be an Admin by then and get the recorded <c>403</c>.
-    /// </summary>
-    public static TheoryData<string> OffersNoLongerPending => new() { "Revoked", "Lapsed", "Expired", "Declined", "Accepted" };
-
     /// <summary>
     /// The Owner revokes the pending offer: <c>204</c> with no body; the row is retained with <c>State = Revoked</c> and
     /// every other column unchanged; every Membership and Role is exactly as before; the read then answers <c>204</c>; and a

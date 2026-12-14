@@ -5,6 +5,16 @@ using Yello.Tests.Shared;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The recipient's read: the Session's cookie, a <c>GET</c>.
+    /// </summary>
+    internal static Task<WireResponse> MineOverWireAsync(WireSession session, Guid spaceId) =>
+        session.SendWithHeadersAsync(HttpMethod.Get, OwnershipOfferRoutes.MineOf(spaceId), content: null, NoKey, withAntiforgeryToken: false);
+}
+
 /// <summary>
 /// The recipient's read of the offer naming it: <c>GET /api/v1/spaces/{spaceId}/ownership-offers/mine</c>, declared under
 /// <c>ReadProjectsAndTasks</c> (every Role), answering <c>200</c> with <c>OwnershipOfferForRecipientResponse(Id, OffererName,
@@ -17,7 +27,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// offering Owner after the offer and expects the captured name.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipOfferTests
 {
     /// <summary>
     /// A Viewer recipient (any Role reads it) reads the offer naming it: <c>200</c>, exactly the four members, the offer's id,
@@ -123,10 +133,4 @@ public sealed partial class ActiveSpaceEndpointTests
             Assert.Equal(string.Empty, answer.Body);
         }
     }
-
-    /// <summary>
-    /// The recipient's read: the Session's cookie, a <c>GET</c>.
-    /// </summary>
-    private static Task<WireResponse> MineOverWireAsync(WireSession session, Guid spaceId) =>
-        session.SendWithHeadersAsync(HttpMethod.Get, OwnershipOfferRoutes.MineOf(spaceId), content: null, NoKey, withAntiforgeryToken: false);
 }

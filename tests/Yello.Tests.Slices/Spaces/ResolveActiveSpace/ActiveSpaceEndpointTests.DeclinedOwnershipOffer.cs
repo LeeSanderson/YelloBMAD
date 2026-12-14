@@ -7,6 +7,17 @@ using Yello.Tests.Shared;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    internal static readonly string[] DeclinedReadRefusedRoles = ["admin", "member", "viewer"];
+
+    /// <summary>
+    /// The Owner's declined read: the Session's cookie, a <c>GET</c>.
+    /// </summary>
+    internal static Task<WireResponse> DeclinedOfferOverWireAsync(WireSession session, Guid spaceId) =>
+        session.SendWithHeadersAsync(HttpMethod.Get, OwnershipOfferRoutes.DeclinedOf(spaceId), content: null, NoKey, withAntiforgeryToken: false);
+}
+
 /// <summary>
 /// How the offering Owner is told its offer was declined, over the wire:
 /// <c>GET /api/v1/spaces/{spaceId}/ownership-offers/declined</c> under <c>Capability.OfferOwnershipTransfer</c>. It answers
@@ -26,10 +37,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// past on the database clock (<see cref="WireDatabase.SetOwnershipOfferExpiresAtAsync"/>).
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipSettlementTests
 {
-    private static readonly string[] DeclinedReadRefusedRoles = ["admin", "member", "viewer"];
-
     /// <summary>
     /// After the named recipient declines, the Owner's declined read is <c>200</c> with exactly <c>id</c> and
     /// <c>recipientName</c>: the declined offer's id and the recipient's display name, and no <c>@</c> anywhere. The
@@ -256,10 +265,4 @@ public sealed partial class ActiveSpaceEndpointTests
             Assert.Equal(nameof(Capability.OfferOwnershipTransfer), refusal.Capability);
         }
     }
-
-    /// <summary>
-    /// The Owner's declined read: the Session's cookie, a <c>GET</c>.
-    /// </summary>
-    private static Task<WireResponse> DeclinedOfferOverWireAsync(WireSession session, Guid spaceId) =>
-        session.SendWithHeadersAsync(HttpMethod.Get, OwnershipOfferRoutes.DeclinedOf(spaceId), content: null, NoKey, withAntiforgeryToken: false);
 }

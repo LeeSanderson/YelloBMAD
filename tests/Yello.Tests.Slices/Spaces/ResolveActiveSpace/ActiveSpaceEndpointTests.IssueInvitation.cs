@@ -7,8 +7,69 @@ using Yello.Contracts.Spaces;
 using Yello.Domain.Accounts;
 using Yello.Domain.Memberships;
 using Yello.Tests.Shared;
+using Yello.Tests.Slices.Accounts.RegisterAccount;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
+
+public abstract partial class ActiveSpaceEndpointTests
+{
+    internal const string IssueInvitationCapabilityCode = "issue-and-revoke-invitations";
+
+    internal static readonly string[] OfferableRoles = ["admin", "member", "viewer"];
+
+    /// <summary>
+    /// The issue as the browser sends it: the Session's cookie and anti-forgery header, the body
+    /// <c>{emailAddress, role}</c>, and an <c>Idempotency-Key</c> when one is given.
+    /// </summary>
+    internal static Task<WireResponse> IssueAsync(WireSession session, Guid spaceId, string? emailAddress, string? role, string? key = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Post, InvitationRoutes.InvitationsOf(spaceId), InvitationWire.Body(emailAddress, role), KeyHeaders(key));
+
+    /// <summary>
+    /// The raw-SQL helper on this class's own database.
+    /// </summary>
+    internal WireDatabase Wire() => new(fixture.ConnectionString!);
+
+    /// <summary>
+    /// The token in an invitation email: the last segment of its one <c>{ClientOrigin}/invitations/{token}</c> link.
+    /// </summary>
+    internal static string TokenOf(DroppedEmail email)
+    {
+        var link = ClientOrigin + InvitationWire.LinkPath;
+        var start = email.PlainText.IndexOf(link, StringComparison.Ordinal);
+
+        Assert.True(start >= 0, $"The email carries no {link} link:\n{email.PlainText}");
+
+        var token = new string([.. email.PlainText[(start + link.Length)..].TakeWhile(character => !char.IsWhiteSpace(character))]);
+
+        Assert.NotEmpty(token);
+
+        return token;
+    }
+
+    /// <summary>
+    /// The email text with its token replaced by a fixed marker, so two emails compare by everything else.
+    /// </summary>
+    internal static string WithoutToken(string plainText)
+    {
+        var link = ClientOrigin + InvitationWire.LinkPath;
+        var start = plainText.IndexOf(link, StringComparison.Ordinal);
+
+        if (start < 0)
+        {
+            return plainText;
+        }
+
+        var tokenStart = start + link.Length;
+        var tokenEnd = tokenStart;
+
+        while (tokenEnd < plainText.Length && !char.IsWhiteSpace(plainText[tokenEnd]))
+        {
+            tokenEnd++;
+        }
+
+        return string.Concat(plainText.AsSpan(0, tokenStart), "{token}", plainText.AsSpan(tokenEnd));
+    }
+}
 
 /// <summary>
 /// Story 4.1 over the wire: issuing an Invitation through <c>POST /api/v1/spaces/{spaceId}/invitations</c>, a Space-scoped
@@ -36,12 +97,9 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// (<c>.IssueInvitationRace.cs</c>) and the schema (<c>.IssueInvitationSchema.cs</c>).
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceInvitationTests(MigratedDatabaseFixture databaseFixture)
+    : ActiveSpaceEndpointTests(databaseFixture)
 {
-    private const string IssueInvitationCapabilityCode = "issue-and-revoke-invitations";
-
-    private static readonly string[] OfferableRoles = ["admin", "member", "viewer"];
-
     /// <summary>
     /// AC1, AC3, AC8, AC12, FR-10, Q2 (Lee) - an Owner and an Admin each offer Admin, Member and Viewer: each answer is
     /// <c>204</c> with no body and no <c>Location</c> (Q5 (a)), and each row carries exactly the resolved Space, the
@@ -751,58 +809,5 @@ public sealed partial class ActiveSpaceEndpointTests
         {
             Assert.DoesNotContain(secret, log, StringComparison.OrdinalIgnoreCase);
         }
-    }
-
-    /// <summary>
-    /// The issue as the browser sends it: the Session's cookie and anti-forgery header, the body
-    /// <c>{emailAddress, role}</c>, and an <c>Idempotency-Key</c> when one is given.
-    /// </summary>
-    private static Task<WireResponse> IssueAsync(WireSession session, Guid spaceId, string? emailAddress, string? role, string? key = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Post, InvitationRoutes.InvitationsOf(spaceId), InvitationWire.Body(emailAddress, role), KeyHeaders(key));
-
-    /// <summary>
-    /// The raw-SQL helper on this class's own database.
-    /// </summary>
-    private WireDatabase Wire() => new(fixture.ConnectionString!);
-
-    /// <summary>
-    /// The token in an invitation email: the last segment of its one <c>{ClientOrigin}/invitations/{token}</c> link.
-    /// </summary>
-    private static string TokenOf(DroppedEmail email)
-    {
-        var link = ClientOrigin + InvitationWire.LinkPath;
-        var start = email.PlainText.IndexOf(link, StringComparison.Ordinal);
-
-        Assert.True(start >= 0, $"The email carries no {link} link:\n{email.PlainText}");
-
-        var token = new string([.. email.PlainText[(start + link.Length)..].TakeWhile(character => !char.IsWhiteSpace(character))]);
-
-        Assert.NotEmpty(token);
-
-        return token;
-    }
-
-    /// <summary>
-    /// The email text with its token replaced by a fixed marker, so two emails compare by everything else.
-    /// </summary>
-    private static string WithoutToken(string plainText)
-    {
-        var link = ClientOrigin + InvitationWire.LinkPath;
-        var start = plainText.IndexOf(link, StringComparison.Ordinal);
-
-        if (start < 0)
-        {
-            return plainText;
-        }
-
-        var tokenStart = start + link.Length;
-        var tokenEnd = tokenStart;
-
-        while (tokenEnd < plainText.Length && !char.IsWhiteSpace(plainText[tokenEnd]))
-        {
-            tokenEnd++;
-        }
-
-        return string.Concat(plainText.AsSpan(0, tokenStart), "{token}", plainText.AsSpan(tokenEnd));
     }
 }

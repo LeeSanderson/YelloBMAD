@@ -16,6 +16,43 @@ using TaskWire = Yello.Tests.Slices.Tasks.TaskWire;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The deletion Q4 (a) recommends, played by the test in its open transaction: the Space's Projects-per-Space lock, then
+    /// one <c>DELETE</c> of the <c>Space</c> under its own key. Left uncommitted for the caller.
+    /// </summary>
+    internal static async Task HoldTheDeletionAsync(SqlConnection holder, DbTransaction held, Guid spaceId, CancellationToken cancellationToken)
+    {
+        await DeleteWire.HoldProjectsPerSpaceAsync(holder, held, cancellationToken);
+
+        Assert.Equal(1, await RunAsync(holder, held, "DELETE FROM dbo.[Space] WHERE Id = @space", spaceId, cancellationToken));
+    }
+
+    /// <summary>
+    /// Runs one statement taking the Space as <c>@space</c> in the caller's open transaction, and answers its scalar for a
+    /// query or its affected-row count otherwise.
+    /// </summary>
+    internal static async Task<int> RunAsync(SqlConnection connection, DbTransaction transaction, string sql, Guid spaceId, CancellationToken cancellationToken)
+    {
+        await using DbCommand command = connection.CreateCommand();
+
+        command.Transaction = transaction;
+#pragma warning disable CA2100 // Review SQL queries - constant statements written by this class; the value is a parameter.
+        command.CommandText = sql;
+#pragma warning restore CA2100
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+
+        if (sql.StartsWith("SELECT", StringComparison.Ordinal))
+        {
+            return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+}
+
 /// <summary>
 /// Story 3.3 AC13 over the wire: the races a Space deletion makes reachable. A request resolved against a Space that is
 /// deleted before its unit of work commits answers the uniform boundary <c>404</c> - never a <c>200</c> for a write that
@@ -53,7 +90,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// <c>BLOCK AFTER INSERT</c> predicate), into a Space that exists when it is sent (<c>FK_Project_Space_SpaceId</c>).
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceResolutionTests
 {
     /// <summary>
     /// RACE-S1 (AC13, Q4 (a), <c>deferred-work.md:666</c>) - the test holds the Space row; a rename by its Owner queues on
@@ -352,38 +389,5 @@ public sealed partial class ActiveSpaceEndpointTests
         var name = await reader.ReadAsync(cancellationToken);
 
         Assert.Null(name);
-    }
-
-    /// <summary>
-    /// The deletion Q4 (a) recommends, played by the test in its open transaction: the Space's Projects-per-Space lock, then
-    /// one <c>DELETE</c> of the <c>Space</c> under its own key. Left uncommitted for the caller.
-    /// </summary>
-    private static async Task HoldTheDeletionAsync(SqlConnection holder, DbTransaction held, Guid spaceId, CancellationToken cancellationToken)
-    {
-        await DeleteWire.HoldProjectsPerSpaceAsync(holder, held, cancellationToken);
-
-        Assert.Equal(1, await RunAsync(holder, held, "DELETE FROM dbo.[Space] WHERE Id = @space", spaceId, cancellationToken));
-    }
-
-    /// <summary>
-    /// Runs one statement taking the Space as <c>@space</c> in the caller's open transaction, and answers its scalar for a
-    /// query or its affected-row count otherwise.
-    /// </summary>
-    private static async Task<int> RunAsync(SqlConnection connection, DbTransaction transaction, string sql, Guid spaceId, CancellationToken cancellationToken)
-    {
-        await using DbCommand command = connection.CreateCommand();
-
-        command.Transaction = transaction;
-#pragma warning disable CA2100 // Review SQL queries - constant statements written by this class; the value is a parameter.
-        command.CommandText = sql;
-#pragma warning restore CA2100
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-
-        if (sql.StartsWith("SELECT", StringComparison.Ordinal))
-        {
-            return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 }

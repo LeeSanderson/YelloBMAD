@@ -10,6 +10,31 @@ using TaskWire = Yello.Tests.Slices.Tasks.TaskWire;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The product's application lock for a Space's Memberships, as story 4.4 Q17 (a) names it.
+    /// </summary>
+    internal static string MembershipsLockOf(Guid spaceId) => $"Yello/Memberships/{spaceId:D}";
+
+    /// <summary>
+    /// The holder's demotion of the acting Admin, uncommitted, in its own transaction - the product's statement shape (a
+    /// guarded <c>UPDATE</c> of one row that keeps its Space, so a BLOCK AFTER UPDATE predicate admits it under the holder's
+    /// key).
+    /// </summary>
+    internal static async Task DemoteUncommittedAsync(SqlConnection holder, DbTransaction held, Guid membershipId, CancellationToken cancellationToken)
+    {
+        await using DbCommand command = holder.CreateCommand();
+
+        command.Transaction = held;
+        command.CommandText = "UPDATE dbo.[Membership] SET Role = N'Member' WHERE Id = @id AND Role = N'Admin'";
+        command.Parameters.Add(new SqlParameter("@id", membershipId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
+    }
+}
+
 /// <summary>
 /// Story 4.4's races (AC11; Q17 (a), Lee's Q1 (a)): the Role change takes the Space's Memberships application lock
 /// (<c>Yello/Memberships/{spaceId:D}</c>) first, then runs its one guarded <c>UPDATE</c> - the target's Role in the actor's
@@ -34,7 +59,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// behind a Role change, which Q17 (a) says it must not.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceMembershipTests
 {
     /// <summary>
     /// AC11 race 1, Q17 (a), S-2 - two writers on one target: the Owner's Viewer to Admin and an Admin's Viewer to Member,
@@ -228,26 +253,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.False(answeredWhileHeld, $"The accept answered while the Memberships lock was held: {Described(accepted)}.");
         Assert.True(accepted?.StatusCode == HttpStatusCode.OK, $"The accept: {Described(accepted)}");
         Assert.Equal("Member", (await wire.MembershipOfAsync(spaceId, await AccountIdOfAsync(database, inviteeAddress))).Role);
-    }
-
-    /// <summary>
-    /// The product's application lock for a Space's Memberships, as story 4.4 Q17 (a) names it.
-    /// </summary>
-    private static string MembershipsLockOf(Guid spaceId) => $"Yello/Memberships/{spaceId:D}";
-
-    /// <summary>
-    /// The holder's demotion of the acting Admin, uncommitted, in its own transaction - the product's statement shape (a
-    /// guarded <c>UPDATE</c> of one row that keeps its Space, so a BLOCK AFTER UPDATE predicate admits it under the holder's
-    /// key).
-    /// </summary>
-    private static async Task DemoteUncommittedAsync(SqlConnection holder, DbTransaction held, Guid membershipId, CancellationToken cancellationToken)
-    {
-        await using DbCommand command = holder.CreateCommand();
-
-        command.Transaction = held;
-        command.CommandText = "UPDATE dbo.[Membership] SET Role = N'Member' WHERE Id = @id AND Role = N'Admin'";
-        command.Parameters.Add(new SqlParameter("@id", membershipId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
     }
 }

@@ -9,6 +9,24 @@ using TaskWire = Yello.Tests.Slices.Tasks.TaskWire;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// What 4.2's revoke writes, held uncommitted in <paramref name="held"/>: the row set <c>Revoked</c>.
+    /// </summary>
+    internal static async Task RevokeUncommittedAsync(SqlConnection holder, DbTransaction held, Guid invitationId, CancellationToken cancellationToken)
+    {
+        await using DbCommand command = holder.CreateCommand();
+
+        command.Transaction = held;
+        command.CommandText = "UPDATE dbo.[Invitation] SET State = N'Revoked' WHERE Id = @id AND State = N'Pending'";
+        command.Parameters.Add(new SqlParameter("@id", invitationId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
+    }
+}
+
 /// <summary>
 /// Story 4.3's races (AC5; Q8 (a); ledger <c>:725</c>): the accept takes the Space's Invitations lock
 /// (<c>Yello/Invitations/{spaceId:D}</c>) first, then runs one guarded <c>UPDATE</c> composed with the shared actionable
@@ -35,7 +53,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// <c>A_revoke_racing_an_acceptance_that_commits_under_it_answers_409_and_leaves_it_accepted</c>, kept green.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceInvitationAcceptanceTests
 {
     /// <summary>
     /// AC5 race 1, Q8 (a), AD-28 - two accepts of the same token by the same Account (distinct <c>Idempotency-Key</c>s) held
@@ -266,19 +284,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.True(issueType == ProblemTypes.AlreadyAMember || issueType == ProblemTypes.InvitationPending, $"The issue answered {issueType}.");
         Assert.Equal("Accepted", Assert.Single(await wire.InvitationsInAsync(invited!.SpaceId), row => row.EmailAddress == invited.Invitee).State);
         Assert.Single(await MembershipsInAsync(database, invited.SpaceId), row => row.AccountId == inviteeId);
-    }
-
-    /// <summary>
-    /// What 4.2's revoke writes, held uncommitted in <paramref name="held"/>: the row set <c>Revoked</c>.
-    /// </summary>
-    private static async Task RevokeUncommittedAsync(SqlConnection holder, DbTransaction held, Guid invitationId, CancellationToken cancellationToken)
-    {
-        await using DbCommand command = holder.CreateCommand();
-
-        command.Transaction = held;
-        command.CommandText = "UPDATE dbo.[Invitation] SET State = N'Revoked' WHERE Id = @id AND State = N'Pending'";
-        command.Parameters.Add(new SqlParameter("@id", invitationId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
     }
 }

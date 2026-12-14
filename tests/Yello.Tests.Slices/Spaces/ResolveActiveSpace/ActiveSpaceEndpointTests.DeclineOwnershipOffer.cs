@@ -6,6 +6,17 @@ using Yello.Tests.Shared;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The decline as the browser sends it: the Session's cookie and anti-forgery header, no body, and an
+    /// <c>Idempotency-Key</c> when one is given.
+    /// </summary>
+    internal static Task<WireResponse> DeclineOverWireAsync(WireSession session, Guid spaceId, Guid offerId, string? key = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Post, OwnershipOfferRoutes.DeclineOf(spaceId, offerId), content: null, KeyHeaders(key));
+}
+
 /// <summary>
 /// The recipient's decline over the wire:
 /// <c>POST /api/v1/spaces/{spaceId}/ownership-offers/{offerId}/decline</c>, no body, <c>204</c>. The same identity guard and
@@ -15,7 +26,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// <remarks>
 /// Seeding is as in <c>.AcceptOwnershipOffer.cs</c>.
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipSettlementTests
 {
     /// <summary>
     /// The named recipient declines: <c>204</c> with no body; the row is retained with <c>State = Declined</c> and every other
@@ -171,11 +182,4 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.Equal(ProblemTypes.OwnershipOfferNotPending, ProblemType(answers["fresh"]));
         Assert.Equal("Declined", Assert.Single(await wire.OwnershipOffersInAsync(spaceId)).State);
     }
-
-    /// <summary>
-    /// The decline as the browser sends it: the Session's cookie and anti-forgery header, no body, and an
-    /// <c>Idempotency-Key</c> when one is given.
-    /// </summary>
-    private static Task<WireResponse> DeclineOverWireAsync(WireSession session, Guid spaceId, Guid offerId, string? key = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Post, OwnershipOfferRoutes.DeclineOf(spaceId, offerId), content: null, KeyHeaders(key));
 }

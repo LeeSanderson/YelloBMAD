@@ -6,8 +6,21 @@ using Yello.Contracts.Invitations;
 using Yello.Domain.Accounts;
 using Yello.Domain.Memberships;
 using Yello.Tests.Shared;
+using Yello.Tests.Slices.Accounts.RegisterAccount;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
+
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// A response as a failure message states it: status, header names and body.
+    /// </summary>
+    internal static string Described(WireResponse? response) =>
+        response is null
+            ? "no response"
+            : $"{response.StatusCode:D} [{string.Join(", ", response.HeaderNames)}] {response.Body}";
+}
 
 /// <summary>
 /// Story 4.3 over the wire: accepting an Invitation, <c>POST /api/v1/invitations/acceptance</c> with
@@ -31,7 +44,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// deletion (whose one statement must still cascade to the token index, Lee's Q1 (a)).
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceInvitationAcceptanceTests(MigratedDatabaseFixture databaseFixture)
+    : ActiveSpaceEndpointTests(databaseFixture)
 {
     /// <summary>
     /// AC4, FR-11 <c>:276</c>, <c>:280</c>, AD-28, Q10 (a) - the invited Account, signed in, accepts: <c>200</c> with exactly
@@ -475,14 +489,6 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.True(stateBeforeSession == "Pending", $"The Invitation was {stateBeforeSession} before the Session accepted.");
         Assert.True(withSession?.StatusCode == HttpStatusCode.OK, $"The Session's anchor: {Described(withSession)}");
     }
-
-    /// <summary>
-    /// A response as a failure message states it: status, header names and body.
-    /// </summary>
-    private static string Described(WireResponse? response) =>
-        response is null
-            ? "no response"
-            : $"{response.StatusCode:D} [{string.Join(", ", response.HeaderNames)}] {response.Body}";
 
     /// <summary>
     /// AC4 ("loading a URL is never sufficient"), AD-28 - a <c>GET</c> on the accept route is <c>405</c> or the unmatched

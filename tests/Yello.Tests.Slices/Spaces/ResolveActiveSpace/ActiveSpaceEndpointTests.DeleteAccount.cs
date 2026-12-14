@@ -11,6 +11,169 @@ using Yello.Tests.Slices.Accounts.RegisterAccount;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    internal const string SessionCookie = "yello_session";
+
+    /// <summary>
+    /// A fresh id that SQL Server's <c>uniqueidentifier</c> ordering puts before any random one: it compares bytes 10-15
+    /// first, and those are zero here.
+    /// </summary>
+    internal static Guid FirstInSqlServerOrder()
+    {
+        var bytes = Guid.NewGuid().ToByteArray();
+
+        Array.Clear(bytes, 10, 6);
+
+        return new Guid(bytes);
+    }
+
+    /// <summary>
+    /// The Account deletes its Personal Space through the product (an Account that owns a Space cannot be deleted), and
+    /// returns the Space's id.
+    /// </summary>
+    internal static async Task<Guid> DeletePersonalSpaceAsync(WireSession session, RegistrationDatabase database, string displayName)
+    {
+        var personal = await PersonalSpaceOfAsync(database, displayName);
+
+        await session.FetchAntiforgeryTokenAsync();
+
+        var deleted = await DeleteSpaceOverWireAsync(session, personal, key: null);
+
+        Assert.True(deleted.StatusCode == HttpStatusCode.NoContent, $"Deleting the Personal Space through the product: {Described(deleted)}");
+
+        return personal;
+    }
+
+    /// <summary>
+    /// One Invitation's stored issuer and state, under its Space's own key; <c>Found</c> is false when the row is gone. Read
+    /// here rather than through <see cref="WireDatabase.InvitationsInAsync"/>, whose row type holds a non-null issuer.
+    /// </summary>
+    internal static async Task<(bool Found, Guid? IssuedByAccountId, string State)> InvitationIssuerOfAsync(RegistrationDatabase database, Guid spaceId, Guid invitationId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT IssuedByAccountId, State FROM dbo.[Invitation] WHERE SpaceId = @space AND Id = @invitation";
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+        command.Parameters.Add(new SqlParameter("@invitation", invitationId));
+
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+
+        if (!await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            return (false, null, string.Empty);
+        }
+
+        return (true, await reader.IsDBNullAsync(0, TestContext.Current.CancellationToken) ? null : reader.GetGuid(0), reader.GetString(1));
+    }
+
+    /// <summary>
+    /// "Table.Column" for every <c>uniqueidentifier</c> column that names an Account (<c>Account.Id</c> and any
+    /// <c>*AccountId</c>) or a Membership (<c>Membership.Id</c> and any <c>*MembershipId</c>) and still holds
+    /// <paramref name="accountId"/> or one of <paramref name="membershipIds"/>. Every table is read with no key, under the
+    /// <c>AccountId</c> key and under each of <paramref name="spaceIds"/>' keys, so a row hidden by a policy is never read as
+    /// a row erased. The columns come from the catalogue, so a column added later is inventoried without editing this.
+    /// </summary>
+    internal static async Task<IReadOnlyList<string>> ColumnsStillNamingAsync(
+        RegistrationDatabase database,
+        Guid accountId,
+        IReadOnlyList<Guid> membershipIds,
+        IReadOnlyList<Guid> spaceIds)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var columns = new List<(string Table, string Column, bool ByMembership)>();
+
+        await using (var catalogue = await database.OpenWithoutSpaceContextAsync(cancellationToken))
+        await using (var command = catalogue.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT c.TABLE_NAME, c.COLUMN_NAME
+                FROM INFORMATION_SCHEMA.COLUMNS c
+                JOIN INFORMATION_SCHEMA.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
+                WHERE c.TABLE_SCHEMA = 'dbo' AND t.TABLE_TYPE = 'BASE TABLE' AND c.DATA_TYPE = 'uniqueidentifier'
+                  AND (c.COLUMN_NAME LIKE '%AccountId' OR c.COLUMN_NAME LIKE '%MembershipId'
+                       OR (c.TABLE_NAME IN ('Account', 'Membership') AND c.COLUMN_NAME = 'Id'))
+                """;
+
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var (table, column) = (reader.GetString(0), reader.GetString(1));
+
+                columns.Add((table, column, column.EndsWith("MembershipId", StringComparison.Ordinal) || (table == "Membership" && column == "Id")));
+            }
+        }
+
+        Assert.Contains(columns, entry => entry is { Table: "Membership", Column: "AccountId" });
+
+        var holding = new SortedSet<string>(StringComparer.Ordinal);
+        var connections = new List<SqlConnection>
+        {
+            await database.OpenWithoutSpaceContextAsync(cancellationToken),
+            await SpaceIsolationLayerTests.OpenForAccountAsync(database, accountId),
+        };
+
+        foreach (var spaceId in spaceIds)
+        {
+            connections.Add(await database.OpenForSpaceAsync(spaceId, cancellationToken));
+        }
+
+        try
+        {
+            foreach (var connection in connections)
+            {
+                foreach (var (table, column, byMembership) in columns)
+                {
+                    if (await CountNamingAsync(connection, table, column, byMembership ? membershipIds : [accountId]) > 0)
+                    {
+                        holding.Add($"{table}.{column}");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            foreach (var connection in connections)
+            {
+                await connection.DisposeAsync();
+            }
+        }
+
+        return [.. holding];
+    }
+
+    internal static async Task<int> CountNamingAsync(SqlConnection connection, string table, string column, IReadOnlyList<Guid> values)
+    {
+        Assert.Matches(CatalogueName, table);
+        Assert.Matches(CatalogueName, column);
+
+        if (values.Count == 0)
+        {
+            return 0;
+        }
+
+        await using var command = connection.CreateCommand();
+
+        var names = values.Select((_, index) => $"@v{index.ToString(CultureInfo.InvariantCulture)}").ToList();
+
+#pragma warning disable CA2100 // Review SQL queries - table and column names come from the catalogue and are checked above; the values are parameters.
+        command.CommandText = $"SELECT COUNT(*) FROM dbo.[{table}] WHERE [{column}] IN ({string.Join(", ", names)})";
+#pragma warning restore CA2100
+
+        for (var index = 0; index < values.Count; index++)
+        {
+            command.Parameters.Add(new SqlParameter(names[index], values[index]));
+        }
+
+        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), CultureInfo.InvariantCulture);
+    }
+
+    [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    internal static partial Regex CatalogueName { get; }
+}
+
 /// <summary>
 /// Deleting one's own Account over the wire: <c>DELETE /api/v1/account</c>, Session only. An Account that owns a Space is
 /// refused <c>409 account-owns-spaces</c> naming every owned Space by identity alone; otherwise it leaves every Space it
@@ -27,10 +190,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// address. Tasks, assignments, offers, Tokens and presence are made through their routes.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceRemovalTests
 {
-    private const string SessionCookie = "yello_session";
-
     /// <summary>
     /// An Invitation outlives its issuer's Account even in a Space the issuer had already been removed from, where no
     /// Space-scoped step of the deletion runs: the cascade from <c>Account</c> must reach the row through the Space-only
@@ -524,162 +685,4 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.DoesNotContain(await wire.MembershipRowsInAsync(invited.SpaceId), row => row.AccountId == accountId);
         await AssertOneOwnerEachAsync(wire, invited.SpaceId);
     }
-
-    /// <summary>
-    /// A fresh id that SQL Server's <c>uniqueidentifier</c> ordering puts before any random one: it compares bytes 10-15
-    /// first, and those are zero here.
-    /// </summary>
-    private static Guid FirstInSqlServerOrder()
-    {
-        var bytes = Guid.NewGuid().ToByteArray();
-
-        Array.Clear(bytes, 10, 6);
-
-        return new Guid(bytes);
-    }
-
-    /// <summary>
-    /// The Account deletes its Personal Space through the product (an Account that owns a Space cannot be deleted), and
-    /// returns the Space's id.
-    /// </summary>
-    private static async Task<Guid> DeletePersonalSpaceAsync(WireSession session, RegistrationDatabase database, string displayName)
-    {
-        var personal = await PersonalSpaceOfAsync(database, displayName);
-
-        await session.FetchAntiforgeryTokenAsync();
-
-        var deleted = await DeleteSpaceOverWireAsync(session, personal, key: null);
-
-        Assert.True(deleted.StatusCode == HttpStatusCode.NoContent, $"Deleting the Personal Space through the product: {Described(deleted)}");
-
-        return personal;
-    }
-
-    /// <summary>
-    /// One Invitation's stored issuer and state, under its Space's own key; <c>Found</c> is false when the row is gone. Read
-    /// here rather than through <see cref="WireDatabase.InvitationsInAsync"/>, whose row type holds a non-null issuer.
-    /// </summary>
-    private static async Task<(bool Found, Guid? IssuedByAccountId, string State)> InvitationIssuerOfAsync(RegistrationDatabase database, Guid spaceId, Guid invitationId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT IssuedByAccountId, State FROM dbo.[Invitation] WHERE SpaceId = @space AND Id = @invitation";
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-        command.Parameters.Add(new SqlParameter("@invitation", invitationId));
-
-        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-
-        if (!await reader.ReadAsync(TestContext.Current.CancellationToken))
-        {
-            return (false, null, string.Empty);
-        }
-
-        return (true, await reader.IsDBNullAsync(0, TestContext.Current.CancellationToken) ? null : reader.GetGuid(0), reader.GetString(1));
-    }
-
-    /// <summary>
-    /// "Table.Column" for every <c>uniqueidentifier</c> column that names an Account (<c>Account.Id</c> and any
-    /// <c>*AccountId</c>) or a Membership (<c>Membership.Id</c> and any <c>*MembershipId</c>) and still holds
-    /// <paramref name="accountId"/> or one of <paramref name="membershipIds"/>. Every table is read with no key, under the
-    /// <c>AccountId</c> key and under each of <paramref name="spaceIds"/>' keys, so a row hidden by a policy is never read as
-    /// a row erased. The columns come from the catalogue, so a column added later is inventoried without editing this.
-    /// </summary>
-    private static async Task<IReadOnlyList<string>> ColumnsStillNamingAsync(
-        RegistrationDatabase database,
-        Guid accountId,
-        IReadOnlyList<Guid> membershipIds,
-        IReadOnlyList<Guid> spaceIds)
-    {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        var columns = new List<(string Table, string Column, bool ByMembership)>();
-
-        await using (var catalogue = await database.OpenWithoutSpaceContextAsync(cancellationToken))
-        await using (var command = catalogue.CreateCommand())
-        {
-            command.CommandText = """
-                SELECT c.TABLE_NAME, c.COLUMN_NAME
-                FROM INFORMATION_SCHEMA.COLUMNS c
-                JOIN INFORMATION_SCHEMA.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
-                WHERE c.TABLE_SCHEMA = 'dbo' AND t.TABLE_TYPE = 'BASE TABLE' AND c.DATA_TYPE = 'uniqueidentifier'
-                  AND (c.COLUMN_NAME LIKE '%AccountId' OR c.COLUMN_NAME LIKE '%MembershipId'
-                       OR (c.TABLE_NAME IN ('Account', 'Membership') AND c.COLUMN_NAME = 'Id'))
-                """;
-
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                var (table, column) = (reader.GetString(0), reader.GetString(1));
-
-                columns.Add((table, column, column.EndsWith("MembershipId", StringComparison.Ordinal) || (table == "Membership" && column == "Id")));
-            }
-        }
-
-        Assert.Contains(columns, entry => entry is { Table: "Membership", Column: "AccountId" });
-
-        var holding = new SortedSet<string>(StringComparer.Ordinal);
-        var connections = new List<SqlConnection>
-        {
-            await database.OpenWithoutSpaceContextAsync(cancellationToken),
-            await SpaceIsolationLayerTests.OpenForAccountAsync(database, accountId),
-        };
-
-        foreach (var spaceId in spaceIds)
-        {
-            connections.Add(await database.OpenForSpaceAsync(spaceId, cancellationToken));
-        }
-
-        try
-        {
-            foreach (var connection in connections)
-            {
-                foreach (var (table, column, byMembership) in columns)
-                {
-                    if (await CountNamingAsync(connection, table, column, byMembership ? membershipIds : [accountId]) > 0)
-                    {
-                        holding.Add($"{table}.{column}");
-                    }
-                }
-            }
-        }
-        finally
-        {
-            foreach (var connection in connections)
-            {
-                await connection.DisposeAsync();
-            }
-        }
-
-        return [.. holding];
-    }
-
-    private static async Task<int> CountNamingAsync(SqlConnection connection, string table, string column, IReadOnlyList<Guid> values)
-    {
-        Assert.Matches(CatalogueName, table);
-        Assert.Matches(CatalogueName, column);
-
-        if (values.Count == 0)
-        {
-            return 0;
-        }
-
-        await using var command = connection.CreateCommand();
-
-        var names = values.Select((_, index) => $"@v{index.ToString(CultureInfo.InvariantCulture)}").ToList();
-
-#pragma warning disable CA2100 // Review SQL queries - table and column names come from the catalogue and are checked above; the values are parameters.
-        command.CommandText = $"SELECT COUNT(*) FROM dbo.[{table}] WHERE [{column}] IN ({string.Join(", ", names)})";
-#pragma warning restore CA2100
-
-        for (var index = 0; index < values.Count; index++)
-        {
-            command.Parameters.Add(new SqlParameter(names[index], values[index]));
-        }
-
-        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), CultureInfo.InvariantCulture);
-    }
-
-    [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex CatalogueName { get; }
 }

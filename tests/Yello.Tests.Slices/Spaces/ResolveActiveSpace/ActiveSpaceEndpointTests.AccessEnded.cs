@@ -15,6 +15,74 @@ using Yello.Tests.Slices.Tasks;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The Membership's Role read on its own connection, synchronously, under the Space's key: the subscriber runs inside the
+    /// publish, so the read happens exactly where delivery does.
+    /// </summary>
+    internal static string? RoleOnAFreshConnection(string connectionString, Yello.Application.Memberships.MembershipChanged change)
+    {
+        using var connection = new SqlConnection(connectionString);
+
+        connection.Open();
+
+        using (var context = connection.CreateCommand())
+        {
+            context.CommandText = "EXEC sp_set_session_context @key = N'SpaceId', @value = @value, @read_only = 1";
+            context.Parameters.Add(new SqlParameter("@value", System.Data.SqlDbType.Variant) { Value = change.SpaceId });
+            context.ExecuteNonQuery();
+        }
+
+        using var read = connection.CreateCommand();
+
+        read.CommandText = "SELECT Role FROM dbo.[Membership] WHERE SpaceId = @space AND AccountId = @account";
+        read.Parameters.Add(new SqlParameter("@space", change.SpaceId));
+        read.Parameters.Add(new SqlParameter("@account", change.AccountId));
+
+        return read.ExecuteScalar() as string;
+    }
+
+    /// <summary>
+    /// The holder's Role change of one Membership, uncommitted, in the product's statement shape; Roles are stored by name.
+    /// </summary>
+    internal static async Task SetRoleUncommittedAsync(SqlConnection holder, DbTransaction held, Guid membershipId, string role, CancellationToken cancellationToken)
+    {
+        await using DbCommand command = holder.CreateCommand();
+
+        command.Transaction = held;
+        command.CommandText = "UPDATE dbo.[Membership] SET Role = @role WHERE Id = @id";
+        command.Parameters.Add(new SqlParameter("@role", role));
+        command.Parameters.Add(new SqlParameter("@id", membershipId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// Whether the Space's row still exists, read under the Space's own key.
+    /// </summary>
+    internal static async Task<int> SpaceRowCountAsync(RegistrationDatabase database, Guid spaceId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT COUNT(*) FROM dbo.[Space] WHERE Id = @space";
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+
+        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// A subscriber that hands each delivered change to a callback, on the publishing thread.
+    /// </summary>
+    internal sealed class ReadingSubscriber(Action<Yello.Application.Memberships.MembershipChanged> delivered)
+        : Yello.Application.Memberships.IMembershipChangeSubscriber
+    {
+        public void OnMembershipChanged(Yello.Application.Memberships.MembershipChanged change) => delivered(change);
+    }
+}
+
 /// <summary>
 /// Access ending while a connection is open, on the server side: text the removed editor never had admitted reaches the
 /// Space by no later route, what was admitted before the removal stays and is read by a remaining Member, a Task deletion
@@ -24,8 +92,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Why here.</b> These cases need the sync world this class builds (<see cref="SyncWorldAsync"/>,
-/// <see cref="JoinedEditorAsync"/>) and its lock helpers, so they reuse its one database and add no engine.
+/// <b>Why here.</b> These cases need the sync world this class builds (<see cref="ActiveSpaceEndpointTests.SyncWorldAsync"/>,
+/// <see cref="ActiveSpaceEndpointTests.JoinedEditorAsync"/>) and its lock helpers, so they reuse its one database and add no engine.
 /// </para>
 /// <para>
 /// <b>Orderings are forced by the Memberships lock</b> (<c>Yello/Memberships/{spaceId:D}</c>) held in a test transaction and
@@ -33,7 +101,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// case lowers <c>Sync__IdleLimit</c>.
 /// </para>
 /// <para>
-/// <b>Seed constraints.</b> As <see cref="SyncWorldAsync"/>: one Owner per Space (<c>UX_Membership_SpaceId_Owner</c>, a
+/// <b>Seed constraints.</b> As <see cref="ActiveSpaceEndpointTests.SyncWorldAsync"/>: one Owner per Space (<c>UX_Membership_SpaceId_Owner</c>, a
 /// filtered unique index on <c>(SpaceId) WHERE Role = 'Owner'</c>), so the part-way refusal demotes the Owner before it
 /// promotes the deleting Account, in that order, in one held transaction under the Space's key; the RLS update predicate
 /// admits a row that keeps its Space. Roles are stored by name. Tasks, Projects, Invitations and Memberships made by the
@@ -41,7 +109,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// (<c>FK_TaskDescriptionChange_Task_SpaceId_TaskId</c>), counted under the Space's session context.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceRemovalTests(MigratedDatabaseFixture databaseFixture)
+    : ActiveSpaceEndpointTests(databaseFixture)
 {
     /// <summary>
     /// Unsent text never reaches the Space: a joined editor holds a change it has not sent; the Owner removes it; its socket
@@ -468,69 +537,5 @@ public sealed partial class ActiveSpaceEndpointTests
         }
 
         Assert.Equal(["Viewer"], seen);
-    }
-
-    /// <summary>
-    /// The Membership's Role read on its own connection, synchronously, under the Space's key: the subscriber runs inside the
-    /// publish, so the read happens exactly where delivery does.
-    /// </summary>
-    private static string? RoleOnAFreshConnection(string connectionString, Yello.Application.Memberships.MembershipChanged change)
-    {
-        using var connection = new SqlConnection(connectionString);
-
-        connection.Open();
-
-        using (var context = connection.CreateCommand())
-        {
-            context.CommandText = "EXEC sp_set_session_context @key = N'SpaceId', @value = @value, @read_only = 1";
-            context.Parameters.Add(new SqlParameter("@value", System.Data.SqlDbType.Variant) { Value = change.SpaceId });
-            context.ExecuteNonQuery();
-        }
-
-        using var read = connection.CreateCommand();
-
-        read.CommandText = "SELECT Role FROM dbo.[Membership] WHERE SpaceId = @space AND AccountId = @account";
-        read.Parameters.Add(new SqlParameter("@space", change.SpaceId));
-        read.Parameters.Add(new SqlParameter("@account", change.AccountId));
-
-        return read.ExecuteScalar() as string;
-    }
-
-    /// <summary>
-    /// The holder's Role change of one Membership, uncommitted, in the product's statement shape; Roles are stored by name.
-    /// </summary>
-    private static async Task SetRoleUncommittedAsync(SqlConnection holder, DbTransaction held, Guid membershipId, string role, CancellationToken cancellationToken)
-    {
-        await using DbCommand command = holder.CreateCommand();
-
-        command.Transaction = held;
-        command.CommandText = "UPDATE dbo.[Membership] SET Role = @role WHERE Id = @id";
-        command.Parameters.Add(new SqlParameter("@role", role));
-        command.Parameters.Add(new SqlParameter("@id", membershipId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
-    }
-
-    /// <summary>
-    /// Whether the Space's row still exists, read under the Space's own key.
-    /// </summary>
-    private static async Task<int> SpaceRowCountAsync(RegistrationDatabase database, Guid spaceId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT COUNT(*) FROM dbo.[Space] WHERE Id = @space";
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-
-        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>
-    /// A subscriber that hands each delivered change to a callback, on the publishing thread.
-    /// </summary>
-    private sealed class ReadingSubscriber(Action<Yello.Application.Memberships.MembershipChanged> delivered)
-        : Yello.Application.Memberships.IMembershipChangeSubscriber
-    {
-        public void OnMembershipChanged(Yello.Application.Memberships.MembershipChanged change) => delivered(change);
     }
 }

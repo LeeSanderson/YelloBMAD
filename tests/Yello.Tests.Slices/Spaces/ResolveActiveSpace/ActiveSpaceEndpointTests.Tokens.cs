@@ -17,6 +17,189 @@ using Yello.Tests.Slices.Accounts.RegisterAccount;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    internal const string TokenPrefix = "yello_pat_";
+
+    internal static readonly string[] TokenListRowProperties = ["createdAt", "id", "name", "space"];
+    internal static readonly string[] IssuedTokenProperties = ["createdAt", "id", "name", "space", "token"];
+
+    internal static StringContent MalformedBody() => new("{ not json", System.Text.Encoding.UTF8, "application/json");
+
+    internal static JsonContent NameBody(string name) => JsonContent.Create(new IssueApiTokenRequest(name), options: JsonOptions);
+
+    /// <summary>
+    /// Issues a Token through the Session, as the browser does: a fresh anti-forgery token first,
+    /// because the one held was minted before sign-in and is bound to the anonymous caller.
+    /// </summary>
+    internal static async Task<WireResponse> IssueAsync(WireSession session, Guid spaceId, string name)
+    {
+        await session.FetchAntiforgeryTokenAsync();
+
+        return await session.PostAsync(ApiTokenRoutes.IssueIn(spaceId), NameBody(name));
+    }
+
+    internal static IssuedTokenAnswer IssuedToken(WireResponse response)
+    {
+        Assert.True(response.StatusCode == HttpStatusCode.Created, $"Issue answered {response.StatusCode}: {response.Body}");
+
+        using var body = JsonDocument.Parse(response.Body);
+        var root = body.RootElement;
+
+        return new IssuedTokenAnswer(
+            PropertyNames(root),
+            root.GetProperty("id").GetGuid(),
+            root.GetProperty("space").GetProperty("id").GetGuid(),
+            root.GetProperty("token").GetString() ?? string.Empty);
+    }
+
+    internal static string[] PropertyNames(JsonElement element) =>
+        [.. element.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)];
+
+    /// <summary>
+    /// A bearer with the right prefix, alphabet and length that was never issued - Q9's format.
+    /// </summary>
+    internal static string WellFormedUnknownToken() =>
+        TokenPrefix + Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+
+    /// <summary>
+    /// A Space owned by a seeded Account the caller has nothing to do with. One B2 block: the
+    /// <c>Account</c> before its <c>Membership</c>, the <c>Space</c> before both.
+    /// </summary>
+    internal static Task SeedForeignSpaceAsync(RegistrationDatabase database, Guid spaceId, string name)
+    {
+        var stranger = SpaceSeeding.NewAccount();
+
+        return SpaceSeeding.SeedAsync(database, spaceId, context =>
+        {
+            context.Accounts.Add(stranger);
+            context.Spaces.Add(NamedSpace(spaceId, name));
+            context.Memberships.Add(SpaceSeeding.NewMembership(spaceId, stranger.Id, Role.Owner));
+        }, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// The Account's <c>ApiToken</c> rows. The table carries no policy (Q4), so no session context is
+    /// needed; were it ever put under one, this read and Q4's record would change together.
+    /// </summary>
+    internal static async Task<IReadOnlyList<TokenRow>> TokenRowsOfAsync(RegistrationDatabase database, Guid accountId)
+    {
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT Id, BoundSpaceId, SecretHash FROM dbo.[ApiToken] WHERE AccountId = @account";
+        command.Parameters.Add(new SqlParameter("@account", accountId));
+
+        var rows = new List<TokenRow>();
+
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            rows.Add(new TokenRow(reader.GetGuid(0), reader.GetGuid(1), await reader.GetFieldValueAsync<byte[]>(2, TestContext.Current.CancellationToken)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Removes a Membership under its Space's own context, committed or rolled back. The rolled-back
+    /// form is the negative anchor for AC5's "same transaction".
+    /// </summary>
+    internal static async Task RemoveMembershipAsync(RegistrationDatabase database, Guid spaceId, Guid accountId, bool commit)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await using DbCommand command = connection.CreateCommand();
+
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM dbo.[Membership] WHERE SpaceId = @space AND AccountId = @account";
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+        command.Parameters.Add(new SqlParameter("@account", accountId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+
+        if (commit)
+        {
+            await transaction.CommitAsync(TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Deletes a Space under its own context, so the FILTER predicate shows every Space-scoped row the
+    /// cascade must reach. <c>Space</c> itself carries no policy.
+    /// </summary>
+    internal static async Task DeleteSpaceAsync(RegistrationDatabase database, Guid spaceId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "DELETE FROM dbo.[Space] WHERE Id = @space";
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>
+    /// Deletes an Account the only way the schema allows - every Membership first (<c>Restrict</c>),
+    /// then the Account - in one transaction, under the <c>AccountId</c> key, which story 1.7's
+    /// predicate uses to show exactly that Account's Memberships across Spaces.
+    /// </summary>
+    internal static async Task DeleteAccountAsync(RegistrationDatabase database, Guid accountId)
+    {
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+
+        await using (var key = connection.CreateCommand())
+        {
+            key.CommandText = "EXEC sp_set_session_context @key = N'AccountId', @value = @value, @read_only = 1";
+            key.Parameters.Add(new SqlParameter("@value", SqlDbType.Variant) { Value = accountId });
+            await key.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var transaction = await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
+
+        foreach (var statement in new[]
+        {
+            "DELETE FROM dbo.[Membership] WHERE AccountId = @account",
+            "DELETE FROM dbo.[Account] WHERE Id = @account",
+        })
+        {
+            await using DbCommand command = connection.CreateCommand();
+
+            command.Transaction = transaction;
+#pragma warning disable CA2100 // Review SQL queries for security vulnerabilities - constant statements above.
+            command.CommandText = statement;
+#pragma warning restore CA2100
+            command.Parameters.Add(new SqlParameter("@account", accountId));
+
+            Assert.True(await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken) >= 1, statement);
+        }
+
+        await transaction.CommitAsync(TestContext.Current.CancellationToken);
+    }
+
+    internal static async Task<DateTimeOffset?> SessionsValidAfterOfAsync(RegistrationDatabase database, Guid accountId)
+    {
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT SessionsValidAfter FROM dbo.[Account] WHERE Id = @account";
+        command.Parameters.Add(new SqlParameter("@account", accountId));
+
+        var value = await command.ExecuteScalarAsync(TestContext.Current.CancellationToken);
+
+        return value is DateTimeOffset stamped ? stamped : null;
+    }
+
+    internal sealed record IssuedTokenAnswer(string[] Properties, Guid Id, Guid SpaceId, string Plaintext);
+
+    internal sealed record TokenRow(Guid Id, Guid BoundSpaceId, byte[] SecretHash);
+}
+
 /// <summary>
 /// Story 1.8 over the wire: issuing an API Token bound to one Space, using it, and every way it
 /// stops working. AC1-AC5, AC7-AC10, AC12; test-design I-12, the Token half of I-11, V-3 as far as
@@ -59,13 +242,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// a foreign key to <c>Account</c> (<c>AccessRefusal</c> and <c>SpacePresence</c> carry none).
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceResolutionTests
 {
-    private const string TokenPrefix = "yello_pat_";
-
-    private static readonly string[] TokenListRowProperties = ["createdAt", "id", "name", "space"];
-    private static readonly string[] IssuedTokenProperties = ["createdAt", "id", "name", "space", "token"];
-
     /// <summary>
     /// AC1 / AC4 / NFR-6 - issuing a Token for a Space the Account belongs to answers <c>201</c> with
     /// the plaintext; the row is bound to that Space and holds a 32-byte hash, and no stored value
@@ -1028,179 +1206,4 @@ public sealed partial class ActiveSpaceEndpointTests
 
         Assert.Empty(await TokenRowsOfAsync(database, accountId));
     }
-
-    private static StringContent MalformedBody() => new("{ not json", System.Text.Encoding.UTF8, "application/json");
-
-    private static JsonContent NameBody(string name) => JsonContent.Create(new IssueApiTokenRequest(name), options: JsonOptions);
-
-    /// <summary>
-    /// Issues a Token through the Session, as the browser does: a fresh anti-forgery token first,
-    /// because the one held was minted before sign-in and is bound to the anonymous caller.
-    /// </summary>
-    private static async Task<WireResponse> IssueAsync(WireSession session, Guid spaceId, string name)
-    {
-        await session.FetchAntiforgeryTokenAsync();
-
-        return await session.PostAsync(ApiTokenRoutes.IssueIn(spaceId), NameBody(name));
-    }
-
-    private static IssuedTokenAnswer IssuedToken(WireResponse response)
-    {
-        Assert.True(response.StatusCode == HttpStatusCode.Created, $"Issue answered {response.StatusCode}: {response.Body}");
-
-        using var body = JsonDocument.Parse(response.Body);
-        var root = body.RootElement;
-
-        return new IssuedTokenAnswer(
-            PropertyNames(root),
-            root.GetProperty("id").GetGuid(),
-            root.GetProperty("space").GetProperty("id").GetGuid(),
-            root.GetProperty("token").GetString() ?? string.Empty);
-    }
-
-    private static string[] PropertyNames(JsonElement element) =>
-        [.. element.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)];
-
-    /// <summary>
-    /// A bearer with the right prefix, alphabet and length that was never issued - Q9's format.
-    /// </summary>
-    private static string WellFormedUnknownToken() =>
-        TokenPrefix + Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-
-    /// <summary>
-    /// A Space owned by a seeded Account the caller has nothing to do with. One B2 block: the
-    /// <c>Account</c> before its <c>Membership</c>, the <c>Space</c> before both.
-    /// </summary>
-    private static Task SeedForeignSpaceAsync(RegistrationDatabase database, Guid spaceId, string name)
-    {
-        var stranger = SpaceSeeding.NewAccount();
-
-        return SpaceSeeding.SeedAsync(database, spaceId, context =>
-        {
-            context.Accounts.Add(stranger);
-            context.Spaces.Add(NamedSpace(spaceId, name));
-            context.Memberships.Add(SpaceSeeding.NewMembership(spaceId, stranger.Id, Role.Owner));
-        }, TestContext.Current.CancellationToken);
-    }
-
-    /// <summary>
-    /// The Account's <c>ApiToken</c> rows. The table carries no policy (Q4), so no session context is
-    /// needed; were it ever put under one, this read and Q4's record would change together.
-    /// </summary>
-    private static async Task<IReadOnlyList<TokenRow>> TokenRowsOfAsync(RegistrationDatabase database, Guid accountId)
-    {
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT Id, BoundSpaceId, SecretHash FROM dbo.[ApiToken] WHERE AccountId = @account";
-        command.Parameters.Add(new SqlParameter("@account", accountId));
-
-        var rows = new List<TokenRow>();
-
-        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-
-        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
-        {
-            rows.Add(new TokenRow(reader.GetGuid(0), reader.GetGuid(1), await reader.GetFieldValueAsync<byte[]>(2, TestContext.Current.CancellationToken)));
-        }
-
-        return rows;
-    }
-
-    /// <summary>
-    /// Removes a Membership under its Space's own context, committed or rolled back. The rolled-back
-    /// form is the negative anchor for AC5's "same transaction".
-    /// </summary>
-    private static async Task RemoveMembershipAsync(RegistrationDatabase database, Guid spaceId, Guid accountId, bool commit)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
-        await using DbCommand command = connection.CreateCommand();
-
-        command.Transaction = transaction;
-        command.CommandText = "DELETE FROM dbo.[Membership] WHERE SpaceId = @space AND AccountId = @account";
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-        command.Parameters.Add(new SqlParameter("@account", accountId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
-
-        if (commit)
-        {
-            await transaction.CommitAsync(TestContext.Current.CancellationToken);
-        }
-        else
-        {
-            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
-        }
-    }
-
-    /// <summary>
-    /// Deletes a Space under its own context, so the FILTER predicate shows every Space-scoped row the
-    /// cascade must reach. <c>Space</c> itself carries no policy.
-    /// </summary>
-    private static async Task DeleteSpaceAsync(RegistrationDatabase database, Guid spaceId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "DELETE FROM dbo.[Space] WHERE Id = @space";
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
-    }
-
-    /// <summary>
-    /// Deletes an Account the only way the schema allows - every Membership first (<c>Restrict</c>),
-    /// then the Account - in one transaction, under the <c>AccountId</c> key, which story 1.7's
-    /// predicate uses to show exactly that Account's Memberships across Spaces.
-    /// </summary>
-    private static async Task DeleteAccountAsync(RegistrationDatabase database, Guid accountId)
-    {
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-
-        await using (var key = connection.CreateCommand())
-        {
-            key.CommandText = "EXEC sp_set_session_context @key = N'AccountId', @value = @value, @read_only = 1";
-            key.Parameters.Add(new SqlParameter("@value", SqlDbType.Variant) { Value = accountId });
-            await key.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using var transaction = await connection.BeginTransactionAsync(TestContext.Current.CancellationToken);
-
-        foreach (var statement in new[]
-        {
-            "DELETE FROM dbo.[Membership] WHERE AccountId = @account",
-            "DELETE FROM dbo.[Account] WHERE Id = @account",
-        })
-        {
-            await using DbCommand command = connection.CreateCommand();
-
-            command.Transaction = transaction;
-#pragma warning disable CA2100 // Review SQL queries for security vulnerabilities - constant statements above.
-            command.CommandText = statement;
-#pragma warning restore CA2100
-            command.Parameters.Add(new SqlParameter("@account", accountId));
-
-            Assert.True(await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken) >= 1, statement);
-        }
-
-        await transaction.CommitAsync(TestContext.Current.CancellationToken);
-    }
-
-    private static async Task<DateTimeOffset?> SessionsValidAfterOfAsync(RegistrationDatabase database, Guid accountId)
-    {
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT SessionsValidAfter FROM dbo.[Account] WHERE Id = @account";
-        command.Parameters.Add(new SqlParameter("@account", accountId));
-
-        var value = await command.ExecuteScalarAsync(TestContext.Current.CancellationToken);
-
-        return value is DateTimeOffset stamped ? stamped : null;
-    }
-
-    private sealed record IssuedTokenAnswer(string[] Properties, Guid Id, Guid SpaceId, string Plaintext);
-
-    private sealed record TokenRow(Guid Id, Guid BoundSpaceId, byte[] SecretHash);
 }

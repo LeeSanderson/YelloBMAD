@@ -13,6 +13,76 @@ using Yello.Tests.Slices.Tasks;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    internal const string ForeignOrigin = "https://elsewhere.example";
+
+    /// <summary>
+    /// A seeded Space with an Owner and one other Member at <paramref name="role"/>, both signed in through the product and
+    /// present in the Space, and one Task created through the product.
+    /// </summary>
+    internal static async Task<SyncWorld> SyncWorldAsync(HttpClient client, RegistrationDatabase database, WireDatabase wire, string role, string? editorAddress = null)
+    {
+        var (ownerAddress, address) = (RandomAddress(), editorAddress ?? RandomAddress());
+        var spaceId = Guid.NewGuid();
+        var spaceName = "Synced " + Suffix();
+        var taskTitle = "Edited together " + Suffix();
+        var owner = await SignedInAsync(client, ownerAddress);
+        var ownerId = await AccountIdOfAsync(database, ownerAddress);
+
+        await SeedAssignableSpaceAsync(database, spaceId, spaceName, ownerId);
+
+        var editor = await SignedInAsync(client, address);
+        var editorId = await AccountIdOfAsync(database, address);
+
+        await wire.AddMembershipAsync(spaceId, editorId, role);
+
+        var membershipId = (await wire.MembershipOfAsync(spaceId, editorId)).Id;
+        var (_, taskId) = await TaskThroughTheProductAsync(owner, spaceId, taskTitle);
+
+        await MadePresentAsync(owner, spaceId);
+        await MadePresentAsync(editor, spaceId);
+        await editor.FetchAntiforgeryTokenAsync();
+
+        return new SyncWorld(spaceId, spaceName, taskId, taskTitle, owner, ownerId, editor, editorId, membershipId);
+    }
+
+    /// <summary>
+    /// Joins the Task for editing and loads an editor under the identity and from the state the server answered.
+    /// </summary>
+    internal static async Task<ITextReplica> JoinedEditorAsync(SyncSocket socket, Guid taskId)
+    {
+        await socket.SendAsync(SyncWire.Join(taskId));
+
+        var joined = (await socket.ReceiveUntilAsync("joined"))[^1];
+        var identity = Guid.Parse(SyncWire.StringIn(joined, "replicaId") ?? string.Empty);
+
+        return Port(TaskDescriptionSliceWire.Strategy.LoadReplica(new ReplicaId(identity), SyncWire.BytesIn(joined, "state") ?? []));
+    }
+
+    internal static T Port<T>(Decoded<T> decoded)
+        where T : class
+    {
+        Assert.Equal(ChangeAdmission.Admitted, decoded.Admission);
+
+        return Assert.IsType<T>(decoded.Value, exactMatch: false);
+    }
+
+    /// <summary>
+    /// The Owner and one other Member of a seeded Space, and a Task in it.
+    /// </summary>
+    internal readonly record struct SyncWorld(
+        Guid SpaceId,
+        string SpaceName,
+        Guid TaskId,
+        string TaskTitle,
+        WireSession Owner,
+        Guid OwnerId,
+        WireSession Editor,
+        Guid EditorId,
+        Guid EditorMembershipId);
+}
+
 /// <summary>
 /// The sync channel over a real socket: the upgrade is resolved, refused and recorded like any Space-scoped request; the
 /// connection grants nothing by itself and carries a lease that is checked in memory on every frame; the editor joins a Task,
@@ -31,7 +101,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// reads them from the contract.
 /// </para>
 /// <para>
-/// <b>Seed constraints.</b> <see cref="SeedAssignableSpaceAsync"/> writes the Space, its Owner's Membership (one Owner per
+/// <b>Seed constraints.</b> <see cref="ActiveSpaceEndpointTests.SeedAssignableSpaceAsync"/> writes the Space, its Owner's Membership (one Owner per
 /// Space, <c>UX_Membership_SpaceId_Owner</c>) and one <c>StatusDefinition</c>, so a Task created through the product
 /// satisfies the composite <c>(SpaceId, StatusId)</c> and <c>(SpaceId, ProjectId)</c> keys; other Members are added once per
 /// Space (<c>AK_Membership_SpaceId_AccountId</c>) for Accounts the product registered. Every description row is written by
@@ -43,10 +113,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// through <see cref="SyncWire.IdleLimitSetting"/> rather than waiting 75 s.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceSyncTests
 {
-    private const string ForeignOrigin = "https://elsewhere.example";
-
     /// <summary>
     /// The upgrade is answered <c>101</c> with the channel's subprotocol, and the first frame is
     /// <c>welcome { protocol, role }</c> naming the Role the pipeline resolved: the browser cannot read the <c>101</c>'s
@@ -913,7 +981,7 @@ public sealed partial class ActiveSpaceEndpointTests
         string? reason = null;
         var lowered = new Dictionary<string, string>(Configured, StringComparer.Ordinal) { [SyncWire.IdleLimitSetting] = "00:00:02" };
 
-        await fixture.Hosts.RunAsync(fixture.ConnectionString!, lowered, async client =>
+        await HostProcess.RunAsync(fixture.ConnectionString!, lowered, async client =>
         {
             var world = await SyncWorldAsync(client, database, wire, "member");
 
@@ -1031,69 +1099,4 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.DoesNotContain(world.TaskTitle, log, StringComparison.Ordinal);
         Assert.DoesNotContain(world.SpaceName, log, StringComparison.Ordinal);
     }
-
-    /// <summary>
-    /// A seeded Space with an Owner and one other Member at <paramref name="role"/>, both signed in through the product and
-    /// present in the Space, and one Task created through the product.
-    /// </summary>
-    private static async Task<SyncWorld> SyncWorldAsync(HttpClient client, RegistrationDatabase database, WireDatabase wire, string role, string? editorAddress = null)
-    {
-        var (ownerAddress, address) = (RandomAddress(), editorAddress ?? RandomAddress());
-        var spaceId = Guid.NewGuid();
-        var spaceName = "Synced " + Suffix();
-        var taskTitle = "Edited together " + Suffix();
-        var owner = await SignedInAsync(client, ownerAddress);
-        var ownerId = await AccountIdOfAsync(database, ownerAddress);
-
-        await SeedAssignableSpaceAsync(database, spaceId, spaceName, ownerId);
-
-        var editor = await SignedInAsync(client, address);
-        var editorId = await AccountIdOfAsync(database, address);
-
-        await wire.AddMembershipAsync(spaceId, editorId, role);
-
-        var membershipId = (await wire.MembershipOfAsync(spaceId, editorId)).Id;
-        var (_, taskId) = await TaskThroughTheProductAsync(owner, spaceId, taskTitle);
-
-        await MadePresentAsync(owner, spaceId);
-        await MadePresentAsync(editor, spaceId);
-        await editor.FetchAntiforgeryTokenAsync();
-
-        return new SyncWorld(spaceId, spaceName, taskId, taskTitle, owner, ownerId, editor, editorId, membershipId);
-    }
-
-    /// <summary>
-    /// Joins the Task for editing and loads an editor under the identity and from the state the server answered.
-    /// </summary>
-    private static async Task<ITextReplica> JoinedEditorAsync(SyncSocket socket, Guid taskId)
-    {
-        await socket.SendAsync(SyncWire.Join(taskId));
-
-        var joined = (await socket.ReceiveUntilAsync("joined"))[^1];
-        var identity = Guid.Parse(SyncWire.StringIn(joined, "replicaId") ?? string.Empty);
-
-        return Port(TaskDescriptionSliceWire.Strategy.LoadReplica(new ReplicaId(identity), SyncWire.BytesIn(joined, "state") ?? []));
-    }
-
-    private static T Port<T>(Decoded<T> decoded)
-        where T : class
-    {
-        Assert.Equal(ChangeAdmission.Admitted, decoded.Admission);
-
-        return Assert.IsType<T>(decoded.Value, exactMatch: false);
-    }
-
-    /// <summary>
-    /// The Owner and one other Member of a seeded Space, and a Task in it.
-    /// </summary>
-    private readonly record struct SyncWorld(
-        Guid SpaceId,
-        string SpaceName,
-        Guid TaskId,
-        string TaskTitle,
-        WireSession Owner,
-        Guid OwnerId,
-        WireSession Editor,
-        Guid EditorId,
-        Guid EditorMembershipId);
 }

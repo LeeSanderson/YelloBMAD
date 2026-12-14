@@ -16,7 +16,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// The owned-Space check runs before any Space's lock is taken, so a request held on the lock has already passed it: what
 /// the case controls is what commits between that check and the leave.
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceRemovalTests
 {
     /// <summary>
     /// The deleting Account accepts an offer of ownership in another tab, and the acceptance is queued on the Space's

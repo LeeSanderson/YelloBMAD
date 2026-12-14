@@ -8,6 +8,69 @@ using TaskWire = Yello.Tests.Slices.Tasks.TaskWire;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// Holds the Space's Memberships lock Exclusive on a connection under the Space's key, starts the request
+    /// <paramref name="send"/> builds, waits until it is blocked on a lock, removes <paramref name="membershipId"/> in the
+    /// holder's transaction, commits, then lets the case read the answer.
+    /// </summary>
+    internal async Task HoldMembershipsAndRemoveAsync(
+        Guid spaceId,
+        Guid membershipId,
+        Func<Task<(Task Racing, Func<Task> Answered)>> send,
+        CancellationToken cancellationToken)
+    {
+        var database = Available();
+
+        await using var holder = await database.OpenForSpaceAsync(spaceId, cancellationToken);
+        await using var observer = await database.OpenWithoutSpaceContextAsync(cancellationToken);
+        await using var held = await holder.BeginTransactionAsync(cancellationToken);
+
+        await TakeApplicationLockAsync(holder, held, MembershipsLockOf(spaceId), cancellationToken);
+
+        var (racing, answered) = await send();
+
+        await TaskWire.WaitUntilBlockedOnALockAsync(observer, 1, racing, cancellationToken);
+        await RemoveUncommittedAsync(holder, held, membershipId, cancellationToken);
+        await held.CommitAsync(cancellationToken);
+        await answered();
+    }
+
+    /// <summary>
+    /// The Memberships lock in the mode an assignment takes it: <c>Shared</c>, compatible with other Shared holders and
+    /// incompatible with the Exclusive one a removal, a leave or a Role change takes.
+    /// </summary>
+    internal static async Task TakeSharedApplicationLockAsync(SqlConnection holder, DbTransaction held, string resource, CancellationToken cancellationToken)
+    {
+        await using DbCommand command = holder.CreateCommand();
+
+        command.Transaction = held;
+        command.CommandText = "EXEC sp_getapplock @Resource = @resource, @LockMode = 'Shared', @LockOwner = 'Transaction'";
+        command.Parameters.Add(new SqlParameter("@resource", resource));
+
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The holder's assignment of one Task, uncommitted, under the Space's key: the product's statement shape, naming a
+    /// Membership of the same Space so the composite key admits it.
+    /// </summary>
+    internal static async Task AssignUncommittedAsync(SqlConnection holder, DbTransaction held, Guid spaceId, Guid taskId, Guid membershipId, CancellationToken cancellationToken)
+    {
+        await using DbCommand command = holder.CreateCommand();
+
+        command.Transaction = held;
+        command.CommandText = "UPDATE dbo.[Task] SET AssigneeMembershipId = @membership WHERE SpaceId = @space AND Id = @task";
+        command.Parameters.Add(new SqlParameter("@membership", membershipId));
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+        command.Parameters.Add(new SqlParameter("@task", taskId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
+    }
+}
+
 /// <summary>
 /// Assignment under contention. An assignment takes the Space's Memberships application lock
 /// (<c>Yello/Memberships/{spaceId:D}</c>) in <b>Shared</b> mode before its one guarded <c>UPDATE</c>; a removal, a leave and a
@@ -25,12 +88,12 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// </para>
 /// <para>
 /// <b>The holder's statements are the product's shapes</b> under the holder's Space key: the removal's
-/// <c>DELETE FROM dbo.[Membership] WHERE Id = @id</c> (<see cref="RemoveUncommittedAsync"/>), and an assignment's
+/// <c>DELETE FROM dbo.[Membership] WHERE Id = @id</c> (<see cref="ActiveSpaceEndpointTests.RemoveUncommittedAsync"/>), and an assignment's
 /// <c>UPDATE dbo.[Task] SET AssigneeMembershipId = @m WHERE SpaceId = @s AND Id = @t</c>, whose Membership is of the same
 /// Space, so the composite key admits it.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceTaskAndRoleTests
 {
     /// <summary>
     /// Race 1, an assignment against a removal of its target: the test holds the Memberships lock Exclusive (as a removal
@@ -202,64 +265,5 @@ public sealed partial class ActiveSpaceEndpointTests
 
         Assert.True(answeredWhileHeld, $"The assignment waited on another assignment's Shared hold; it answered {Described(answered)} only after the release.");
         Assert.True(answered?.StatusCode == HttpStatusCode.OK, $"The assignment: {Described(answered)}");
-    }
-
-    /// <summary>
-    /// Holds the Space's Memberships lock Exclusive on a connection under the Space's key, starts the request
-    /// <paramref name="send"/> builds, waits until it is blocked on a lock, removes <paramref name="membershipId"/> in the
-    /// holder's transaction, commits, then lets the case read the answer.
-    /// </summary>
-    private async Task HoldMembershipsAndRemoveAsync(
-        Guid spaceId,
-        Guid membershipId,
-        Func<Task<(Task Racing, Func<Task> Answered)>> send,
-        CancellationToken cancellationToken)
-    {
-        var database = Available();
-
-        await using var holder = await database.OpenForSpaceAsync(spaceId, cancellationToken);
-        await using var observer = await database.OpenWithoutSpaceContextAsync(cancellationToken);
-        await using var held = await holder.BeginTransactionAsync(cancellationToken);
-
-        await TakeApplicationLockAsync(holder, held, MembershipsLockOf(spaceId), cancellationToken);
-
-        var (racing, answered) = await send();
-
-        await TaskWire.WaitUntilBlockedOnALockAsync(observer, 1, racing, cancellationToken);
-        await RemoveUncommittedAsync(holder, held, membershipId, cancellationToken);
-        await held.CommitAsync(cancellationToken);
-        await answered();
-    }
-
-    /// <summary>
-    /// The Memberships lock in the mode an assignment takes it: <c>Shared</c>, compatible with other Shared holders and
-    /// incompatible with the Exclusive one a removal, a leave or a Role change takes.
-    /// </summary>
-    private static async Task TakeSharedApplicationLockAsync(SqlConnection holder, DbTransaction held, string resource, CancellationToken cancellationToken)
-    {
-        await using DbCommand command = holder.CreateCommand();
-
-        command.Transaction = held;
-        command.CommandText = "EXEC sp_getapplock @Resource = @resource, @LockMode = 'Shared', @LockOwner = 'Transaction'";
-        command.Parameters.Add(new SqlParameter("@resource", resource));
-
-        await command.ExecuteNonQueryAsync(cancellationToken);
-    }
-
-    /// <summary>
-    /// The holder's assignment of one Task, uncommitted, under the Space's key: the product's statement shape, naming a
-    /// Membership of the same Space so the composite key admits it.
-    /// </summary>
-    private static async Task AssignUncommittedAsync(SqlConnection holder, DbTransaction held, Guid spaceId, Guid taskId, Guid membershipId, CancellationToken cancellationToken)
-    {
-        await using DbCommand command = holder.CreateCommand();
-
-        command.Transaction = held;
-        command.CommandText = "UPDATE dbo.[Task] SET AssigneeMembershipId = @membership WHERE SpaceId = @space AND Id = @task";
-        command.Parameters.Add(new SqlParameter("@membership", membershipId));
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-        command.Parameters.Add(new SqlParameter("@task", taskId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
     }
 }

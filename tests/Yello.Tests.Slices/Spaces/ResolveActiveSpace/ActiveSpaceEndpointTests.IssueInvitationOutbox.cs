@@ -13,6 +13,120 @@ using Yello.Tests.Slices.Accounts.RegisterAccount;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// A sender that refuses one recipient for good and others for now, accepts everything else, and records whom it was
+    /// asked to send to among the refused.
+    /// </summary>
+    internal sealed class RefusingSender(string permanent, string[] transient) : Yello.Application.Outbox.IEmailSender
+    {
+        public System.Collections.Concurrent.ConcurrentDictionary<string, int> Tried { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Task SendAsync(Yello.Application.Outbox.OutboxEmail email, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(email);
+
+            if (string.Equals(email.Recipient, permanent, StringComparison.OrdinalIgnoreCase))
+            {
+                Tried[email.Recipient] = 1;
+
+                throw new Yello.Application.Outbox.EmailNotSentException("Refused for good.") { IsPermanent = true };
+            }
+
+            if (transient.Contains(email.Recipient, StringComparer.OrdinalIgnoreCase))
+            {
+                Tried[email.Recipient] = 1;
+
+                throw new Yello.Application.Outbox.EmailNotSentException("Refused for now.");
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    /// An <c>AFTER INSERT</c> trigger on <c>IdempotencyRecord</c> that throws for one key: the forced failure after the
+    /// enqueue. Dropped by the caller in a <c>finally</c>; it fires for no other key.
+    /// </summary>
+    /// <returns>The trigger's name, for <see cref="DropTriggerAsync"/>.</returns>
+    internal static async Task<string> PlantFailingIdempotencyTriggerAsync(RegistrationDatabase database, string key)
+    {
+        var name = "TR_IdempotencyRecord_ForcedFailure_" + Guid.NewGuid().ToString("N");
+
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        // The key is a GUID formatted here, so it is safe to inline; LIKE matches whichever column the record keys on.
+        _ = Guid.Parse(key);
+
+#pragma warning disable CA2100 // Review SQL queries - DDL takes no parameters; the name and key are GUIDs formatted here.
+        command.CommandText =
+            $"CREATE TRIGGER dbo.[{name}] ON dbo.[IdempotencyRecord] AFTER INSERT AS " +
+            $"IF EXISTS (SELECT 1 FROM inserted WHERE CONVERT(nvarchar(400), [Key]) = N'{key}') THROW 50000, 'Forced failure after the enqueue.', 1;";
+#pragma warning restore CA2100
+
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+
+        return name;
+    }
+
+    /// <summary>
+    /// The wire for a case that seeds outbox rows and expects one dispatcher of its choosing to send them. The class's
+    /// pooled Hosts share its database and each runs a dispatcher; one kicked by an earlier case, or by traffic, would
+    /// claim a seeded row and send it into the shared drop, so they are stopped first. The case must not use the pool
+    /// again afterwards: that restarts a Host, and its process-start sweep would claim the rows.
+    /// </summary>
+    internal async Task<WireDatabase> SoleDispatcherWireAsync()
+    {
+        await fixture.Hosts.StopAsync(fixture.ConnectionString!);
+
+        return Wire();
+    }
+
+    /// <summary>
+    /// Whether the outbox holds no row for <paramref name="recipient"/> within the window - the delete follows the send,
+    /// so it is polled with a deadline rather than read once.
+    /// </summary>
+    internal static async Task<bool> OutboxEventuallyHoldsNoRowForAsync(WireDatabase wire, string recipient)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
+
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            if (!(await wire.OutboxRowsAsync()).Any(row => string.Equals(row.Recipient, recipient, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+
+            // Not back to back (story 4.1 code review): one engine serves the whole project under the 8GB budget, and the
+            // Host under test needs it more than this poll does.
+            await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// An Account's address and display name. <c>Account</c> carries no policy.
+    /// </summary>
+    internal static async Task<(string EmailAddress, string DisplayName)> IdentityOfAsync(RegistrationDatabase database, Guid accountId)
+    {
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT EmailAddress, DisplayName FROM dbo.[Account] WHERE Id = @account";
+        command.Parameters.Add(new Microsoft.Data.SqlClient.SqlParameter("@account", accountId));
+
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(await reader.ReadAsync(TestContext.Current.CancellationToken), $"No Account {accountId}.");
+
+        return (reader.GetString(0), reader.GetString(1));
+    }
+}
+
 /// <summary>
 /// Story 4.1's outbox and email over the wire: one email enqueued in the same transaction as the Invitation and sent
 /// in-process after the commit; the recovery sweep at process start and on inbound authenticated traffic, never on a
@@ -39,7 +153,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// phase.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceInvitationTests
 {
     /// <summary>
     /// AC6, AR-33, AD-10 - one issue enqueues exactly one email, the dispatcher sends it after the commit (one drop, to
@@ -416,115 +530,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.DoesNotContain(left, row => row.Id == permanentId);
         Assert.DoesNotContain(left, row => row.Id == exhaustedId);
         Assert.Equal(1, Assert.Single(left, row => row.Id == transientId).Attempts);
-    }
-
-    /// <summary>
-    /// A sender that refuses one recipient for good and others for now, accepts everything else, and records whom it was
-    /// asked to send to among the refused.
-    /// </summary>
-    private sealed class RefusingSender(string permanent, string[] transient) : Yello.Application.Outbox.IEmailSender
-    {
-        public System.Collections.Concurrent.ConcurrentDictionary<string, int> Tried { get; } = new(StringComparer.OrdinalIgnoreCase);
-
-        public Task SendAsync(Yello.Application.Outbox.OutboxEmail email, CancellationToken cancellationToken)
-        {
-            ArgumentNullException.ThrowIfNull(email);
-
-            if (string.Equals(email.Recipient, permanent, StringComparison.OrdinalIgnoreCase))
-            {
-                Tried[email.Recipient] = 1;
-
-                throw new Yello.Application.Outbox.EmailNotSentException("Refused for good.") { IsPermanent = true };
-            }
-
-            if (transient.Contains(email.Recipient, StringComparer.OrdinalIgnoreCase))
-            {
-                Tried[email.Recipient] = 1;
-
-                throw new Yello.Application.Outbox.EmailNotSentException("Refused for now.");
-            }
-
-            return Task.CompletedTask;
-        }
-    }
-
-    /// <summary>
-    /// An <c>AFTER INSERT</c> trigger on <c>IdempotencyRecord</c> that throws for one key: the forced failure after the
-    /// enqueue. Dropped by the caller in a <c>finally</c>; it fires for no other key.
-    /// </summary>
-    /// <returns>The trigger's name, for <see cref="DropTriggerAsync"/>.</returns>
-    private static async Task<string> PlantFailingIdempotencyTriggerAsync(RegistrationDatabase database, string key)
-    {
-        var name = "TR_IdempotencyRecord_ForcedFailure_" + Guid.NewGuid().ToString("N");
-
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        // The key is a GUID formatted here, so it is safe to inline; LIKE matches whichever column the record keys on.
-        _ = Guid.Parse(key);
-
-#pragma warning disable CA2100 // Review SQL queries - DDL takes no parameters; the name and key are GUIDs formatted here.
-        command.CommandText =
-            $"CREATE TRIGGER dbo.[{name}] ON dbo.[IdempotencyRecord] AFTER INSERT AS " +
-            $"IF EXISTS (SELECT 1 FROM inserted WHERE CONVERT(nvarchar(400), [Key]) = N'{key}') THROW 50000, 'Forced failure after the enqueue.', 1;";
-#pragma warning restore CA2100
-
-        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-
-        return name;
-    }
-
-    /// <summary>
-    /// The wire for a case that seeds outbox rows and expects one dispatcher of its choosing to send them. The class's
-    /// pooled Hosts share its database and each runs a dispatcher; one kicked by an earlier case, or by traffic, would
-    /// claim a seeded row and send it into the shared drop, so they are stopped first. The case must not use the pool
-    /// again afterwards: that restarts a Host, and its process-start sweep would claim the rows.
-    /// </summary>
-    private async Task<WireDatabase> SoleDispatcherWireAsync()
-    {
-        await fixture.Hosts.StopAsync(fixture.ConnectionString!);
-
-        return Wire();
-    }
-
-    /// <summary>
-    /// Whether the outbox holds no row for <paramref name="recipient"/> within the window - the delete follows the send,
-    /// so it is polled with a deadline rather than read once.
-    /// </summary>
-    private static async Task<bool> OutboxEventuallyHoldsNoRowForAsync(WireDatabase wire, string recipient)
-    {
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
-
-        while (DateTimeOffset.UtcNow < deadline)
-        {
-            if (!(await wire.OutboxRowsAsync()).Any(row => string.Equals(row.Recipient, recipient, StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
-
-            // Not back to back (story 4.1 code review): one engine serves the whole project under the 8GB budget, and the
-            // Host under test needs it more than this poll does.
-            await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// An Account's address and display name. <c>Account</c> carries no policy.
-    /// </summary>
-    private static async Task<(string EmailAddress, string DisplayName)> IdentityOfAsync(RegistrationDatabase database, Guid accountId)
-    {
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT EmailAddress, DisplayName FROM dbo.[Account] WHERE Id = @account";
-        command.Parameters.Add(new Microsoft.Data.SqlClient.SqlParameter("@account", accountId));
-
-        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-
-        Assert.True(await reader.ReadAsync(TestContext.Current.CancellationToken), $"No Account {accountId}.");
-
-        return (reader.GetString(0), reader.GetString(1));
     }
 }

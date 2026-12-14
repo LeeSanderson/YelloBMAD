@@ -30,11 +30,11 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// </para>
 /// <para>
 /// <b>Mail.</b> Every case joins Members through an Invitation and makes an offer, so every case stops the pooled Hosts first
-/// (<see cref="SoleDispatcherWireAsync"/>) and runs a Host of its own with its own <see cref="MailDrop"/>. An absence of
+/// (<see cref="ActiveSpaceEndpointTests.SoleDispatcherWireAsync"/>) and runs a Host of its own with its own <see cref="MailDrop"/>. An absence of
 /// email is fenced by an Invitation to a fresh address that must arrive.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipSettlementTests
 {
     /// <summary>
     /// Neither a decline nor a revoke publishes or emails. The recipient declines its offer after the offer's own email has

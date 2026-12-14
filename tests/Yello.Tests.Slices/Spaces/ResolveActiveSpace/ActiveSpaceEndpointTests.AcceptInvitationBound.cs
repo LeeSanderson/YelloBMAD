@@ -10,6 +10,58 @@ using TaskWire = Yello.Tests.Slices.Tasks.TaskWire;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// An Owner registered and signed in, owning a seeded Space holding <paramref name="memberships"/> Memberships (itself
+    /// and <paramref name="memberships"/> - 1 seeded Members), who issues one Invitation into it through 4.1's route - which
+    /// consults no bound, so the issue succeeds even at 100.
+    /// </summary>
+    internal static async Task<Invited> InviteIntoFullSpaceAsync(
+        HttpClient client,
+        RegistrationDatabase database,
+        WireDatabase wire,
+        MailDrop mail,
+        string label,
+        int memberships)
+    {
+        var ownerAddress = RandomAddress();
+        var issuerName = DisplayName();
+        var owner = await RegisteredAndSignedInAsync(client, ownerAddress, issuerName);
+        var ownerId = await AccountIdOfAsync(database, ownerAddress);
+        var spaceId = Guid.NewGuid();
+        var spaceName = $"Crowded {label} {Suffix()}";
+
+        await SeedSpaceHoldingMembershipsAsync(database, spaceId, spaceName, ownerId, memberships);
+
+        Assert.Equal(memberships, (await MembershipsInAsync(database, spaceId)).Count);
+
+        return await InviteIntoAsync(new Issuer(owner, ownerId, issuerName, spaceId, spaceName), wire, mail, InvitationWire.FreshAddress(label), "member");
+    }
+
+    /// <summary>
+    /// A named Space holding exactly <paramref name="total"/> Memberships: the Owner's and <paramref name="total"/> - 1 fresh
+    /// Accounts' as Members, in one unit of work under the Space's key. See the file's remarks for the constraints.
+    /// </summary>
+    internal static Task SeedSpaceHoldingMembershipsAsync(RegistrationDatabase database, Guid spaceId, string name, Guid ownerId, int total)
+    {
+        var others = Enumerable.Range(0, total - 1).Select(_ => SpaceSeeding.NewAccount()).ToList();
+
+        return SpaceSeeding.SeedAsync(database, spaceId, context =>
+        {
+            context.Spaces.Add(NamedSpace(spaceId, name));
+            context.Memberships.Add(SpaceSeeding.NewMembership(spaceId, ownerId, Role.Owner));
+
+            foreach (var account in others)
+            {
+                context.Accounts.Add(account);
+                context.Memberships.Add(SpaceSeeding.NewMembership(spaceId, account.Id, Role.Member));
+            }
+        }, TestContext.Current.CancellationToken);
+    }
+}
+
 /// <summary>
 /// Story 4.3's bound: Memberships per Space is 100 (NFR-8), declared in <c>BoundRegistry</c> with
 /// <c>BoundOperation.AcceptInvitation</c>, consulted by the pipeline on the accept - never on issue - inside the creating
@@ -21,7 +73,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// <b>Written as red-phase scaffolds by the story 4.3 ATDD run (2026-11-01); activated by its dev phase (2026-11-02).</b>
 /// </para>
 /// <para>
-/// <b>Seeding N Memberships in one Space</b> (<see cref="SeedSpaceHoldingMembershipsAsync"/>): the sibling the story asks
+/// <b>Seeding N Memberships in one Space</b> (<see cref="ActiveSpaceEndpointTests.SeedSpaceHoldingMembershipsAsync"/>): the sibling the story asks
 /// for beside <c>SeedMembershipsAsync</c> (one Account across Spaces). One <see cref="SpaceSeeding"/> block under the
 /// Space's key: the <c>Space</c> row; the registered Owner's <c>Membership</c>; and for each other Member a fresh
 /// <c>Account</c> (random address - <c>NormalizedEmailAddress</c> is unique; no password) with its <c>Member</c> Membership.
@@ -31,7 +83,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// this Space). The B2-block style, <c>TESTING-CONVENTIONS.md:796-803</c>; no 99 HTTP registrations.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceInvitationAcceptanceTests
 {
     /// <summary>
     /// AC9, AR-30, AD-25, NFR-8, UX-DR35 - in a Space holding 100 Memberships, an Invitation is still issued (<c>204</c>:
@@ -213,53 +265,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.True(addressee?.StatusCode == HttpStatusCode.Conflict, $"The addressee's anchor: {addressee?.StatusCode} {addressee?.Body}");
         Assert.Equal(ProblemTypes.BoundReached, ProblemType(addressee!));
         Assert.Equal(InvitationWire.MembershipsPerSpace, (await MembershipsInAsync(database, live!.SpaceId)).Count);
-    }
-
-    /// <summary>
-    /// An Owner registered and signed in, owning a seeded Space holding <paramref name="memberships"/> Memberships (itself
-    /// and <paramref name="memberships"/> - 1 seeded Members), who issues one Invitation into it through 4.1's route - which
-    /// consults no bound, so the issue succeeds even at 100.
-    /// </summary>
-    private static async Task<Invited> InviteIntoFullSpaceAsync(
-        HttpClient client,
-        RegistrationDatabase database,
-        WireDatabase wire,
-        MailDrop mail,
-        string label,
-        int memberships)
-    {
-        var ownerAddress = RandomAddress();
-        var issuerName = DisplayName();
-        var owner = await RegisteredAndSignedInAsync(client, ownerAddress, issuerName);
-        var ownerId = await AccountIdOfAsync(database, ownerAddress);
-        var spaceId = Guid.NewGuid();
-        var spaceName = $"Crowded {label} {Suffix()}";
-
-        await SeedSpaceHoldingMembershipsAsync(database, spaceId, spaceName, ownerId, memberships);
-
-        Assert.Equal(memberships, (await MembershipsInAsync(database, spaceId)).Count);
-
-        return await InviteIntoAsync(new Issuer(owner, ownerId, issuerName, spaceId, spaceName), wire, mail, InvitationWire.FreshAddress(label), "member");
-    }
-
-    /// <summary>
-    /// A named Space holding exactly <paramref name="total"/> Memberships: the Owner's and <paramref name="total"/> - 1 fresh
-    /// Accounts' as Members, in one unit of work under the Space's key. See the file's remarks for the constraints.
-    /// </summary>
-    private static Task SeedSpaceHoldingMembershipsAsync(RegistrationDatabase database, Guid spaceId, string name, Guid ownerId, int total)
-    {
-        var others = Enumerable.Range(0, total - 1).Select(_ => SpaceSeeding.NewAccount()).ToList();
-
-        return SpaceSeeding.SeedAsync(database, spaceId, context =>
-        {
-            context.Spaces.Add(NamedSpace(spaceId, name));
-            context.Memberships.Add(SpaceSeeding.NewMembership(spaceId, ownerId, Role.Owner));
-
-            foreach (var account in others)
-            {
-                context.Accounts.Add(account);
-                context.Memberships.Add(SpaceSeeding.NewMembership(spaceId, account.Id, Role.Member));
-            }
-        }, TestContext.Current.CancellationToken);
     }
 }

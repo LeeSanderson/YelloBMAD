@@ -17,7 +17,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// registered through the pooled Host first (<c>FK_Membership_Account_AccountId</c>); the offer rows name that Space
 /// (<c>FK_OwnershipOffer_Space_SpaceId</c>) and Membership ids no key checks.
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipOfferTests
 {
     /// <summary>
     /// <c>dbo.SpaceIsolationPolicy</c> carries a FILTER, a BLOCK AFTER INSERT and a BLOCK AFTER UPDATE predicate on

@@ -12,6 +12,77 @@ using Yello.Tests.Slices.Accounts.RegisterAccount;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    internal static readonly string[] AssignedTaskProperties =
+        ["assigneeMembershipId", "createdAt", "dueDate", "id", "labelIds", "positionKey", "projectId", "statusId", "title"];
+
+    /// <summary>
+    /// The assignment as the browser sends it: the Session's cookie and anti-forgery header, <c>{ membershipId }</c>, and an
+    /// <c>Idempotency-Key</c> when one is given.
+    /// </summary>
+    internal static Task<WireResponse> AssignOverWireAsync(WireSession session, Guid spaceId, Guid taskId, Guid? membershipId, string? key = null) =>
+        session.SendWithHeadersAsync(HttpMethod.Put, TaskRoutes.AssigneeOf(spaceId, taskId), AssignmentWire.Body(membershipId), KeyHeaders(key));
+
+    /// <summary>
+    /// The candidates read as the browser sends it: the Session's cookie, a <c>GET</c>.
+    /// </summary>
+    internal static Task<WireResponse> CandidatesOverWireAsync(WireSession session, Guid spaceId) =>
+        session.SendWithHeadersAsync(HttpMethod.Get, AssigneeRoutes.ListOf(spaceId), content: null, NoKey, withAntiforgeryToken: false);
+
+    /// <summary>
+    /// A named Space with its Owner and one Status, so a Task can be created in it: a seeded Space carries no Statuses.
+    /// </summary>
+    internal static Task SeedAssignableSpaceAsync(RegistrationDatabase database, Guid spaceId, string name, Guid ownerId) =>
+        SpaceSeeding.SeedAsync(database, spaceId, context =>
+        {
+            context.Spaces.Add(NamedSpace(spaceId, name));
+            context.Memberships.Add(SpaceSeeding.NewMembership(spaceId, ownerId, Role.Owner));
+            context.StatusDefinitions.Add(SpaceSeeding.NewStatus(spaceId, "To do"));
+        }, TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// A Project with a chosen name, created through the product.
+    /// </summary>
+    internal static async Task<Guid> NamedProjectAsync(WireSession session, Guid spaceId, string name)
+    {
+        await session.FetchAntiforgeryTokenAsync();
+
+        var created = await session.SendWithHeadersAsync(HttpMethod.Post, ProjectRoutes.ListIn(spaceId), JsonContent.Create(new { name }, options: JsonOptions), NoKey);
+
+        Assert.True(created.StatusCode == HttpStatusCode.Created, $"Creating a Project through the product: {Described(created)}");
+
+        using var document = JsonDocument.Parse(created.Body);
+
+        return document.RootElement.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>
+    /// A Task with a chosen title in a given Project, created through the product.
+    /// </summary>
+    internal static async Task<Guid> TaskInProjectAsync(WireSession session, Guid spaceId, Guid projectId, string title)
+    {
+        var created = await session.SendWithHeadersAsync(HttpMethod.Post, TaskRoutes.CreateIn(spaceId, projectId), JsonContent.Create(new { title }, options: JsonOptions), NoKey);
+
+        Assert.True(created.StatusCode == HttpStatusCode.Created, $"Creating a Task through the product: {Described(created)}");
+
+        using var document = JsonDocument.Parse(created.Body);
+
+        return document.RootElement.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>
+    /// A fresh Project with one Task in it, both created through the product.
+    /// </summary>
+    internal static async Task<(Guid ProjectId, Guid TaskId)> TaskThroughTheProductAsync(WireSession session, Guid spaceId, string title)
+    {
+        var projectId = await NamedProjectAsync(session, spaceId, "Assignable " + Suffix());
+
+        return (projectId, await TaskInProjectAsync(session, spaceId, projectId, title));
+    }
+}
+
 /// <summary>
 /// Assigning a Task over the wire: <c>PUT /api/v1/spaces/{spaceId}/tasks/{taskId}/assignee</c> under
 /// <c>Capability.AssignTask</c>, body <c>{ membershipId }</c> (<c>null</c> unassigns), answered <c>200</c> with the Task; the
@@ -40,12 +111,9 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// hand except the race holder, which names a Membership of the same Space under that Space's key.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceTaskAndRoleTests(MigratedDatabaseFixture databaseFixture)
+    : ActiveSpaceEndpointTests(databaseFixture)
 {
-
-    private static readonly string[] AssignedTaskProperties =
-        ["assigneeMembershipId", "createdAt", "dueDate", "id", "labelIds", "positionKey", "projectId", "statusId", "title"];
-
     /// <summary>
     /// An Owner, an Admin and a Member each assign a Task to a Member of the same Space: <c>200</c>, the body is the Task with
     /// <c>assigneeMembershipId</c> appended to its earlier members and nothing else, and the row holds the Membership.
@@ -1003,69 +1071,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.True(deleted?.StatusCode == HttpStatusCode.NoContent, $"The deletion: {Described(deleted)}");
         Assert.Empty(await wire.TasksInAsync(spaceId));
         Assert.Empty(await wire.MembershipRowsInAsync(spaceId));
-    }
-
-    /// <summary>
-    /// The assignment as the browser sends it: the Session's cookie and anti-forgery header, <c>{ membershipId }</c>, and an
-    /// <c>Idempotency-Key</c> when one is given.
-    /// </summary>
-    private static Task<WireResponse> AssignOverWireAsync(WireSession session, Guid spaceId, Guid taskId, Guid? membershipId, string? key = null) =>
-        session.SendWithHeadersAsync(HttpMethod.Put, TaskRoutes.AssigneeOf(spaceId, taskId), AssignmentWire.Body(membershipId), KeyHeaders(key));
-
-    /// <summary>
-    /// The candidates read as the browser sends it: the Session's cookie, a <c>GET</c>.
-    /// </summary>
-    private static Task<WireResponse> CandidatesOverWireAsync(WireSession session, Guid spaceId) =>
-        session.SendWithHeadersAsync(HttpMethod.Get, AssigneeRoutes.ListOf(spaceId), content: null, NoKey, withAntiforgeryToken: false);
-
-    /// <summary>
-    /// A named Space with its Owner and one Status, so a Task can be created in it: a seeded Space carries no Statuses.
-    /// </summary>
-    private static Task SeedAssignableSpaceAsync(RegistrationDatabase database, Guid spaceId, string name, Guid ownerId) =>
-        SpaceSeeding.SeedAsync(database, spaceId, context =>
-        {
-            context.Spaces.Add(NamedSpace(spaceId, name));
-            context.Memberships.Add(SpaceSeeding.NewMembership(spaceId, ownerId, Role.Owner));
-            context.StatusDefinitions.Add(SpaceSeeding.NewStatus(spaceId, "To do"));
-        }, TestContext.Current.CancellationToken);
-
-    /// <summary>
-    /// A Project with a chosen name, created through the product.
-    /// </summary>
-    private static async Task<Guid> NamedProjectAsync(WireSession session, Guid spaceId, string name)
-    {
-        await session.FetchAntiforgeryTokenAsync();
-
-        var created = await session.SendWithHeadersAsync(HttpMethod.Post, ProjectRoutes.ListIn(spaceId), JsonContent.Create(new { name }, options: JsonOptions), NoKey);
-
-        Assert.True(created.StatusCode == HttpStatusCode.Created, $"Creating a Project through the product: {Described(created)}");
-
-        using var document = JsonDocument.Parse(created.Body);
-
-        return document.RootElement.GetProperty("id").GetGuid();
-    }
-
-    /// <summary>
-    /// A Task with a chosen title in a given Project, created through the product.
-    /// </summary>
-    private static async Task<Guid> TaskInProjectAsync(WireSession session, Guid spaceId, Guid projectId, string title)
-    {
-        var created = await session.SendWithHeadersAsync(HttpMethod.Post, TaskRoutes.CreateIn(spaceId, projectId), JsonContent.Create(new { title }, options: JsonOptions), NoKey);
-
-        Assert.True(created.StatusCode == HttpStatusCode.Created, $"Creating a Task through the product: {Described(created)}");
-
-        using var document = JsonDocument.Parse(created.Body);
-
-        return document.RootElement.GetProperty("id").GetGuid();
-    }
-
-    /// <summary>
-    /// A fresh Project with one Task in it, both created through the product.
-    /// </summary>
-    private static async Task<(Guid ProjectId, Guid TaskId)> TaskThroughTheProductAsync(WireSession session, Guid spaceId, string title)
-    {
-        var projectId = await NamedProjectAsync(session, spaceId, "Assignable " + Suffix());
-
-        return (projectId, await TaskInProjectAsync(session, spaceId, projectId, title));
     }
 }

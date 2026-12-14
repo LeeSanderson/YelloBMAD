@@ -10,6 +10,44 @@ using TaskWire = Yello.Tests.Slices.Tasks.TaskWire;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// The product's application lock for a Space's Invitations, as story 4.1 Task 4 names it.
+    /// </summary>
+    internal static string InvitationsLockOf(Guid spaceId) => $"Yello/Invitations/{spaceId:D}";
+
+    /// <summary>
+    /// A pending Invitation for <paramref name="emailAddress"/>, written in the held transaction - what a competing issue
+    /// would insert. <c>ExpiresAt</c> is left to the column default (Q10 (a)), so the row is actionable.
+    /// </summary>
+    internal static async Task InsertPendingInvitationAsync(
+        SqlConnection holder,
+        DbTransaction held,
+        Guid spaceId,
+        Guid issuerId,
+        string emailAddress,
+        CancellationToken cancellationToken)
+    {
+        await using DbCommand command = holder.CreateCommand();
+
+        command.Transaction = held;
+        command.CommandText = """
+            INSERT dbo.[Invitation] (Id, SpaceId, EmailAddress, NormalizedEmailAddress, Role, State, TokenHash, IssuedByAccountId, IssuerName, CreatedAt)
+            VALUES (@id, @space, @address, @normalized, N'Member', N'Pending', @hash, @issuer, N'Competitor', SYSDATETIMEOFFSET())
+            """;
+        command.Parameters.Add(new SqlParameter("@id", Guid.NewGuid()));
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+        command.Parameters.Add(new SqlParameter("@address", emailAddress));
+        command.Parameters.Add(new SqlParameter("@normalized", EmailAddressNormalisation.Normalise(emailAddress)));
+        command.Parameters.Add(new SqlParameter("@hash", System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+        command.Parameters.Add(new SqlParameter("@issuer", issuerId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
+    }
+}
+
 /// <summary>
 /// Story 4.1's lock race: under RCSI the reads that decide an issue (AC4's Membership, AC13's actionable pending
 /// Invitation) are taken only after the Space-named application lock <c>Yello/Invitations/{spaceId:D}</c>, so a
@@ -27,7 +65,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// <c>Id</c> supplied, and the connection carries the Space's key (<c>BLOCK AFTER INSERT</c>). The plant is "skip the
 /// lock": two rows. No <c>HOLDLOCK</c> anywhere (3.4).
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceInvitationTests
 {
     /// <summary>
     /// AC13, AD-27 - an issue racing a competing issue of the same address reads the pending Invitations only under the
@@ -82,39 +120,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.True(raced?.StatusCode == HttpStatusCode.Conflict, $"{raced?.StatusCode} {raced?.Body}");
         Assert.Equal(ProblemTypes.InvitationPending, ProblemType(raced!));
         Assert.Single(await wire.InvitationsInAsync(spaceId));
-    }
-
-    /// <summary>
-    /// The product's application lock for a Space's Invitations, as story 4.1 Task 4 names it.
-    /// </summary>
-    private static string InvitationsLockOf(Guid spaceId) => $"Yello/Invitations/{spaceId:D}";
-
-    /// <summary>
-    /// A pending Invitation for <paramref name="emailAddress"/>, written in the held transaction - what a competing issue
-    /// would insert. <c>ExpiresAt</c> is left to the column default (Q10 (a)), so the row is actionable.
-    /// </summary>
-    private static async Task InsertPendingInvitationAsync(
-        SqlConnection holder,
-        DbTransaction held,
-        Guid spaceId,
-        Guid issuerId,
-        string emailAddress,
-        CancellationToken cancellationToken)
-    {
-        await using DbCommand command = holder.CreateCommand();
-
-        command.Transaction = held;
-        command.CommandText = """
-            INSERT dbo.[Invitation] (Id, SpaceId, EmailAddress, NormalizedEmailAddress, Role, State, TokenHash, IssuedByAccountId, IssuerName, CreatedAt)
-            VALUES (@id, @space, @address, @normalized, N'Member', N'Pending', @hash, @issuer, N'Competitor', SYSDATETIMEOFFSET())
-            """;
-        command.Parameters.Add(new SqlParameter("@id", Guid.NewGuid()));
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-        command.Parameters.Add(new SqlParameter("@address", emailAddress));
-        command.Parameters.Add(new SqlParameter("@normalized", EmailAddressNormalisation.Normalise(emailAddress)));
-        command.Parameters.Add(new SqlParameter("@hash", System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
-        command.Parameters.Add(new SqlParameter("@issuer", issuerId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
     }
 }

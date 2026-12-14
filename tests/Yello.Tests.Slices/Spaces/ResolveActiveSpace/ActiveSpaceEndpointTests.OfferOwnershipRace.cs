@@ -24,7 +24,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// some pairs without the application lock; the waits are what show the lock is taken.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceOwnershipOfferTests
 {
     /// <summary>
     /// The Owner's offer to M and an Admin's removal of M, held on the Memberships lock until both are blocked, then released.

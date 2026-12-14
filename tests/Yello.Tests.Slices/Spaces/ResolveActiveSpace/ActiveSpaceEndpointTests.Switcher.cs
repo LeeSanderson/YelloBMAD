@@ -13,6 +13,110 @@ using Yello.Tests.Slices.Accounts.RegisterAccount;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    internal static readonly string[] IdentityProperties = ["id", "name"];
+    internal static readonly string[] ActiveSpaceProperties = ["id", "name", "role"];
+
+    internal static string DisplayName() => "Ravi-" + Guid.NewGuid().ToString("N");
+
+    internal static string Suffix() => Guid.NewGuid().ToString("N")[..8];
+
+    internal static Space NamedSpace(Guid spaceId, string name) =>
+        new() { Id = spaceId, Name = name, CreatedAt = DateTimeOffset.UtcNow };
+
+    /// <summary>
+    /// A Space with a chosen name and one Membership in it, for an Account that already exists.
+    /// </summary>
+    internal static Task SeedNamedSpaceAsync(RegistrationDatabase database, Guid spaceId, string name, Guid accountId, Role role) =>
+        SpaceSeeding.SeedAsync(database, spaceId, context =>
+        {
+            context.Spaces.Add(NamedSpace(spaceId, name));
+            context.Memberships.Add(SpaceSeeding.NewMembership(spaceId, accountId, role));
+        }, TestContext.Current.CancellationToken);
+
+    internal static async Task<WireSession> RegisteredAndSignedInAsync(HttpClient client, string address, string displayName)
+    {
+        var session = new WireSession(client);
+
+        await session.FetchAntiforgeryTokenAsync();
+
+        var registered = await session.RegisterAsync(new RegisterAccountRequest(displayName, address, Password));
+
+        Assert.Equal(HttpStatusCode.NoContent, registered.StatusCode);
+
+        var signedIn = await session.SignInAsync(address, Password);
+
+        Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
+
+        return session;
+    }
+
+    /// <summary>
+    /// The registered Account's Personal Space, by its name. <c>Space</c> carries no policy, so this
+    /// needs no session context; the display name is unique per test, so exactly one row matches.
+    /// </summary>
+    internal static async Task<Guid> PersonalSpaceOfAsync(RegistrationDatabase database, string displayName)
+    {
+        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT Id FROM dbo.[Space] WHERE CHARINDEX(@name, Name) > 0";
+        command.Parameters.Add(new SqlParameter("@name", displayName));
+
+        var ids = new List<Guid>();
+
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            ids.Add(reader.GetGuid(0));
+        }
+
+        return Assert.Single(ids);
+    }
+
+    /// <summary>
+    /// Removes an Account's Membership of a Space, under that Space's own session context - the
+    /// FILTER predicate hides the row from any other.
+    /// </summary>
+    internal static async Task RemoveMembershipAsync(RegistrationDatabase database, Guid spaceId, Guid accountId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "DELETE FROM dbo.[Membership] WHERE SpaceId = @space AND AccountId = @account";
+        command.Parameters.Add(new SqlParameter("@space", spaceId));
+        command.Parameters.Add(new SqlParameter("@account", accountId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+    }
+
+    internal static List<IdentityRow> IdentityRows(WireResponse response)
+    {
+        using var body = JsonDocument.Parse(response.Body);
+
+        return [.. body.RootElement.EnumerateArray().Select(row => new IdentityRow(
+            [.. row.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)],
+            row.GetProperty("id").GetGuid(),
+            row.GetProperty("name").GetString() ?? string.Empty))];
+    }
+
+    internal static (string[] Properties, Guid Id, string Name, string Role) ActiveSpaceAnswer(WireResponse response)
+    {
+        using var body = JsonDocument.Parse(response.Body);
+        var root = body.RootElement;
+
+        return (
+            [.. root.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)],
+            root.GetProperty("id").GetGuid(),
+            root.GetProperty("name").GetString() ?? string.Empty,
+            root.GetProperty("role").GetString() ?? string.Empty);
+    }
+
+    internal sealed record IdentityRow(string[] Properties, Guid Id, string Name);
+}
+
 /// <summary>
 /// Story 1.7 over the wire: the Space switcher (<c>GET /api/v1/spaces</c>) and the active Space's
 /// own answer (<c>GET /api/v1/spaces/{spaceId}</c>). AC1, AC2, AC3, AC4; test-design I-11 and I-10.
@@ -50,11 +154,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// session context, which the AFTER INSERT BLOCK predicate on <c>Membership</c> requires.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceResolutionTests
 {
-    private static readonly string[] IdentityProperties = ["id", "name"];
-    private static readonly string[] ActiveSpaceProperties = ["id", "name", "role"];
-
     /// <summary>
     /// AC1 / AC2 / I-11 - the switcher lists exactly the Spaces the Account holds a Membership in,
     /// each as an id and a name and nothing else, and another Account's Space is not among them.
@@ -433,102 +534,4 @@ public sealed partial class ActiveSpaceEndpointTests
             Assert.Equal(nameof(Capability.ReadProjectsAndTasks), row.Capability);
         });
     }
-
-    private static string DisplayName() => "Ravi-" + Guid.NewGuid().ToString("N");
-
-    private static string Suffix() => Guid.NewGuid().ToString("N")[..8];
-
-    private static Space NamedSpace(Guid spaceId, string name) =>
-        new() { Id = spaceId, Name = name, CreatedAt = DateTimeOffset.UtcNow };
-
-    /// <summary>
-    /// A Space with a chosen name and one Membership in it, for an Account that already exists.
-    /// </summary>
-    private static Task SeedNamedSpaceAsync(RegistrationDatabase database, Guid spaceId, string name, Guid accountId, Role role) =>
-        SpaceSeeding.SeedAsync(database, spaceId, context =>
-        {
-            context.Spaces.Add(NamedSpace(spaceId, name));
-            context.Memberships.Add(SpaceSeeding.NewMembership(spaceId, accountId, role));
-        }, TestContext.Current.CancellationToken);
-
-    private static async Task<WireSession> RegisteredAndSignedInAsync(HttpClient client, string address, string displayName)
-    {
-        var session = new WireSession(client);
-
-        await session.FetchAntiforgeryTokenAsync();
-
-        var registered = await session.RegisterAsync(new RegisterAccountRequest(displayName, address, Password));
-
-        Assert.Equal(HttpStatusCode.NoContent, registered.StatusCode);
-
-        var signedIn = await session.SignInAsync(address, Password);
-
-        Assert.Equal(HttpStatusCode.NoContent, signedIn.StatusCode);
-
-        return session;
-    }
-
-    /// <summary>
-    /// The registered Account's Personal Space, by its name. <c>Space</c> carries no policy, so this
-    /// needs no session context; the display name is unique per test, so exactly one row matches.
-    /// </summary>
-    private static async Task<Guid> PersonalSpaceOfAsync(RegistrationDatabase database, string displayName)
-    {
-        await using var connection = await database.OpenWithoutSpaceContextAsync(TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT Id FROM dbo.[Space] WHERE CHARINDEX(@name, Name) > 0";
-        command.Parameters.Add(new SqlParameter("@name", displayName));
-
-        var ids = new List<Guid>();
-
-        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
-
-        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
-        {
-            ids.Add(reader.GetGuid(0));
-        }
-
-        return Assert.Single(ids);
-    }
-
-    /// <summary>
-    /// Removes an Account's Membership of a Space, under that Space's own session context - the
-    /// FILTER predicate hides the row from any other.
-    /// </summary>
-    private static async Task RemoveMembershipAsync(RegistrationDatabase database, Guid spaceId, Guid accountId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "DELETE FROM dbo.[Membership] WHERE SpaceId = @space AND AccountId = @account";
-        command.Parameters.Add(new SqlParameter("@space", spaceId));
-        command.Parameters.Add(new SqlParameter("@account", accountId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
-    }
-
-    private static List<IdentityRow> IdentityRows(WireResponse response)
-    {
-        using var body = JsonDocument.Parse(response.Body);
-
-        return [.. body.RootElement.EnumerateArray().Select(row => new IdentityRow(
-            [.. row.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)],
-            row.GetProperty("id").GetGuid(),
-            row.GetProperty("name").GetString() ?? string.Empty))];
-    }
-
-    private static (string[] Properties, Guid Id, string Name, string Role) ActiveSpaceAnswer(WireResponse response)
-    {
-        using var body = JsonDocument.Parse(response.Body);
-        var root = body.RootElement;
-
-        return (
-            [.. root.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal)],
-            root.GetProperty("id").GetGuid(),
-            root.GetProperty("name").GetString() ?? string.Empty,
-            root.GetProperty("role").GetString() ?? string.Empty);
-    }
-
-    private sealed record IdentityRow(string[] Properties, Guid Id, string Name);
 }

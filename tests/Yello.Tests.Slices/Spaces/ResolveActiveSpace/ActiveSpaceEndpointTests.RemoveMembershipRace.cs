@@ -10,6 +10,32 @@ using TaskWire = Yello.Tests.Slices.Tasks.TaskWire;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+
+    /// <summary>
+    /// A read in the Space, so the Account's presence row exists before the race and its request does not insert one on
+    /// the way (an insert would queue behind the other participant's and serialise the pair before the race).
+    /// </summary>
+    internal static async Task MadePresentAsync(WireSession session, Guid spaceId) =>
+        Assert.Equal(HttpStatusCode.OK, (await session.GetAsync(SpaceRoutes.ActiveOf(spaceId))).StatusCode);
+
+    /// <summary>
+    /// The holder's deletion of one Membership, uncommitted, in its own transaction, under the Space's key: the product's
+    /// statement shape, which the Token cascade follows.
+    /// </summary>
+    internal static async Task RemoveUncommittedAsync(SqlConnection holder, DbTransaction held, Guid membershipId, CancellationToken cancellationToken)
+    {
+        await using DbCommand command = holder.CreateCommand();
+
+        command.Transaction = held;
+        command.CommandText = "DELETE FROM dbo.[Membership] WHERE Id = @id";
+        command.Parameters.Add(new SqlParameter("@id", membershipId));
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
+    }
+}
+
 /// <summary>
 /// Removal and leaving under contention. Both take the Space's Memberships application lock
 /// (<c>Yello/Memberships/{spaceId:D}</c>) before their one guarded <c>DELETE</c>, as the Role change does, so every case
@@ -28,7 +54,7 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// the same lock and adds nothing to that proof.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceRemovalTests
 {
     /// <summary>
     /// The Owner's removal of a Viewer and an Admin's Viewer-to-Member change of the same Viewer, held on the Memberships lock
@@ -356,27 +382,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.Equal(
             crossSpaceBefore + 1,
             (await RefusalsOfAsync(database, memberId)).Count(refusal => refusal.TargetSpaceId == spaceId && refusal.Kind == "CrossSpace"));
-    }
-
-    /// <summary>
-    /// A read in the Space, so the Account's presence row exists before the race and its request does not insert one on
-    /// the way (an insert would queue behind the other participant's and serialise the pair before the race).
-    /// </summary>
-    private static async Task MadePresentAsync(WireSession session, Guid spaceId) =>
-        Assert.Equal(HttpStatusCode.OK, (await session.GetAsync(SpaceRoutes.ActiveOf(spaceId))).StatusCode);
-
-    /// <summary>
-    /// The holder's deletion of one Membership, uncommitted, in its own transaction, under the Space's key: the product's
-    /// statement shape, which the Token cascade follows.
-    /// </summary>
-    private static async Task RemoveUncommittedAsync(SqlConnection holder, DbTransaction held, Guid membershipId, CancellationToken cancellationToken)
-    {
-        await using DbCommand command = holder.CreateCommand();
-
-        command.Transaction = held;
-        command.CommandText = "DELETE FROM dbo.[Membership] WHERE Id = @id";
-        command.Parameters.Add(new SqlParameter("@id", membershipId));
-
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(cancellationToken));
     }
 }

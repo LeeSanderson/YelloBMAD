@@ -13,6 +13,83 @@ using Yello.Tests.Slices.Tasks;
 
 namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 
+public abstract partial class ActiveSpaceEndpointTests
+{
+    internal const int GapWorkloadPerEditor = 1_500;
+
+    /// <summary>
+    /// One Board-visible write by the Owner; answers the Task it changed.
+    /// </summary>
+    internal static async Task<Guid> BoardVisibleWriteAsync(SyncWorld world, string write)
+    {
+        switch (write)
+        {
+            case "create":
+                return (await TaskThroughTheProductAsync(world.Owner, world.SpaceId, "Created " + Suffix())).TaskId;
+
+            case "title":
+                var titled = await world.Owner.SendWithHeadersAsync(HttpMethod.Patch, TaskRoutes.TaskOf(world.SpaceId, world.TaskId), JsonContent.Create(new { title = "Renamed " + Suffix() }, options: JsonOptions), NoKey);
+
+                Assert.True(titled.StatusCode == HttpStatusCode.OK, Described(titled));
+                return world.TaskId;
+
+            case "project-move":
+                var destination = await NamedProjectAsync(world.Owner, world.SpaceId, "Destination " + Suffix());
+                var moved = await world.Owner.SendWithHeadersAsync(HttpMethod.Post, TaskRoutes.ProjectMoveOf(world.SpaceId, world.TaskId), ProjectMoveWire.Body(destination), NoKey);
+
+                Assert.True(moved.StatusCode == HttpStatusCode.OK, Described(moved));
+                return world.TaskId;
+
+            default:
+                var deleted = await world.Owner.SendWithHeadersAsync(HttpMethod.Delete, TaskRoutes.TaskOf(world.SpaceId, world.TaskId), content: null, NoKey);
+
+                Assert.True(deleted.StatusCode is HttpStatusCode.OK or HttpStatusCode.NoContent, Described(deleted));
+                return world.TaskId;
+        }
+    }
+
+    /// <summary>
+    /// Types <paramref name="text"/> one character at a time at the end of the editor's text; answers each change in order.
+    /// </summary>
+    internal static List<TextChange> TypeAtTheEnd(ITextReplica editor, string text) =>
+        [.. text.Select(character => editor.Insert(editor.Text.Length, character.ToString()))];
+
+    /// <summary>
+    /// <paramref name="length"/> digits, so one editor's typing can be read back out of the merged text by character class.
+    /// </summary>
+    internal static string Digits(int length) => new([.. Enumerable.Range(0, length).Select(index => "0123456789"[index % 10])]);
+
+    /// <summary>
+    /// <paramref name="length"/> lower-case letters, the other editor's character class.
+    /// </summary>
+    internal static string Letters(int length) => new([.. Enumerable.Range(0, length).Select(index => "abcdefghijklmnopqrstuvwxyz"[index % 26])]);
+
+    internal static void ApplyAll(ITextReplica editor, IReadOnlyList<byte[]> encoded)
+    {
+        foreach (var bytes in encoded)
+        {
+            Assert.Equal(ChangeAdmission.Admitted, editor.Apply(Port(TaskDescriptionSliceWire.Strategy.DecodeChange(bytes))));
+        }
+    }
+
+    internal static void AssertNothingRefused(JsonElement answer) =>
+        Assert.Equal(0, answer.GetProperty("refused").GetArrayLength());
+
+    /// <summary>
+    /// The origin rows bound for a Task, counted under the Space's own session context.
+    /// </summary>
+    internal static async Task<int> OriginCountAsync(RegistrationDatabase database, Guid spaceId, Guid taskId)
+    {
+        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+
+        command.CommandText = "SELECT COUNT(*) FROM dbo.[TaskDescriptionOrigin] WHERE TaskId = @task";
+        command.Parameters.Add(new SqlParameter("@task", taskId));
+
+        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+    }
+}
+
 /// <summary>
 /// Reconciling after a disconnection, over a real socket: a rejoin offers the identity and version the editor holds, the
 /// server reuses an identity bound to the same Account for the Task and binds no new origin row, refuses a foreign one as
@@ -22,15 +99,15 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Why here.</b> These cases need the sync world this class builds (<see cref="SyncWorldAsync"/>,
-/// <see cref="JoinedEditorAsync"/>) and its write helpers, so they reuse its one database.
+/// <b>Why here.</b> These cases need the sync world this class builds (<see cref="ActiveSpaceEndpointTests.SyncWorldAsync"/>,
+/// <see cref="ActiveSpaceEndpointTests.JoinedEditorAsync"/>) and its write helpers, so they reuse its one database.
 /// </para>
 /// <para>
 /// <b>Ordering, not time.</b> "Nothing else arrived" is read up to a fence: a <c>ping</c> sent after the write under test
 /// is answered only after any fan-out the server queued for that connection before it.
 /// </para>
 /// <para>
-/// <b>Seed constraints.</b> As <see cref="SyncWorldAsync"/>: one Owner per Space (<c>UX_Membership_SpaceId_Owner</c>), a
+/// <b>Seed constraints.</b> As <see cref="ActiveSpaceEndpointTests.SyncWorldAsync"/>: one Owner per Space (<c>UX_Membership_SpaceId_Owner</c>), a
 /// <c>StatusDefinition</c>, so Tasks made through the product satisfy <c>(SpaceId, StatusId)</c> and
 /// <c>(SpaceId, ProjectId)</c>; other Members once per Space (<c>AK_Membership_SpaceId_AccountId</c>) for Accounts the
 /// product registered. Every <c>TaskDescriptionChange</c> and <c>TaskDescriptionOrigin</c> row is written by the product
@@ -42,10 +119,8 @@ namespace Yello.Tests.Slices.Spaces.ResolveActiveSpace;
 /// workload, never by the wall clock.
 /// </para>
 /// </remarks>
-public sealed partial class ActiveSpaceEndpointTests
+public sealed partial class ActiveSpaceSyncTests
 {
-    private const int GapWorkloadPerEditor = 1_500;
-
     /// <summary>
     /// A rejoin offering the identity the editor already holds, with its version, is answered <c>joined</c> under that same
     /// identity, and the Task gains no origin row: an identity is bound once per panel open, never per reconnect.
@@ -569,77 +644,5 @@ public sealed partial class ActiveSpaceEndpointTests
         Assert.Contains(world.SpaceId.ToString("D"), log, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(secretTitle, log, StringComparison.Ordinal);
         Assert.DoesNotContain(world.TaskTitle, log, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// One Board-visible write by the Owner; answers the Task it changed.
-    /// </summary>
-    private static async Task<Guid> BoardVisibleWriteAsync(SyncWorld world, string write)
-    {
-        switch (write)
-        {
-            case "create":
-                return (await TaskThroughTheProductAsync(world.Owner, world.SpaceId, "Created " + Suffix())).TaskId;
-
-            case "title":
-                var titled = await world.Owner.SendWithHeadersAsync(HttpMethod.Patch, TaskRoutes.TaskOf(world.SpaceId, world.TaskId), JsonContent.Create(new { title = "Renamed " + Suffix() }, options: JsonOptions), NoKey);
-
-                Assert.True(titled.StatusCode == HttpStatusCode.OK, Described(titled));
-                return world.TaskId;
-
-            case "project-move":
-                var destination = await NamedProjectAsync(world.Owner, world.SpaceId, "Destination " + Suffix());
-                var moved = await world.Owner.SendWithHeadersAsync(HttpMethod.Post, TaskRoutes.ProjectMoveOf(world.SpaceId, world.TaskId), ProjectMoveWire.Body(destination), NoKey);
-
-                Assert.True(moved.StatusCode == HttpStatusCode.OK, Described(moved));
-                return world.TaskId;
-
-            default:
-                var deleted = await world.Owner.SendWithHeadersAsync(HttpMethod.Delete, TaskRoutes.TaskOf(world.SpaceId, world.TaskId), content: null, NoKey);
-
-                Assert.True(deleted.StatusCode is HttpStatusCode.OK or HttpStatusCode.NoContent, Described(deleted));
-                return world.TaskId;
-        }
-    }
-
-    /// <summary>
-    /// Types <paramref name="text"/> one character at a time at the end of the editor's text; answers each change in order.
-    /// </summary>
-    private static List<TextChange> TypeAtTheEnd(ITextReplica editor, string text) =>
-        [.. text.Select(character => editor.Insert(editor.Text.Length, character.ToString()))];
-
-    /// <summary>
-    /// <paramref name="length"/> digits, so one editor's typing can be read back out of the merged text by character class.
-    /// </summary>
-    private static string Digits(int length) => new([.. Enumerable.Range(0, length).Select(index => "0123456789"[index % 10])]);
-
-    /// <summary>
-    /// <paramref name="length"/> lower-case letters, the other editor's character class.
-    /// </summary>
-    private static string Letters(int length) => new([.. Enumerable.Range(0, length).Select(index => "abcdefghijklmnopqrstuvwxyz"[index % 26])]);
-
-    private static void ApplyAll(ITextReplica editor, IReadOnlyList<byte[]> encoded)
-    {
-        foreach (var bytes in encoded)
-        {
-            Assert.Equal(ChangeAdmission.Admitted, editor.Apply(Port(TaskDescriptionSliceWire.Strategy.DecodeChange(bytes))));
-        }
-    }
-
-    private static void AssertNothingRefused(JsonElement answer) =>
-        Assert.Equal(0, answer.GetProperty("refused").GetArrayLength());
-
-    /// <summary>
-    /// The origin rows bound for a Task, counted under the Space's own session context.
-    /// </summary>
-    private static async Task<int> OriginCountAsync(RegistrationDatabase database, Guid spaceId, Guid taskId)
-    {
-        await using var connection = await database.OpenForSpaceAsync(spaceId, TestContext.Current.CancellationToken);
-        await using var command = connection.CreateCommand();
-
-        command.CommandText = "SELECT COUNT(*) FROM dbo.[TaskDescriptionOrigin] WHERE TaskId = @task";
-        command.Parameters.Add(new SqlParameter("@task", taskId));
-
-        return Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), System.Globalization.CultureInfo.InvariantCulture);
     }
 }
