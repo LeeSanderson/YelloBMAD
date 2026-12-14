@@ -198,8 +198,8 @@ in this conversation. Rules:
 
 ### Test-execution policy (paste into the ATDD, Develop and Review prompts)
 
-A full `dotnet test Yello.slnx --max-parallel-test-modules 1` takes about 16 minutes (Slices about 7, Client about 4,
-Isolation about 4), and building and testing is over half of each story's time. Earlier runs averaged 20-28
+A full `dotnet test Yello.slnx --max-parallel-test-modules 1` takes about 25 minutes (Slices about 9, Client about
+6.5, Isolation about 5.5), and building and testing is over half of each story's time. Earlier runs averaged 20-28
 test invocations per develop phase, ran the full suite in ATDD although every scaffold was skipped, re-ran it
 after each review patch, and hit the Bash tool's 10-minute timeout with `until grep ...; do sleep` loops. This
 policy replaces that. Fill `{phase}` with `atdd`, `develop` or `review`.
@@ -214,8 +214,11 @@ suite" or "run the full regression suite", except the one full run this policy a
   changed, for example
     dotnet test --project tests/Yello.Tests.Slices/Yello.Tests.Slices.csproj --no-build -- --filter-class "Yello.Tests.Slices.Memberships.MembershipHandlerTests"
   (`--filter-namespace` and `--filter-method` work the same way, and accept `*` wildcards; repeat the option
-  to select several). A bare class name matches nothing and exits 8: use the full name or `"*ClassName"`. A large partial class such as `ActiveSpaceEndpointTests` is one class, so narrow it with
-  `--filter-method "*ChangeMembershipRole*"` or similar. The Architecture suite takes seconds; run it whole
+  to select several). A bare class name matches nothing and exits 8: use the full name or `"*ClassName"`. The Active Space wire tests
+  live in nine `ActiveSpace*Tests` classes (on the `ActiveSpaceEndpointTests` base): filter to the one that
+  covers your area, for example `--filter-class "*ActiveSpaceMembershipTests"`, and narrow further with
+  `--filter-method "*ChangeMembershipRole*"` if needed. Add new cases to the class for their area, not to
+  the base (tests/TESTING-CONVENTIONS.md says where each area goes). The Architecture suite takes seconds; run it whole
   whenever you touch production code or test conventions.
 - A full run is started with `run_in_background: true`, its output saved to the phase log, and then you wait
   for the completion notification:
