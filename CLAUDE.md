@@ -58,8 +58,9 @@ dotnet test --project tests/Yello.Tests.Slices/Yello.Tests.Slices.csproj --no-bu
 
 - **`--no-build` runs the binaries already built.** Rebuild after every change, or the run silently
   tests stale code.
-- **Run as few tests as the change needs.** A full run takes about 20 minutes (Client about 10, Slices
-  about 6, Isolation about 3). While iterating, run one project filtered to the affected classes:
+- **Run as few tests as the change needs.** A full run takes about 25 minutes (Slices about 9, Client
+  about 6.5, Isolation about 5.5, Revocation about 1). While iterating, run one project filtered to
+  the affected classes:
   `dotnet test --project <proj> --no-build -- --filter-class "<Namespace.Class>"` (or `--filter-method`
   / `--filter-namespace`). A bare class name matches nothing and exits 8: use the full name or a leading
   `*` (`"*TaskEndpointTests"`). The Architecture suite takes seconds and can always run whole.
